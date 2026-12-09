@@ -1,0 +1,6 @@
+/.gitattributes export-ignore
+/AGENTS.md export-ignore
+/README.md export-ignore
+/docs export-ignore
+/Icon.png export-ignore
+/LitePlus-*.zip export-ignore

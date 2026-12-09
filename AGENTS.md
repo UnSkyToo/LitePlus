@@ -88,7 +88,14 @@ LitePlus/
 - 保留用户已有修改，不覆盖或撤销无关变更，不擅自执行破坏性 Git 操作。
 - 不主动 commit、push、创建 tag、发布 GitHub Release 或上传 CurseForge，除非维护者明确要求。
 - 用户可见功能或配置发生变化时，按需更新 README 和现有 changelog；不要在普通修复中擅自提升版本号。
-- 若存在 `.pkgmeta`、GitHub Actions 等发布配置，遵循现有流程。发布包应仅包含运行所需文件及适用的授权声明，排除开发专用文件和本地数据。
+- 插件源码和 `LICENSE` 放在仓库根目录。用 `.gitattributes` 的 `export-ignore` 排除开发文件、项目展示资源和发布产物。新增开发文件时同步检查排除规则。
+- 从已提交的发布版本打包。在仓库根目录运行以下命令，将文件名中的 `0.1.0` 换成该提交 `LitePlus.toc` 的 `## Version` 值。`git archive` 读取 `HEAD`，仅打包该提交中符合规则的文件。
+
+  ```powershell
+  git archive --format=zip --prefix=LitePlus/ --output=LitePlus-0.1.0.zip HEAD
+  ```
+
+- 打包后检查 ZIP 完整性，确认顶层只有 `LitePlus/`，包内 `LitePlus.toc` 版本正确，加载清单中的文件、所需资源和带正确署名的 `LICENSE` 齐全。
 - 遵循仓库的 MIT 许可证，不擅自更换。引用第三方代码或资源前确认授权并保留必要声明。
 - 插件保持免费、代码可读，不包含付费功能、广告、混淆代码或隐藏遥测。
 
