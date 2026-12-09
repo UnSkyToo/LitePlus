@@ -18,3 +18,7 @@ The philosophy behind LitePlus is simple:
 This is an ongoing personal project, shared with anyone who might find it useful. Features may be added, changed, or removed as the project evolves.
 
 **A little bit of everything, a little more convenience.**
+
+## Movable backpack and bank
+
+Enable **Move backpack and bank** under **Settings → AddOns → LitePlus**, then drag either window by its title bar outside combat. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears both. Individual bags keep their default layout.

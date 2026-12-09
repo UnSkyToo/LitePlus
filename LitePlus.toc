@@ -2,5 +2,9 @@
 ## Title: LitePlus
 ## Notes: Small tweaks for World of Warcraft: Forever.
 ## AllowLoadGameType: camelot
+## SavedVariables: LitePlusDB
 
 Core.lua
+Locales.lua
+Modules\MovableBags.lua
+Settings.lua

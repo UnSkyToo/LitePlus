@@ -1,3 +1,18 @@
 local addonName, ns = ...
 
 ns.addonName = addonName
+
+local events = CreateFrame("Frame")
+events:RegisterEvent("ADDON_LOADED")
+events:SetScript("OnEvent", function(self, _, loadedAddon)
+    if loadedAddon ~= addonName then
+        return
+    end
+    self:UnregisterEvent("ADDON_LOADED")
+
+    if type(LitePlusDB) ~= "table" then
+        LitePlusDB = {}
+    end
+    ns.MovableBags.Initialize(LitePlusDB)
+    ns.RegisterSettings()
+end)
