@@ -6,6 +6,12 @@ ns.MovableBags = module
 local options
 local events = CreateFrame("Frame")
 local mover, movingWindow
+local ANCHOR_EPSILON = 0.001 -- SetPoint offsets are rounded by the client.
+
+local function canReadAnchors(frame)
+    local restricted, secret = frame:IsAnchoringRestricted(), frame:IsAnchoringSecret()
+    return canaccessallvalues(restricted, secret) and not restricted and not secret
+end
 
 local function includeRegion(area, region)
     local x, y, width, height = region:GetRect()
@@ -25,7 +31,7 @@ local function includeBagWindows(frame, area)
     local attached = { [frame] = true }
     for i = 2, #bags do
         local bag = bags[i]
-        if bag:IsVisible() then
+        if bag:IsVisible() and canReadAnchors(bag) then
             local _, relative = bag:GetPoint(1)
             if attached[relative] then
                 attached[bag] = true
@@ -38,7 +44,7 @@ end
 local function includeBankTabs(frame, area)
     if frame.bankPageTabPool then
         for tab in frame.bankPageTabPool:EnumerateActive() do
-            if tab:IsShown() then
+            if tab:IsShown() and canReadAnchors(tab) then
                 includeRegion(area, tab)
             end
         end
@@ -48,7 +54,6 @@ end
 local windows = {
     {
         key = "bags", name = "ContainerFrameCombinedBags", include = includeBagWindows,
-        restore = function() UpdateContainerFrameAnchors() end,
     },
     {
         key = "bank", name = "BankFrame", include = includeBankTabs, layoutMethod = "RefreshPageTabs",
@@ -81,17 +86,25 @@ end
 
 local function place(window, x, y)
     local frame = window.handle:GetParent()
+    window.moved = true
+    if frame:GetNumPoints() == 1 then
+        local point, relative, relativePoint, dx, dy = frame:GetPoint(1)
+        if point == "TOPLEFT" and relative == UIParent and relativePoint == "TOPLEFT"
+            and math.abs(dx - x) < ANCHOR_EPSILON and math.abs(dy + y) < ANCHOR_EPSILON then
+            return
+        end
+    end
     window.placing = true
     frame:ClearAllPoints()
     frame:SetPoint("TOPLEFT", UIParent, "TOPLEFT", x, -y)
     window.placing = nil
-    window.moved = true
 end
 
 local function applyPosition(window)
     local frame = window.handle:GetParent()
     local pos = options.positions[window.key]
-    if not options.enabled or InCombatLockdown() or not frame:IsVisible() or frame:GetParent() ~= UIParent then
+    if not options.enabled or InCombatLockdown() or not frame:IsVisible() or frame:GetParent() ~= UIParent
+        or not canReadAnchors(frame) then
         return
     end
     if measureBounds(window, frame) and type(pos) == "table" and type(pos.x) == "number" and type(pos.y) == "number" then
@@ -101,8 +114,9 @@ local function applyPosition(window)
 end
 
 local function canDrag(window)
+    local frame = window.handle:GetParent()
     return options.enabled and not InCombatLockdown() and window.handle:IsVisible()
-        and window.handle:GetParent():GetParent() == UIParent
+        and frame:GetParent() == UIParent and canReadAnchors(frame)
 end
 
 local function syncMover(window)
@@ -174,17 +188,38 @@ local function startMoving(window)
 end
 
 local function attach(window, frame)
-    local handle = CreateFrame("Frame", nil, frame)
+    local handle, clickPending
+    if window.key == "bags" then
+        -- Keep Blizzard's title hitbox, hover behavior and global menu-click routing.
+        handle = CreateFrame("Button", nil, frame, "ContainerFramePortraitButtonRouterTemplate")
+        local nativePress = handle:GetScript("OnMouseDown")
+        handle:RegisterForClicks("LeftButtonUp")
+        handle:SetScript("OnMouseDown", function(self, button, ...)
+            if button == "LeftButton" then
+                clickPending = not IsShiftKeyDown()
+            else
+                nativePress(self, button, ...)
+            end
+        end)
+        handle:SetScript("OnClick", function(self, button)
+            if clickPending and button == "LeftButton" then
+                clickPending = nil
+                nativePress(self, button)
+            end
+        end)
+    else
+        handle = CreateFrame("Frame", nil, frame)
+        handle:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -3)
+        handle:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -48, -3)
+        handle:SetHeight(20)
+    end
     window.handle = handle
-    -- Leave the portrait menu, close button, search box and item slots clickable.
-    handle:SetPoint("TOPLEFT", frame, "TOPLEFT", 64, -3)
-    handle:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -48, -3)
-    handle:SetHeight(20)
     handle:SetFrameLevel(frame:GetFrameLevel() + 5)
     handle:EnableMouse(true)
     handle:RegisterForDrag("LeftButton")
 
     handle:SetScript("OnDragStart", function()
+        clickPending = nil
         startMoving(window)
     end)
     handle:SetScript("OnDragStop", function()
@@ -193,6 +228,7 @@ local function attach(window, frame)
         end
     end)
     handle:SetScript("OnHide", function()
+        clickPending = nil
         if movingWindow == window then
             stopMoving(false)
         end
@@ -231,6 +267,7 @@ local function refresh()
         events:RegisterEvent("DISPLAY_SIZE_CHANGED")
         events:RegisterEvent("UI_SCALE_CHANGED")
     end
+    local restoreBagLayout = false
     for _, window in ipairs(windows) do
         local frame = _G[window.name]
         if options.enabled and not window.handle then
@@ -246,12 +283,15 @@ local function refresh()
                 applyPosition(window)
             elseif window.moved then
                 window.moved = nil
-                if frame:IsVisible() and frame:GetParent() == UIParent then
-                    window.restore(frame)
+                if frame:GetParent() == UIParent then
+                    if window.restore and frame:IsVisible() then window.restore(frame) end
+                    restoreBagLayout = true
                 end
             end
         end
     end
+    -- Blizzard uses the bank's right edge when choosing the bag scale.
+    if restoreBagLayout then UpdateContainerFrameAnchors() end
 end
 
 events:SetScript("OnEvent", function(_, event, addon)

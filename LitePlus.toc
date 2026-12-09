@@ -8,4 +8,5 @@
 Core.lua
 Locales.lua
 Modules\MovableBags.lua
+Modules\Inventory.lua
 Settings.lua

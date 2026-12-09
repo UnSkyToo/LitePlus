@@ -1,5 +1,12 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Clicking the movable combined backpack title opens its bag menu. Resetting positions or turning off dragging also restores bag scale after the bank returns to its default position.
+- Item tooltips show bag counts and last recorded personal bank counts separately for each character on the same account. The bank record updates when all purchased pages can be read during a visit. Closing immediately after a transfer can leave the previous count in the tooltip until the next visit.
+- Character gold balances are available in LitePlus settings. An equipped bag that is still loading keeps its last recorded contents.
+- Moving a stack between bags preserves its count even when logging out mid-transfer. Personal bank pages that finish loading shortly after opening are recorded during the same visit.
+
 ## 0.1.0
 
 Initial release for World of Warcraft: Forever.
