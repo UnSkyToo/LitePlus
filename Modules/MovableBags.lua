@@ -1,6 +1,6 @@
 local _, ns = ...
 
-local module = {}
+local module = { defaultEnabled = true }
 ns.MovableBags = module
 
 local options
@@ -265,7 +265,9 @@ function module.Initialize(db)
         db.movableBags = {}
     end
     options = db.movableBags
-    options.enabled = options.enabled == true
+    if type(options.enabled) ~= "boolean" then
+        options.enabled = module.defaultEnabled
+    end
     if type(options.positions) ~= "table" then
         options.positions = {}
     end
