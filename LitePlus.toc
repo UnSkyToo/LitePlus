@@ -1,0 +1,6 @@
+## Interface: 16001
+## Title: LitePlus
+## Notes: Small tweaks for World of Warcraft: Forever.
+## AllowLoadGameType: camelot
+
+Core.lua
