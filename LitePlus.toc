@@ -9,4 +9,5 @@ Core.lua
 Locales.lua
 Modules\MovableBags.lua
 Modules\Inventory.lua
+Modules\MinimapButton.lua
 Settings.lua

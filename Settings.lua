@@ -1,8 +1,23 @@
 local _, ns = ...
 local L = ns.L
+local categoryID
+
+function ns.OpenSettings()
+    if InCombatLockdown() then
+        UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1)
+        return
+    end
+    Settings.OpenToCategory(categoryID)
+end
 
 function ns.RegisterSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(ns.addonName)
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.MINIMAP))
+    local minimap = ns.MinimapButton
+    local showButton = Settings.RegisterProxySetting(category, "LitePlus_ShowMinimapButton", Settings.VarType.Boolean,
+        L.SHOW_MINIMAP_BUTTON, minimap.defaultEnabled, minimap.IsEnabled, minimap.SetEnabled)
+    Settings.CreateCheckbox(category, showButton, L.MINIMAP_BUTTON_HINT .. "\n" .. L.MINIMAP_DRAG_HINT)
+
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.DEFAULT_WINDOWS))
     local bags = ns.MovableBags
     local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,
@@ -17,4 +32,5 @@ function ns.RegisterSettings()
     Settings.CreateCheckbox(category, tracking, L.TRACK_INVENTORY_TOOLTIP)
     layout:AddInitializer(CreateSettingsButtonInitializer(L.CHARACTER_GOLD, L.SHOW_GOLD, inventory.ShowGold, nil, true))
     Settings.RegisterAddOnCategory(category)
+    categoryID = category:GetID()
 end

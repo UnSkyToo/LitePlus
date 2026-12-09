@@ -1,6 +1,10 @@
 local _, ns = ...
 
 local L = {
+    MINIMAP = "小地图",
+    SHOW_MINIMAP_BUTTON = "显示小地图按钮",
+    MINIMAP_BUTTON_HINT = "非战斗时左键点击可打开 LitePlus 设置。",
+    MINIMAP_DRAG_HINT = "按住左键可沿圆形小地图边缘拖动。",
     DEFAULT_WINDOWS = "原生窗口",
     MOVE_BAGS = "移动整合背包和银行窗口",
     MOVE_BAGS_TOOLTIP = "拖动原生整合背包或银行的标题栏，分别记住两个窗口的位置。",
@@ -23,6 +27,10 @@ ns.L = L
 
 local locale = GetLocale()
 if locale == "enUS" or locale == "enGB" then
+    L.MINIMAP = "Minimap"
+    L.SHOW_MINIMAP_BUTTON = "Show minimap button"
+    L.MINIMAP_BUTTON_HINT = "Left-click outside combat to open LitePlus settings."
+    L.MINIMAP_DRAG_HINT = "Drag to move the button around the round minimap."
     L.DEFAULT_WINDOWS = "Default windows"
     L.MOVE_BAGS = "Move backpack and bank"
     L.MOVE_BAGS_TOOLTIP = "Drag the title bars of the default combined backpack and bank. Each window remembers its own position."

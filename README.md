@@ -19,6 +19,10 @@ This is an ongoing personal project, shared with anyone who might find it useful
 
 **A little bit of everything, a little more convenience.**
 
+## Minimap button
+
+Left-click the LitePlus minimap button outside combat to open settings. The button supports the round minimap. Drag it along the rim to save its position across characters. The button is shown by default. You can hide it or show it again under **Settings → AddOns → LitePlus → Show minimap button**.
+
 ## Movable backpack and bank
 
 Enable **Move backpack and bank** under **Settings → AddOns → LitePlus**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears both. Individual bags keep their default layout.
