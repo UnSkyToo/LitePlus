@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from build import HERE, ROOT, render, validate
+from build import HERE, ROOT, index_pickups, render, validate
 
 
 class Review(Exception):
@@ -168,6 +168,21 @@ def endpoint_region(links, qdb, regions):
     return None
 
 
+def pickup_points(npc, qdb, regions):
+    points = set()
+    for area, positions in qdb["starterSpawns"].get(str(npc), {}).items():
+        map_id = qdb["maps"].get(area)
+        # A parent-map fallback can identify a region without locating a point in its frame.
+        if (map_id not in regions or area in qdb["dungeons"]
+                or str(qdb["mapAreas"].get(str(map_id))) != area or not isinstance(positions, (dict, list))):
+            continue
+        for position in seq(positions):
+            x, y = slot(position, 1), slot(position, 2)
+            if all(type(v) in (int, float) and 0 <= v <= 100 for v in (x, y)):
+                points.add((map_id, x, y))
+    return [list(point) for point in sorted(points)] or None
+
+
 def merge_quest(k, att, qdb, regions, pins, groups):
     q = qdb["quests"].get(k, {})
     fixed = qdb["modified"].get(k, {})
@@ -314,6 +329,9 @@ def merge_quest(k, att, qdb, regions, pins, groups):
             flag_origins.add(origin(index))
     if flags:
         put("flags", flags, "+".join(sorted(flag_origins)))
+    npc = endpoint_npc(starter)
+    if npc is not None and not flags & 1:
+        put("pickupPoints", pickup_points(npc, qdb, regions), "Q.npcSpawn")
 
     base = qdb["baseXP"].get(k)
     if slot(trace, 2) and slot(trace, 2) > 0 and slot(trace, 1) == row["lv"]:
@@ -412,11 +430,25 @@ def collect(att, qdb, header, pins, candidates):
     if not included:
         raise ValueError("No eligible quests; keeping the previous database")
     validate(included, regions)
+    pickup_maps = index_pickups(included)
+    without_points = Counter()
+    for qid, row in included.items():
+        if "pickupPoints" in row:
+            continue
+        if row.get("flags", 0) & 1:
+            reason = "repeatable"
+        elif endpoint_npc(slot(qdb["quests"].get(str(qid)), 2)) is None:
+            reason = "no single NPC starter"
+        else:
+            reason = "no verified regional coordinates"
+        without_points[reason] += 1
     state = {
         "snapshot": pins,
         "sourceCounts": {"QuestieDB": len(qdb["quests"]), "ATT": len(att["quests"])},
         "candidateIDs": len(candidates), "releasedIDs": len(included),
         "mapCount": len({r["mapID"] for r in included.values()}),
+        "pickupPins": {"quests": counts["pickupPoints"], "maps": len(pickup_maps),
+                       "locations": sum(map(len, pickup_maps.values())), "withoutPoints": dict(without_points)},
         "bothEndpointMaps": sum("startMap" in r and "endMap" in r for r in included.values()),
         "crossMapTurnIns": sum(r["startMap"] != r["endMap"] for r in included.values()
                               if "startMap" in r and "endMap" in r),
@@ -439,6 +471,7 @@ def evidence_bundle(included, att, qdb, regions, groups):
     q.update({k: subset(qdb[k]) for k in ("modified", "baseXP", "traceXP")})
     q["quests"] = {}
     q["npcAreas"] = {}
+    q["starterSpawns"] = {}
     for k, raw in subset(qdb["quests"]).items():
         row = {col: value for col, value in raw.items() if col not in ("1", "2", "3")}
         for col in ("2", "3"):
@@ -454,6 +487,10 @@ def evidence_bundle(included, att, qdb, regions, groups):
                 areas = qdb.get("npcAreas", {}).get(str(npc))
                 if areas:
                     q["npcAreas"][str(npc)] = areas
+                if col == "2" and not included[int(k)].get("flags", 0) & 1:
+                    spawns = qdb["starterSpawns"].get(str(npc))
+                    if spawns:
+                        q["starterSpawns"][str(npc)] = spawns
         q["quests"][k] = row
     for child in {groups[k] for k in keys if k in groups} - keys:
         q["quests"][child] = {"12": qdb["quests"][child]["12"]}
@@ -469,7 +506,9 @@ def evidence_bundle(included, att, qdb, regions, groups):
 
     areas = {str(slot(row, 17)) for row in q["quests"].values()}
     areas.update(str(area) for group in q["npcAreas"].values() for area in seq(group))
+    areas.update(area for spawns in q["starterSpawns"].values() for area in spawns)
     q["maps"] = {k: qdb["maps"][k] for k in areas & qdb["maps"].keys()}
+    q["mapAreas"] = {str(m): qdb["mapAreas"][str(m)] for m in set(q["maps"].values()) if str(m) in qdb["mapAreas"]}
     q["dungeons"] = {k: True for k in areas & qdb["dungeons"].keys()}
     bundle = {"questie": q, "att": a, "regions": sorted(regions), "ids": sorted(included)}
     stream = io.BytesIO()
@@ -485,6 +524,8 @@ def build_release(att, qdb, regions, pins):
     candidates = set(qdb["quests"]) | set(att["quests"])
     header = record_header(qdb, regions, pins)
     included, records, state, groups = collect(att, qdb, header, pins, candidates)
+    if not state["pickupPins"]["locations"]:
+        raise ValueError("No regional NPC pickup coordinates; keeping the previous database")
     return {
         HERE / "records.jsonl": records,
         HERE / "evidence.json.gz": evidence_bundle(included, att, qdb, regions, groups),

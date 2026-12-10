@@ -13,7 +13,7 @@ python -B QuestDBSource/update.py --verify-included
 
 The first command renders `Data/Quests.lua` from the editable `records.jsonl`. Its first line holds the modification date, regional map IDs and QuestieDB's faction masks. Each following line is `[questID, fields, fieldOrigins]`, with descriptive field names. The second command replays the rules against `evidence.json.gz` and compares the records, origins and runtime Lua byte for byte.
 
-At runtime, `mapID` becomes `map`, `minLv` becomes `min`, and `maxLv` becomes `max`. All other fields keep their source names, including `preAny` (complete at least one listed quest), `preAll` (complete all listed quests) and the keys inside `req`. Each generated quest occupies one line with compact assignments such as `race=A`. Local constants `A` and `H` stand for the exact Alliance and Horde race masks. Use source field names in manual corrections.
+At runtime, `mapID` becomes `map`, `minLv` becomes `min`, and `maxLv` becomes `max`. The renderer groups `pickupPoints` into a separate map index in the same Lua file. Other fields keep their source names, including `preAny` (complete at least one listed quest), `preAll` (complete all listed quests) and the keys inside `req`. Each generated quest occupies one line with compact assignments such as `race=A`. Local constants `A` and `H` stand for the exact Alliance and Horde race masks. Use source field names in manual corrections.
 
 ## Update from upstream
 
@@ -29,7 +29,8 @@ The importer verifies both snapshots, reads QuestieDB's corrected quest table in
 
 ## Interpreting fields
 
-- `map` groups a quest in its leveling region. Optional `startMap` and `endMap` give its estimated pickup and turn-in regions independently. `Q.npcSpawn` means the corrected QuestieDB endpoint has a single NPC and all its located spawn areas map to one region. An omitted endpoint is unknown; a turn-in region does not locate a kill or collection objective. The runtime table carries no NPC IDs or coordinates.
+- `map` groups a quest in its leveling region. Optional `startMap` and `endMap` give its estimated pickup and turn-in regions independently. These fields require a single NPC whose located spawn areas all map to one region.
+- `pickupPoints` contains sorted, distinct `[uiMapID, xPercent, yPercent]` triples from the sole NPC starter of a one-time quest. Keep valid spawns in the canonical region coordinate frame, including points on separate maps. `Q.npcSpawn` identifies the corrected QuestieDB NPC data used for these fields and the endpoint regions. The renderer emits `ns.QuestPickups[uiMapID]` rows of `{xPercent, yPercent, questID, ...}`, combining identical positions across quests. The update report's `pickupPins` section counts distinct locations, covered quests and coverage gaps.
 - `Q.base` identifies QuestieDB's static field; `Q.fix` identifies a Forever trace or authored correction that changed or explicitly confirmed it. A valid QuestieDB region is preferred even when ATT groups a quest elsewhere.
 - `Q.trace` is direct Forever quest level or base XP evidence. `Q.baseXP` is a leveling estimate from the XP support table and requires a matching quest level. Missing XP stays unknown. A verified manual zero is preserved.
 - `A` identifies a field or restriction supplied by ATT, including a quest's enclosing regional map. Profession, reputation, faction-specific variants and optional chain links are checked before publishing. Unresolved access conditions stay in the review list.

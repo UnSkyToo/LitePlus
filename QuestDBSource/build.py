@@ -1,5 +1,6 @@
 """Render and validate the editable, offline source of LitePlus's quest table."""
 import json
+from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -21,7 +22,7 @@ def check_row(qid, row):
             raise ValueError(f"Quest {qid}: {reason}")
 
     require(type(qid) is int and qid > 0, "invalid ID")
-    require(set(row) <= LUA_KEYS.keys(), "unknown field")
+    require(set(row) <= LUA_KEYS.keys() | {"pickupPoints"}, "unknown field")
     for key in ("mapID", "lv", "minLv"):
         require(key in row, f"missing {key}")
     for key in ("mapID", "startMap", "endMap", "lv", "minLv", "maxLv", "xp", "race", "class", "flags"):
@@ -29,6 +30,14 @@ def check_row(qid, row):
             require(type(row[key]) is int and row[key] >= (0 if key == "xp" else 1), key)
     require(row.get("maxLv", row["minLv"]) >= row["minLv"], "invalid level range")
     require(row.get("flags", 0) <= 15 and row.get("flags", 0) & 3 != 2, "invalid flags")
+    if "pickupPoints" in row:
+        points = row["pickupPoints"]
+        require(isinstance(points, list) and points and not row.get("flags", 0) & 1, "invalid pickupPoints")
+        for point in points:
+            require(isinstance(point, list) and len(point) == 3 and type(point[0]) is int
+                    and all(type(v) in (int, float) and 0 <= v <= 100 for v in point[1:]), "invalid pickup point")
+            require("startMap" not in row or point[0] == row["startMap"], "pickup point outside startMap")
+        require(list(map(tuple, points)) == sorted(set(map(tuple, points))), "unsorted or duplicate pickup points")
     for key in ("preAll", "preAny", "excl"):
         if key in row:
             ids = row[key]
@@ -52,6 +61,8 @@ def validate(rows, regions):
         for key in ("mapID", "startMap", "endMap"):
             if key in row and row[key] not in regions:
                 raise ValueError(f"Quest {qid}: unknown regional map in {key}")
+        if any(point[0] not in regions for point in row.get("pickupPoints", [])):
+            raise ValueError(f"Quest {qid}: unknown pickup map")
     done, path = set(), set()
 
     def visit(qid):
@@ -82,6 +93,14 @@ def literal(value):
     return str(value)
 
 
+def index_pickups(rows):
+    by_map = defaultdict(dict)
+    for qid in sorted(rows):
+        for map_id, x, y in rows[qid].get("pickupPoints", []):
+            by_map[map_id].setdefault((x, y), []).append(qid)
+    return by_map
+
+
 def render(rows, header):
     lines = [
         "-- LitePlus Forever quest database. SPDX-License-Identifier: GPL-3.0-only",
@@ -107,6 +126,12 @@ def render(rows, header):
                 token = race_aliases.get(value, str(value)) if source == "race" else literal(value)
                 fields.append(f"{key}={token}")
         lines.append(f"    [{qid}]={{{', '.join(fields)}}},")
+    lines.extend(["}", "", "-- Per regional UiMapID: {xPercent, yPercent, questID, ...}", "ns.QuestPickups = {"])
+    for map_id, points in sorted(index_pickups(rows).items()):
+        lines.append(f"    [{map_id}]={{")
+        for (x, y), quests in sorted(points.items()):
+            lines.append(f"        {literal([x, y, *quests])},")
+        lines.append("    },")
     return ("\n".join(lines + ["}", ""])).encode("utf-8")
 
 

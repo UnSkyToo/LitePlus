@@ -27,6 +27,16 @@
   "candidateIDs": 6146,
   "releasedIDs": 3682,
   "mapCount": 49,
+  "pickupPins": {
+    "quests": 3188,
+    "maps": 49,
+    "locations": 1435,
+    "withoutPoints": {
+      "repeatable": 185,
+      "no single NPC starter": 289,
+      "no verified regional coordinates": 20
+    }
+  },
   "bothEndpointMaps": 3184,
   "crossMapTurnIns": 625,
   "fieldCounts": {
@@ -37,6 +47,7 @@
     "endMap": 3407,
     "race": 2697,
     "excl": 2021,
+    "pickupPoints": 3188,
     "xp": 3369,
     "preAny": 2178,
     "flags": 369,
@@ -74,6 +85,9 @@
       "Q.base": 1403,
       "Q.fix": 591,
       "Q.base+Q.fix": 27
+    },
+    "pickupPoints": {
+      "Q.npcSpawn": 3188
     },
     "xp": {
       "Q.trace": 3142,

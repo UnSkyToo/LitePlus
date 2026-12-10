@@ -156,7 +156,7 @@ local function questie()
     runtime.loadCorrections(db, flavor)
     db.Corrections.ApplyStaticToEntities("Quest", baseline, flavor, db.Corrections.OWNER)
     local fields = {1,2,4,5,6,7,12,13,15,16,17,18,19,20,21,22,23,24,25,27,30,31,32,33,34,35,36}
-    local modified, npcAreas = {}, {}
+    local modified, npcAreas, starterSpawns = {}, {}, {}
     local equal = dofile("generator/lib.lua").deepEqual
     for id, row in pairs(rows) do
         -- Finisher data describes geography; it does not establish eligibility.
@@ -164,8 +164,12 @@ local function questie()
         for index = 2, 3 do
             local endpoints = row[index]
             for _, npcID in pairs(endpoints and endpoints[1] or {}) do
+                local npc = loaded.Npc.entities[npcID]
                 if not npcAreas[npcID] then
-                    npcAreas[npcID] = spawn_areas(loaded.Npc.entities[npcID])
+                    npcAreas[npcID] = spawn_areas(npc)
+                end
+                if index == 2 and npc then
+                    starterSpawns[npcID] = npc[7]
                 end
             end
         end
@@ -198,6 +202,9 @@ local function questie()
     dofile("support/Forever/Zones/areaIdToUiMapId.lua")
     local maps = assert(loadstring(zone.private.areaIdToUiMapId))()
     for area, map in pairs(assert(loadstring(zone.private.areaIdToUiMapIdOverride))()) do maps[area] = map end
+    dofile("support/Forever/Zones/uiMapIdToAreaId.lua")
+    local mapAreas = assert(loadstring(zone.private.uiMapIdToAreaId))()
+    for map, area in pairs(assert(loadstring(zone.private.uiMapIdToAreaIdOverride))()) do mapAreas[map] = area end
     UnitFactionGroup = function() return "Alliance" end -- Only entrance coordinates vary.
     dofile("support/Forever/Zones/dungeons.lua")
     local dungeonAreas = {}
@@ -207,6 +214,7 @@ local function questie()
     end
     local enums = db.Enum.byExpansion.Forever
     return {quests=rows, modified=modified, baseXP=baseXP, traceXP=xp.db, maps=maps, dungeons=dungeonAreas, npcAreas=npcAreas,
+            starterSpawns=starterSpawns, mapAreas=mapAreas,
             raceBits=db.Enum.raceMaskById, alliance=enums.raceKeys.ALL_ALLIANCE,
             horde=enums.raceKeys.ALL_HORDE, classes=enums.classKeys or db.Enum.byExpansion.Classic.classKeys}
 end

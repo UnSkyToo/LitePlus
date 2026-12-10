@@ -21,7 +21,7 @@ This is an ongoing personal project, shared with anyone who might find it useful
 
 ## Forever quest database
 
-LitePlus includes an offline leveling quest database built from QuestieDB's Forever data. All The Things (ATT) supplies regional and eligibility checks. Each quest has a leveling region and, when the data supports it, pickup and turn-in regions. Task counts and XP from this data are intended for comparing leveling zones. The table loads into the addon's private namespace and requires no additional addon. The [database maintenance guide](docs/forever-quest-database.md) describes the fields and update process.
+LitePlus includes an offline leveling quest database built from QuestieDB's Forever data. All The Things (ATT) supplies regional and eligibility checks. Each quest has a leveling region and, when the data supports it, pickup and turn-in regions. The database also indexes known NPC pickup coordinates for one-time quests by regional map. Task counts and XP from this data are intended for comparing leveling zones. The data loads into the addon's private namespace and requires no additional addon. The [database maintenance guide](docs/forever-quest-database.md) describes the fields and update process.
 
 The full distribution and combined database are provided under GPLv3. Original LitePlus code is also available under MIT. Each installation ZIP includes the runtime quest table and a link in `NOTICES.txt` to the matching GitHub source archive, where `QuestDBSource/` contains everything needed to rebuild it offline. [GPLv3 license](LICENSE) · [License and attribution notices](NOTICES.txt) · [Source and rebuild instructions](QuestDBSource/README.md)
 
