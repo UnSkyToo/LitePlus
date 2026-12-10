@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Added yellow quest-start markers to Blizzard's zone maps. Hover over a marker to see the one-time quests available at that location.
+- Added yellow quest-start markers to Blizzard's zone maps. Hover to see available one-time quests with their suggested levels and difficulty colors.
 
 - Added a movable leveling zone button with a current-zone quest count, ranked destinations, quest and turn-in details, and a next-level preview.
 

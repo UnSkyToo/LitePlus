@@ -8,7 +8,30 @@ ns.QuestPins = module
 local events = CreateFrame("Frame")
 local db, map, clip, layer, refreshTimer
 local watching, hovered, hoverTimer
-local pins, coveredPins, requestedNames = {}, {}, {}
+local pins, coveredPins, requestedQuests = {}, {}, {}
+
+local function questLine(id)
+    local title = C_QuestLog.GetTitleForQuestID(id)
+    if issecretvalue(title) or title == "" then title = nil end
+    local getLevel = C_QuestLog.GetQuestDifficultyLevel
+    local level = getLevel and getLevel(id)
+    if issecretvalue(level) or type(level) ~= "number" or level <= 0 then level = nil end
+    if not requestedQuests[id] and (not title or (getLevel and not level)) then
+        requestedQuests[id] = true
+        C_QuestLog.RequestLoadQuestByID(id)
+    end
+    if title and level then return string.format("[%d] %s", level, title), level end
+    return title
+end
+
+local function difficultyRGB(level)
+    local color = level and GetQuestDifficultyColor and GetQuestDifficultyColor(level)
+    if type(color) == "table" and canaccesstable(color) then
+        local r, g, b = color.r, color.g, color.b
+        if canaccessallvalues(r, g, b) and r and g and b then return r, g, b end
+    end
+    return 1, 0.82, 0
+end
 
 local function showNames(force)
     local pin = hovered
@@ -34,24 +57,21 @@ local function showNames(force)
         end
     end
     table.sort(ids)
-    local shownNames = {}
+    local shownLines = {}
     for _, id in ipairs(ids) do
-        local title = C_QuestLog.GetTitleForQuestID(id)
-        if not issecretvalue(title) and title and title ~= "" then
-            if not next(shownNames) then
+        local text, level = questLine(id)
+        if text and not shownLines[text] then
+            local r, g, b = difficultyRGB(level)
+            if not next(shownLines) then
                 GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
-                GameTooltip:ClearLines()
+                GameTooltip:SetText(text, r, g, b)
+            else
+                GameTooltip:AddLine(text, r, g, b)
             end
-            if not shownNames[title] then
-                shownNames[title] = true
-                GameTooltip:AddLine(title, 1, 1, 1)
-            end
-        elseif not requestedNames[id] then
-            requestedNames[id] = true
-            C_QuestLog.RequestLoadQuestByID(id)
+            shownLines[text] = true
         end
     end
-    if next(shownNames) then
+    if next(shownLines) then
         GameTooltip:Show()
     elseif GameTooltip:IsOwned(pin) then
         GameTooltip:Hide()
@@ -60,7 +80,7 @@ end
 
 local function enterPin(pin)
     hovered = pin
-    wipe(requestedNames)
+    wipe(requestedQuests)
     -- Moving across an overlap can change the lower pins without another OnEnter.
     if not hoverTimer then
         hoverTimer = C_Timer.NewTicker(0.1, function() showNames(false) end)
@@ -174,7 +194,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, id, success)
     if event == "QUEST_DATA_LOAD_RESULT" then
-        if hovered and canaccessallvalues(id, success) and requestedNames[id] and success then showNames(true) end
+        if hovered and canaccessallvalues(id, success) and requestedQuests[id] and success then showNames(true) end
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then

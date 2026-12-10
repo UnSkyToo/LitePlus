@@ -31,7 +31,7 @@ Left-click the LitePlus minimap button outside combat to open settings. The butt
 
 ## Leveling zones
 
-Open a zone in Blizzard's world map to see yellow exclamation marks at known NPC pickup locations for one-time quests available to your character. Quests at the same location share a mark. When marks overlap, hovering lists each available quest name under the pointer once. Pins use your actual level and quest history, including when you browse another zone. They hide during combat and return afterward. **Show available quests on zone maps** is enabled by default and works independently of the leveling zone button.
+Open a zone in Blizzard's world map to see yellow exclamation marks at known NPC pickup locations for one-time quests available to your character. Quests at the same location share a mark. Hover to see each quest's suggested level and name in the game's difficulty color for your character. When marks overlap, the tooltip lists each distinct level and name under the pointer once. Pins use your actual level and quest history, including when you browse another zone. They hide during combat and return afterward. **Show available quests on zone maps** is enabled by default and works independently of the leveling zone button.
 
 The larger round button starts in the lower-left part of the screen. Drag it to save its position across characters. Its badge counts suitable quests still to do in your current zone. Hover to compare the top two destinations, or click to see up to four recommendations. A star marks your current zone, which also appears at the bottom if it falls outside the top four. The highlighted row controls the summary below the list.
 
