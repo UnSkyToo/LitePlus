@@ -16,7 +16,7 @@ end
 local pendingBags, requestedItems = {}, {}
 local fullBagScan, bagBatchPending, tooltipHooked
 local bankOpen, bankDirty, bankRetry
-local hoveredCoin
+local goldTooltip, hoveredCoin
 
 local function markCarriedBags()
     fullBagScan = true
@@ -120,11 +120,11 @@ local function countItem(containers, id)
     return count
 end
 
-local function addCharacterLine(tooltip, record, value)
+local function addCharacterLine(tooltip, record, value, indent)
     local color = RAID_CLASS_COLORS[record.classFile] or WHITE_FONT_COLOR
     local name = record.name
     if nameCounts[name] > 1 and record.realm then name = name .. " - " .. record.realm end
-    tooltip:AddDoubleLine("  " .. name, value, color.r, color.g, color.b, 1, 1, 1)
+    tooltip:AddDoubleLine((indent or "") .. name, value, color.r, color.g, color.b, 1, 1, 1)
 end
 
 local function formatCoins(amount)
@@ -133,32 +133,46 @@ end
 
 local function showBagGold(button)
     if not db.enabled then return end
+    if not goldTooltip then
+        goldTooltip = CreateFrame("GameTooltip", "LitePlusGoldTooltip", UIParent, "SharedTooltipTemplate")
+        -- The first line holds a balance, so it uses the same fonts and alignment as the other rows.
+        goldTooltip.TextLeft1:SetFontObject(goldTooltip.textLeft2Font)
+        goldTooltip.TextRight1:SetFontObject(goldTooltip.textRight2Font)
+        goldTooltip.TextRight1:SetJustifyH("RIGHT")
+    end
     hoveredCoin = button
-    GameTooltip:SetOwner(button:GetParent(), "ANCHOR_TOPRIGHT")
-    GameTooltip:ClearLines()
+    local moneyBar = button:GetParent()
+    -- Blizzard shows the full native balance on the copper button when the bar is too narrow.
+    if GameTooltip:IsOwned(moneyBar.CopperButton) then GameTooltip:Hide() end
+    goldTooltip:SetOwner(moneyBar, "ANCHOR_TOPRIGHT")
+    goldTooltip:ClearLines()
     local total = current and current.money
-    if total then addCharacterLine(GameTooltip, current, formatCoins(total)) end
+    if total then addCharacterLine(goldTooltip, current, formatCoins(total)) end
     for _, record in ipairs(characters) do
         if record ~= current and record.money then
-            addCharacterLine(GameTooltip, record, formatCoins(record.money))
+            addCharacterLine(goldTooltip, record, formatCoins(record.money))
             total = (total or 0) + record.money
         end
     end
     if total then
-        GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine(L.TOTAL, formatCoins(total), nil, nil, nil, 1, 1, 1)
+        goldTooltip:AddLine(" ")
+        goldTooltip:AddDoubleLine(L.TOTAL, formatCoins(total), nil, nil, nil, 1, 1, 1)
     else
-        GameTooltip:SetText(L.CHARACTER_GOLD)
-        GameTooltip:AddLine(L.NO_INVENTORY_DATA)
+        goldTooltip:SetText(L.CHARACTER_GOLD)
+        goldTooltip:AddLine(L.NO_INVENTORY_DATA)
     end
-    GameTooltip:Show()
+    goldTooltip:Show()
 end
 
 local function hideBagGold(button)
     if button == hoveredCoin then
         hoveredCoin = nil
-        if GameTooltip:IsOwned(button:GetParent()) then GameTooltip:Hide() end
+        goldTooltip:Hide()
     end
+end
+
+local function refreshBagGold()
+    if hoveredCoin and goldTooltip:IsShown() then showBagGold(hoveredCoin) end
 end
 
 local function hookBagMoneyButtons()
@@ -176,9 +190,7 @@ local function updateMoney()
     local amount = GetMoney()
     if issecretvalue(amount) or type(amount) ~= "number" or amount == current.money then return end
     current.money = amount
-    if hoveredCoin and GameTooltip:IsShown() and GameTooltip:IsOwned(hoveredCoin:GetParent()) then
-        showBagGold(hoveredCoin)
-    end
+    refreshBagGold()
 end
 
 local function stopBankRetry()
@@ -338,7 +350,7 @@ local function addItemTooltip(tooltip, data)
                 tooltip:AddDoubleLine(L.CHARACTER_INVENTORY, L.QUANTITY)
                 listed = true
             end
-            addCharacterLine(tooltip, record, quantityText(L.BAGS_LABEL, bags) .. "  " .. quantityText(L.BANK_LABEL, bank))
+            addCharacterLine(tooltip, record, quantityText(L.BAGS_LABEL, bags) .. "  " .. quantityText(L.BANK_LABEL, bank), "  ")
         end
     end
 end
