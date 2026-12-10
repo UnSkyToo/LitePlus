@@ -9,6 +9,8 @@ local selected, pinned, previewing, refreshTimer, textTimer
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 350, 25, 4
+-- Keep the panel and its launcher below the maximized world map's LOW blackout frame.
+local windowStrata = "BACKGROUND"
 local minBadgeDiameter = 16
 -- Button center as a fraction of UIParent, measured from the bottom left.
 local defaultButtonX, defaultButtonY = 0.02, 0.40
@@ -256,7 +258,7 @@ local function createPanel()
     panel:Hide()
     panel:SetSize(width, 240)
     panel:SetClampedToScreen(true)
-    panel:SetFrameStrata("DIALOG")
+    panel:SetFrameStrata(windowStrata)
     panel:EnableMouse(true)
     panel:SetBackdrop(backdrop)
     panel:SetBackdropColor(0.06, 0.055, 0.045, 0.97)
@@ -350,7 +352,7 @@ end
 local function createButton()
     button = CreateFrame("Button", nil, UIParent)
     button:SetSize(48, 48)
-    button:SetFrameStrata("MEDIUM")
+    button:SetFrameStrata(windowStrata)
     button:SetMovable(true)
     button:SetClampedToScreen(true)
     button:RegisterForDrag("LeftButton")
