@@ -1,13 +1,17 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.2.1
 
-- Item tooltips show class-colored character names, link-colored bag and bank labels, and white counts in the Quantity column.
-- Hover over the coins in the default backpack to see gold, silver, and copper for each character. The tooltip stays anchored to the money bar. Your current character is first and the total is last. This replaces the settings button that printed balances in chat.
-- Character gold and bag items are now recorded even when Forever returns an empty realm name at login.
-- Completed bag updates are saved before switching characters, even when logout happens before the next frame. Logging out keeps the last recorded gold balance.
-- Characters use their name and surname in inventory tooltips. Only matching names show a ruleset or realm suffix to distinguish them.
-- Reopening the combined backpack restores its saved position before the first frame is drawn.
+### Character inventory
+
+- Hover over any coin in Blizzard's backpack to see each character's gold, silver, and copper. Your current character appears first, followed by the other recorded characters and the total. The tooltip stays anchored to the money bar in both combined and separate bag layouts. It replaces the settings button that printed balances in chat.
+- Item tooltips now show class-colored character names and a **Quantity** column with separate bag and personal bank counts. The bag and bank labels use the game's link color, and the counts appear in white. Characters with the same full name show their ruleset or realm when available.
+- Fixed missing gold and bag records when Forever returns an empty realm name at login. Switching characters immediately after a completed bag update now preserves the updated counts and the last recorded balance.
+
+### Interface fixes
+
+- The combined backpack reopens at its saved position without briefly appearing in Blizzard's default position.
+- The in-game AddOns list now shows the LitePlus icon.
 
 ## 0.2.0
 
