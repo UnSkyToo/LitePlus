@@ -1,12 +1,24 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.2.0
 
-- Clicking the movable combined backpack title opens its bag menu. Resetting positions or turning off dragging also restores bag scale after the bank returns to its default position.
-- Added a button for the round minimap. Left-click to open LitePlus settings, drag along the rim to save its position, or hide it in settings. Button collectors can position it in their own frames.
-- Item tooltips show bag counts and last recorded personal bank counts separately for each character on the same account. The bank record updates when all purchased pages can be read during a visit. Closing immediately after a transfer can leave the previous count in the tooltip until the next visit.
-- Character gold balances are available in LitePlus settings. An equipped bag that is still loading keeps its last recorded contents.
-- Moving a stack between bags preserves its count even when logging out mid-transfer. Personal bank pages that finish loading shortly after opening are recorded during the same visit.
+For World of Warcraft: Forever.
+
+### Character inventory
+
+- Hover over an item to see which characters on your account have it and how many are in each character's bags and personal bank. Log in to each character to start tracking. Offline characters and bags that are still loading show their last recorded counts.
+- Moving a stack between bags preserves the recorded total, even if you log out during the transfer.
+- Visit each character's bank to update its counts. LitePlus waits for all purchased bank tabs to load before saving. If you close the bank immediately after a transfer, reopen it to refresh the count.
+- Choose **Show character gold** under **Settings → AddOns → LitePlus** to print each recorded balance and the total in chat. Tracking is on by default. Turning it off pauses collection and hides the tooltip counts while keeping your records.
+
+### Minimap button
+
+- Left-click the new button on the round minimap outside combat to open LitePlus settings. Drag it along the rim to save its position across characters. The button is visible by default and can be hidden in settings. Minimap button collectors can also position it.
+
+### Backpack and bank fixes
+
+- Click the combined backpack's title to toggle its bag menu, or drag the title to move the window.
+- Resetting window positions or turning off dragging now restores Blizzard's bag scale after the bank returns to its default position.
 
 ## 0.1.0
 

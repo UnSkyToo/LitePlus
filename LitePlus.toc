@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: LitePlus
-## Version: 0.1.0
+## Version: 0.2.0
 ## Notes: Small tweaks for World of Warcraft: Forever.
 ## AllowLoadGameType: camelot
 ## SavedVariables: LitePlusDB
