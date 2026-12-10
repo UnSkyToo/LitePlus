@@ -234,7 +234,7 @@ local function attach(window, frame)
         end
     end)
 
-    -- Let Blizzard finish its layout pass before restoring this window's saved position.
+    -- Coalesce individual anchor and size changes until the geometry settles.
     local pending = false
     local function queuePosition()
         if window.placing or pending or not options.enabled or (movingWindow ~= window and not options.positions[window.key])
@@ -248,7 +248,12 @@ local function attach(window, frame)
         end)
     end
     hooksecurefunc(frame, "SetPoint", queuePosition)
-    if window.layoutMethod then
+    if window.key == "bags" then
+        -- Opening the combined bag runs another anchor pass after OnShow.
+        hooksecurefunc("UpdateContainerFrameAnchors", function()
+            if options.positions.bags then applyPosition(window) end
+        end)
+    elseif window.layoutMethod then
         hooksecurefunc(frame, window.layoutMethod, queuePosition)
     end
     frame:HookScript("OnShow", queuePosition)

@@ -7,6 +7,7 @@
 - Character gold and bag items are now recorded even when Forever returns an empty realm name at login.
 - Completed bag updates are saved before switching characters, even when logout happens before the next frame. Logging out keeps the last recorded gold balance.
 - Characters use their name and surname in inventory tooltips. Only matching names show a ruleset or realm suffix to distinguish them.
+- Reopening the combined backpack restores its saved position before the first frame is drawn.
 
 ## 0.2.0
 
