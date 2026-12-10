@@ -48,7 +48,18 @@ function LitePlusCharacterListMixin:OnLoad()
         row.DeleteButton:SetScript("OnLeave", hideDeleteHint)
         row.DeleteButton:SetScript("OnHide", hideDeleteHint)
     end)
-    ScrollUtil.InitScrollBoxListWithScrollBar(self.Inset.ScrollBox, self.Inset.ScrollBar, view)
+    local scrollBox, scrollBar = self.Inset.ScrollBox, self.Inset.ScrollBar
+    ScrollUtil.InitScrollBoxListWithScrollBar(scrollBox, scrollBar, view)
+
+    -- Let the surrounding settings page receive the wheel when all rows fit.
+    local function updateMouseWheel()
+        local canScroll = scrollBox:HasScrollableExtent()
+        scrollBox:EnableMouseWheel(canScroll)
+        scrollBar:EnableMouseWheel(canScroll)
+    end
+    scrollBox:RegisterCallback(BaseScrollBoxEvents.OnLayout, updateMouseWheel)
+    scrollBox:RegisterCallback(BaseScrollBoxEvents.OnSizeChanged, updateMouseWheel)
+    updateMouseWheel()
 end
 
 function LitePlusCharacterListMixin:Refresh()

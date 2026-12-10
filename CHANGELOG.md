@@ -4,7 +4,7 @@
 
 - Backpack gold tooltips align character names on the left and use the same right-aligned body text for every balance and the total.
 
-- Inventory settings now show recorded characters in a scrollable list with class-colored names. Click the delete icon beside an offline character and confirm to remove its bag, personal bank, and gold records.
+- Inventory settings now show recorded characters in a scrollable list with class-colored names. Click the delete icon beside an offline character and confirm to remove its bag, personal bank, and gold records. When all rows fit, the mouse wheel scrolls the settings page.
 
 - Added yellow quest-start markers to Blizzard's zone maps. Hover to see available one-time quests with their suggested levels and difficulty colors.
 
