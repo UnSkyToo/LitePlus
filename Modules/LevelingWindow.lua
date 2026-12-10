@@ -9,10 +9,12 @@ local selected, pinned, previewing, refreshTimer, textTimer
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 350, 25, 4
+local minBadgeDiameter = 16
 -- Button center as a fraction of UIParent, measured from the bottom left.
 local defaultButtonX, defaultButtonY = 0.02, 0.40
 local favorableColor = CreateColor(0.62, 0.90, 0.58, 1)
 local xpColor = CreateColor(0.55, 0.83, 1, 1)
+local circleMaskTexture = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 local star = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:14|t "
 local backdrop = {
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -167,6 +169,9 @@ local function render()
     if not button then return end
     local here = current and current.zones[player.map]
     button.badge:SetText(here and #here.todo or "–")
+    local diameter = math.max(minBadgeDiameter, math.ceil(button.badge:GetStringWidth()) + 6,
+        math.ceil(button.badge:GetStringHeight()))
+    button.badge:GetParent():SetSize(diameter, diameter)
     if GameTooltip:IsOwned(button) then showButtonTip() end
     if not panel or not panel:IsShown() then return end
 
@@ -359,7 +364,7 @@ local function createButton()
     icon:SetSize(32, 32)
     icon:SetPoint("CENTER")
     local mask = button:CreateMaskTexture()
-    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetTexture(circleMaskTexture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
     mask:SetAllPoints(icon)
     icon:AddMaskTexture(mask)
     background:AddMaskTexture(mask)
@@ -371,20 +376,22 @@ local function createButton()
     button:GetHighlightTexture():AddMaskTexture(mask)
 
     local badgeFrame = CreateFrame("Frame", nil, button)
-    badgeFrame:SetAllPoints(button)
+    badgeFrame:SetSize(minBadgeDiameter, minBadgeDiameter)
+    badgeFrame:SetPoint("TOPRIGHT")
     badgeFrame:EnableMouse(false)
+    local badgeFill = badgeFrame:CreateTexture(nil, "BACKGROUND")
+    badgeFill:SetAllPoints(badgeFrame)
+    badgeFill:SetTexture("Interface\\Buttons\\WHITE8X8")
+    badgeFill:SetVertexColor(0.65, 0.12, 0.12)
+    local badgeMask = badgeFrame:CreateMaskTexture()
+    badgeMask:SetTexture(circleMaskTexture, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    badgeMask:SetAllPoints(badgeFill)
+    badgeFill:AddMaskTexture(badgeMask)
     button.badge = badgeFrame:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    button.badge:SetPoint("BOTTOMRIGHT", -6, 5)
+    -- NumberFontNormal's visible digits sit below the center of its line box.
+    button.badge:SetPoint("CENTER", badgeFrame, "CENTER", 0, 2)
     button.badge:SetTextColor(1, 1, 1)
     button.badge:SetText("–")
-    local badgeEdge = badgeFrame:CreateTexture(nil, "BACKGROUND")
-    badgeEdge:SetColorTexture(0.91, 0.74, 0.40, 1)
-    badgeEdge:SetPoint("TOPLEFT", button.badge, "TOPLEFT", -5, 2)
-    badgeEdge:SetPoint("BOTTOMRIGHT", button.badge, "BOTTOMRIGHT", 5, -2)
-    local badgeFill = badgeFrame:CreateTexture(nil, "BORDER")
-    badgeFill:SetColorTexture(0.07, 0.055, 0.04, 1)
-    badgeFill:SetPoint("TOPLEFT", badgeEdge, "TOPLEFT", 1, -1)
-    badgeFill:SetPoint("BOTTOMRIGHT", badgeEdge, "BOTTOMRIGHT", -1, 1)
     button:SetScript("OnEnter", showButtonTip)
     button:SetScript("OnLeave", hideTip)
     button:SetScript("OnDragStart", function(self)
