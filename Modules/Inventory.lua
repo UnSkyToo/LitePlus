@@ -6,7 +6,7 @@ ns.Inventory = module
 
 local events = CreateFrame("Frame")
 local db, current
-local characters, nameCounts = {}, {}
+local characterGUIDs, nameCounts = {}, {}
 local carried = {}
 for _, id in ipairs({ Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
     Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }) do
@@ -24,15 +24,17 @@ local function markCarriedBags()
 end
 
 local function indexCharacters()
-    wipe(characters)
+    wipe(characterGUIDs)
     wipe(nameCounts)
-    for _, record in pairs(db.characters) do
-        characters[#characters + 1] = record
+    for guid, record in pairs(db.characters) do
+        characterGUIDs[#characterGUIDs + 1] = guid
         nameCounts[record.name] = (nameCounts[record.name] or 0) + 1
     end
-    table.sort(characters, function(a, b)
-        if a.name == b.name then return (a.realm or "") < (b.realm or "") end
-        return a.name < b.name
+    table.sort(characterGUIDs, function(a, b)
+        local left, right = db.characters[a], db.characters[b]
+        if left.name ~= right.name then return left.name < right.name end
+        if (left.realm or "") ~= (right.realm or "") then return (left.realm or "") < (right.realm or "") end
+        return a < b
     end)
 end
 
@@ -120,11 +122,14 @@ local function countItem(containers, id)
     return count
 end
 
+local function characterName(record)
+    if nameCounts[record.name] > 1 and record.realm then return record.name .. " - " .. record.realm end
+    return record.name
+end
+
 local function addCharacterLine(tooltip, record, value, indent)
     local color = RAID_CLASS_COLORS[record.classFile] or WHITE_FONT_COLOR
-    local name = record.name
-    if nameCounts[name] > 1 and record.realm then name = name .. " - " .. record.realm end
-    tooltip:AddDoubleLine((indent or "") .. name, value, color.r, color.g, color.b, 1, 1, 1)
+    tooltip:AddDoubleLine((indent or "") .. characterName(record), value, color.r, color.g, color.b, 1, 1, 1)
 end
 
 local function formatCoins(amount)
@@ -148,7 +153,8 @@ local function showBagGold(button)
     goldTooltip:ClearLines()
     local total = current and current.money
     if total then addCharacterLine(goldTooltip, current, formatCoins(total)) end
-    for _, record in ipairs(characters) do
+    for _, guid in ipairs(characterGUIDs) do
+        local record = db.characters[guid]
         if record ~= current and record.money then
             addCharacterLine(goldTooltip, record, formatCoins(record.money))
             total = (total or 0) + record.money
@@ -266,6 +272,7 @@ local function refreshCharacter()
         indexCharacters()
     end
 
+    EventRegistry:TriggerEvent("LitePlus.InventoryCharactersChanged")
     updateMoney()
     markCarriedBags()
     stopBankRetry()
@@ -338,7 +345,8 @@ local function addItemTooltip(tooltip, data)
     local id = data.id
     if issecretvalue(id) or type(id) ~= "number" then return end
     local listed = false
-    for _, record in ipairs(characters) do
+    for _, guid in ipairs(characterGUIDs) do
+        local record = db.characters[guid]
         local bags = next(record.bags) and countItem(record.bags, id)
         -- Preserve older bank totals until this character's next successful bank scan.
         local bank
@@ -353,6 +361,40 @@ local function addItemTooltip(tooltip, data)
             addCharacterLine(tooltip, record, quantityText(L.BAGS_LABEL, bags) .. "  " .. quantityText(L.BANK_LABEL, bank), "  ")
         end
     end
+end
+
+function module.DeleteCharacter(guid)
+    local player = UnitGUID("player")
+    if issecretvalue(player) or not player or guid == player or not db.characters[guid] then return end
+    db.characters[guid] = nil
+    indexCharacters()
+    EventRegistry:TriggerEvent("LitePlus.InventoryCharactersChanged")
+    refreshBagGold()
+    for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
+        if not tooltip:IsForbidden() and tooltip:IsShown() then
+            tooltip:RebuildFromTooltipInfo()
+        end
+    end
+end
+
+function module.GetCharacterRows()
+    local rows = {}
+    local player = UnitGUID("player")
+    local knownPlayer = not issecretvalue(player) and player ~= nil
+    for i, guid in ipairs(characterGUIDs) do
+        local record = db.characters[guid]
+        local label = characterName(record)
+        -- Recreated characters can share both name and realm.
+        local prev, following = db.characters[characterGUIDs[i - 1]], db.characters[characterGUIDs[i + 1]]
+        if (prev and characterName(prev) == label) or (following and characterName(following) == label) then
+            label = label .. " (" .. guid .. ")"
+        end
+        rows[i] = {
+            guid = guid, label = label, classFile = record.classFile,
+            isPlayer = knownPlayer and guid == player, canDelete = knownPlayer and guid ~= player,
+        }
+    end
+    return rows
 end
 
 function module.IsEnabled()

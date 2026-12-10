@@ -1,0 +1,64 @@
+<Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="LitePlusCharacterRowTemplate" virtual="true">
+        <Size y="20"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Label" inherits="GameFontHighlight" justifyH="LEFT" wordwrap="false">
+                    <Anchors>
+                        <Anchor point="LEFT" x="6"/>
+                        <Anchor point="RIGHT" x="-26"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Button parentKey="DeleteButton">
+                <Size x="16" y="16"/>
+                <Anchors><Anchor point="RIGHT" x="-4"/></Anchors>
+                <NormalTexture atlas="transmog-icon-remove"/>
+                <HighlightTexture atlas="transmog-icon-remove" alphaMode="ADD"/>
+            </Button>
+        </Frames>
+    </Frame>
+    <Frame name="LitePlusCharacterListTemplate" mixin="LitePlusCharacterListMixin" virtual="true">
+        <Size y="202"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Title" inherits="GameFontNormal">
+                    <Anchors><Anchor point="TOPLEFT" x="37"/></Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+        <Frames>
+            <Frame parentKey="Inset" inherits="InsetFrameTemplate">
+                <Size x="320"/>
+                <Anchors>
+                    <Anchor point="TOPLEFT" x="37" y="-22"/>
+                    <Anchor point="BOTTOMLEFT" x="37"/>
+                </Anchors>
+                <Layers>
+                    <Layer level="OVERLAY">
+                        <FontString parentKey="Empty" inherits="GameFontDisable">
+                            <Anchors><Anchor point="CENTER"/></Anchors>
+                        </FontString>
+                    </Layer>
+                </Layers>
+                <Frames>
+                    <EventFrame parentKey="ScrollBar" inherits="MinimalScrollBar">
+                        <Anchors>
+                            <Anchor point="TOPRIGHT" x="-10" y="-5"/>
+                            <Anchor point="BOTTOMRIGHT" x="-10" y="5"/>
+                        </Anchors>
+                    </EventFrame>
+                    <Frame parentKey="ScrollBox" inherits="WowScrollBoxList">
+                        <Anchors>
+                            <Anchor point="TOPLEFT" x="3" y="-3"/>
+                            <Anchor point="BOTTOMRIGHT" relativeKey="$parent.ScrollBar" relativePoint="BOTTOMLEFT" x="-3"/>
+                        </Anchors>
+                    </Frame>
+                </Frames>
+            </Frame>
+        </Frames>
+        <Scripts><OnLoad method="OnLoad"/></Scripts>
+    </Frame>
+</Ui>

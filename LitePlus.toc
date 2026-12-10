@@ -16,3 +16,4 @@ Modules\LevelingZones.lua
 Modules\QuestPins.lua
 Modules\LevelingWindow.lua
 Settings.lua
+Settings.xml

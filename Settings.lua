@@ -2,6 +2,70 @@ local _, ns = ...
 local L = ns.L
 local categoryID
 
+local deleteDialog = "LitePlusDeleteInventoryCharacter"
+StaticPopupDialogs[deleteDialog] = {
+    text = L.DELETE_CHARACTER_CONFIRM,
+    button1 = DELETE,
+    button2 = CANCEL,
+    OnAccept = function(_, guid) ns.Inventory.DeleteCharacter(guid) end,
+    timeout = 0,
+    whileDead = true,
+    hideOnEscape = true,
+}
+
+local function confirmDelete(button)
+    local data = button:GetParent():GetElementData()
+    if data and data.canDelete then StaticPopup_Show(deleteDialog, data.label, nil, data.guid) end
+end
+
+local function showDeleteHint(button)
+    local data = button:GetParent():GetElementData()
+    if not data then return end
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L.DELETE_CHARACTER_RECORD)
+    GameTooltip:AddLine(data.label, 1, 1, 1)
+    GameTooltip:Show()
+end
+
+local function hideDeleteHint(button)
+    if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+end
+
+LitePlusCharacterListMixin = {}
+
+function LitePlusCharacterListMixin:OnLoad()
+    self.Title:SetText(L.CHARACTER_RECORDS)
+    self.Inset.Empty:SetText(L.NO_CHARACTER_RECORDS)
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(20)
+    view:SetElementInitializer("LitePlusCharacterRowTemplate", function(row, data)
+        local color = RAID_CLASS_COLORS[data.classFile] or WHITE_FONT_COLOR
+        row.Label:SetText(data.isPlayer and L.CURRENT_CHARACTER:format(data.label) or data.label)
+        row.Label:SetTextColor(color.r, color.g, color.b)
+        row.DeleteButton:SetShown(data.canDelete)
+        row.DeleteButton:SetScript("OnClick", confirmDelete)
+        row.DeleteButton:SetScript("OnEnter", showDeleteHint)
+        row.DeleteButton:SetScript("OnLeave", hideDeleteHint)
+        row.DeleteButton:SetScript("OnHide", hideDeleteHint)
+    end)
+    ScrollUtil.InitScrollBoxListWithScrollBar(self.Inset.ScrollBox, self.Inset.ScrollBar, view)
+end
+
+function LitePlusCharacterListMixin:Refresh()
+    local rows = ns.Inventory.GetCharacterRows()
+    self.Inset.Empty:SetShown(#rows == 0)
+    self.Inset.ScrollBox:SetDataProvider(CreateDataProvider(rows), true)
+end
+
+function LitePlusCharacterListMixin:Init()
+    EventRegistry:RegisterCallback("LitePlus.InventoryCharactersChanged", self.Refresh, self)
+    self:Refresh()
+end
+
+function LitePlusCharacterListMixin:Release()
+    EventRegistry:UnregisterCallback("LitePlus.InventoryCharactersChanged", self)
+end
+
 function ns.OpenSettings()
     if InCombatLockdown() then
         UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT, 1, 0.1, 0.1)
@@ -41,6 +105,7 @@ function ns.RegisterSettings()
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,
         L.TRACK_INVENTORY, inventory.defaultEnabled, inventory.IsEnabled, inventory.SetEnabled)
     Settings.CreateCheckbox(category, tracking, L.TRACK_INVENTORY_TOOLTIP)
+    layout:AddInitializer(Settings.CreateElementInitializer("LitePlusCharacterListTemplate", { name = L.CHARACTER_RECORDS }))
     Settings.RegisterAddOnCategory(category)
     categoryID = category:GetID()
 end
