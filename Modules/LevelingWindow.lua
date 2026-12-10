@@ -9,6 +9,10 @@ local selected, pinned, previewing, refreshTimer, textTimer
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 350, 25, 4
+-- Button center as a fraction of UIParent, measured from the bottom left.
+local defaultButtonX, defaultButtonY = 0.02, 0.40
+local favorableColor = CreateColor(0.62, 0.90, 0.58, 1)
+local xpColor = CreateColor(0.55, 0.83, 1, 1)
 local star = "|TInterface\\TargetingFrame\\UI-RaidTargetingIcon_1:14|t "
 local backdrop = {
     bgFile = "Interface\\Tooltips\\UI-Tooltip-Background",
@@ -19,6 +23,11 @@ local backdrop = {
 local function mapName(id)
     local info = C_Map.GetMapInfo(id)
     return info and info.name or string.format(L.ZONE_MAP_ID, id)
+end
+
+local function valueText(value, color, format)
+    if value == 0 then color = LIGHTGRAY_FONT_COLOR end
+    return color:WrapTextInColorCode(format and string.format(format, value) or tostring(value))
 end
 
 local function questLine(id, ready)
@@ -44,7 +53,8 @@ local function questLine(id, ready)
     else
         status = L.ZONE_AVAILABLE
     end
-    return string.format("|cffffd100[%d]|r %s  |cffb0b0b0%s|r", q.lv, title, status)
+    local statusColor = ready and q.endMap and favorableColor or LIGHTGRAY_FONT_COLOR
+    return string.format("|cffffd100[%d]|r %s  %s", q.lv, title, statusColor:WrapTextInColorCode(status))
 end
 
 local function detailLines(zone, limit)
@@ -75,8 +85,9 @@ local function showButtonTip()
     else
         for i = 1, math.min(2, #current.ranked) do
             local zone = current.ranked[i]
-            GameTooltip:AddDoubleLine(mapName(zone.map), string.format(L.ZONE_COMPARE, #zone.todo, zone.easy),
-                1, 1, 1, 1, 0.83, 0)
+            local comparison = string.format(L.ZONE_COMPARE,
+                valueText(#zone.todo, NORMAL_FONT_COLOR), valueText(zone.easy, favorableColor))
+            GameTooltip:AddDoubleLine(mapName(zone.map), comparison, 1, 1, 1, 1, 1, 1)
         end
     end
     GameTooltip:AddLine(L.ZONE_BUTTON_HINT, 0.8, 0.8, 0.8, true)
@@ -120,11 +131,11 @@ local function updateStatus(zone)
     local lines = { mapName(zone.map) }
     local maxXP, xp = UnitXPMax("player"), UnitXP("player")
     local hasBar = canaccessallvalues(maxXP, xp) and maxXP and maxXP > 0 and xp and xp < maxXP
-    local work = string.format(L.ZONE_WORK_XP, zone.xp)
+    local work = string.format(L.ZONE_WORK_XP, valueText(zone.xp, xpColor))
     if zone.xpKnown == 0 and #zone.todo > 0 then
-        work = L.ZONE_WORK_XP_UNKNOWN
+        work = LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(L.ZONE_WORK_XP_UNKNOWN)
     elseif hasBar then
-        work = work .. string.format(L.ZONE_PERCENT, 100 * zone.xp / maxXP)
+        work = work .. string.format(L.ZONE_PERCENT, valueText(100 * zone.xp / maxXP, xpColor, "%.1f%%"))
     end
     if zone.xpKnown < #zone.todo then work = work .. string.format(L.ZONE_KNOWN, zone.xpKnown, #zone.todo) end
     table.insert(lines, work)
@@ -139,14 +150,16 @@ local function updateStatus(zone)
             end
         end
     end
-    local ready = string.format(L.ZONE_TURNINS, count, readyXP)
+    local ready = string.format(L.ZONE_TURNINS, valueText(count, NORMAL_FONT_COLOR), valueText(readyXP, xpColor))
     if known == 0 and count > 0 then
-        ready = string.format(L.ZONE_TURNINS_UNKNOWN, count)
+        ready = LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(string.format(L.ZONE_TURNINS_UNKNOWN, count))
     elseif known < count then
-        ready = ready .. string.format(L.ZONE_MISSING_TURNIN_XP, count - known)
+        ready = ready .. LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(string.format(L.ZONE_MISSING_TURNIN_XP, count - known))
     end
     table.insert(lines, ready)
-    if hasBar and not previewing and readyXP >= maxXP - xp then table.insert(lines, L.ZONE_ENOUGH_XP) end
+    if hasBar and not previewing and readyXP >= maxXP - xp then
+        table.insert(lines, favorableColor:WrapTextInColorCode(L.ZONE_ENOUGH_XP))
+    end
     panel.status:SetText(table.concat(lines, "\n"))
 end
 
@@ -194,8 +207,8 @@ local function render()
         row:SetShown(zone ~= nil)
         if zone then
             row.name:SetText((zone.map == player.map and star or "") .. mapName(zone.map))
-            row.count:SetText(#zone.todo)
-            row.easy:SetText(zone.easy)
+            row.count:SetText(valueText(#zone.todo, NORMAL_FONT_COLOR))
+            row.easy:SetText(valueText(zone.easy, favorableColor))
             row.selected:SetShown(zone.map == selected)
             if GameTooltip:IsOwned(row) then showRowTip(row) end
         else
@@ -204,7 +217,7 @@ local function render()
     end
     panel.currentDivider:SetShown(appended)
     if appended then panel.currentDivider:SetPoint("TOPLEFT", panel.rows[#shown], "TOPLEFT", 0, 0) end
-    local y = 61 + #shown * rowHeight
+    local y = panel.rowsTop + 2 + #shown * rowHeight
     panel.scroll:SetShown(pinned and selectedZone ~= nil)
     if pinned and selectedZone then
         panel.scroll:SetPoint("TOPLEFT", 16, -y - 5)
@@ -253,23 +266,38 @@ local function createPanel()
         render()
     end)
 
-    label(panel, "GameFontNormalSmall", 15, -44, 157):SetText(L.ZONE_MAP)
-    label(panel, "GameFontNormalSmall", 176, -44, 60, "RIGHT"):SetText(L.ZONE_TODO)
-    label(panel, "GameFontNormalSmall", 240, -44, 94, "RIGHT"):SetText(L.ZONE_EASY)
+    local headerTop, columnGap = 44, 12
+    local function numericHeader(title, right)
+        local header = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        header:SetPoint("TOPRIGHT", panel, "TOPLEFT", right, -headerTop)
+        header:SetWordWrap(false)
+        header:SetText(title)
+        local columnWidth = math.max(40, math.ceil(header:GetStringWidth()))
+        return right - columnWidth, header:GetStringHeight()
+    end
+    local easyRight = width - 16
+    local easyLeft, easyHeight = numericHeader(L.ZONE_EASY, easyRight)
+    local countRight = easyLeft - columnGap
+    local countLeft, countHeight = numericHeader(L.ZONE_TODO, countRight)
+    local nameWidth = countLeft - columnGap - 15
+    local nameHeader = label(panel, "GameFontNormalSmall", 15, -headerTop, nameWidth)
+    nameHeader:SetWordWrap(false)
+    nameHeader:SetText(L.ZONE_MAP)
+    panel.rowsTop = headerTop + math.ceil(math.max(easyHeight, countHeight, nameHeader:GetStringHeight())) + 4
     panel.rows = {}
     for i = 1, maxZones + 1 do
         local row = CreateFrame("Button", nil, panel)
         panel.rows[i] = row
         row:SetSize(width - 20, rowHeight)
-        row:SetPoint("TOPLEFT", 10, -59 - (i - 1) * rowHeight)
+        row:SetPoint("TOPLEFT", 10, -panel.rowsTop - (i - 1) * rowHeight)
         row.selected = row:CreateTexture(nil, "BACKGROUND")
         row.selected:SetAllPoints()
         row.selected:SetColorTexture(0.68, 0.49, 0.12, 0.35)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row.name = label(row, "GameFontHighlight", 5, -5, 165)
+        row.name = label(row, "GameFontHighlight", 5, -5, nameWidth)
         row.name:SetWordWrap(false)
-        row.count = label(row, "GameFontHighlight", 166, -5, 60, "RIGHT")
-        row.easy = label(row, "GameFontHighlight", 230, -5, 94, "RIGHT")
+        row.count = label(row, "GameFontHighlight", countLeft - 10, -5, countRight - countLeft, "RIGHT")
+        row.easy = label(row, "GameFontHighlight", easyLeft - 10, -5, easyRight - easyLeft, "RIGHT")
         row:SetScript("OnEnter", showRowTip)
         row:SetScript("OnLeave", hideTip)
         row:SetScript("OnClick", function(self)
@@ -306,6 +334,14 @@ local function placePanel()
         vertical .. (side and "RIGHT" or "LEFT"), side and 5 or -5, 0)
 end
 
+local function placeButton()
+    local x = type(options.x) == "number" and options.x or defaultButtonX
+    local y = type(options.y) == "number" and options.y or defaultButtonY
+    button:ClearAllPoints()
+    button:SetPoint("CENTER", UIParent, "BOTTOMLEFT", UIParent:GetWidth() * x, UIParent:GetHeight() * y)
+    if panel and panel:IsShown() then placePanel() end
+end
+
 local function createButton()
     button = CreateFrame("Button", nil, UIParent)
     button:SetSize(48, 48)
@@ -322,17 +358,33 @@ local function createButton()
     icon:SetTexture("Interface\\AddOns\\" .. addonName .. "\\Media\\MinimapIcon.png")
     icon:SetSize(32, 32)
     icon:SetPoint("CENTER")
+    local mask = button:CreateMaskTexture()
+    mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetAllPoints(icon)
+    icon:AddMaskTexture(mask)
+    background:AddMaskTexture(mask)
     local border = button:CreateTexture(nil, "OVERLAY")
     border:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
     border:SetSize(77, 77)
     border:SetPoint("TOPLEFT")
     button:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
-    button.badge = button:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
-    button.badge:SetPoint("BOTTOMRIGHT", -1, 1)
+    button:GetHighlightTexture():AddMaskTexture(mask)
+
+    local badgeFrame = CreateFrame("Frame", nil, button)
+    badgeFrame:SetAllPoints(button)
+    badgeFrame:EnableMouse(false)
+    button.badge = badgeFrame:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
+    button.badge:SetPoint("BOTTOMRIGHT", -6, 5)
+    button.badge:SetTextColor(1, 1, 1)
     button.badge:SetText("–")
-    local x = type(options.x) == "number" and options.x or 0.15
-    local y = type(options.y) == "number" and options.y or 0.27
-    button:SetPoint("CENTER", UIParent, "BOTTOMLEFT", UIParent:GetWidth() * x, UIParent:GetHeight() * y)
+    local badgeEdge = badgeFrame:CreateTexture(nil, "BACKGROUND")
+    badgeEdge:SetColorTexture(0.91, 0.74, 0.40, 1)
+    badgeEdge:SetPoint("TOPLEFT", button.badge, "TOPLEFT", -5, 2)
+    badgeEdge:SetPoint("BOTTOMRIGHT", button.badge, "BOTTOMRIGHT", 5, -2)
+    local badgeFill = badgeFrame:CreateTexture(nil, "BORDER")
+    badgeFill:SetColorTexture(0.07, 0.055, 0.04, 1)
+    badgeFill:SetPoint("TOPLEFT", badgeEdge, "TOPLEFT", 1, -1)
+    badgeFill:SetPoint("BOTTOMRIGHT", badgeEdge, "BOTTOMRIGHT", -1, 1)
     button:SetScript("OnEnter", showButtonTip)
     button:SetScript("OnLeave", hideTip)
     button:SetScript("OnDragStart", function(self)
@@ -343,7 +395,7 @@ local function createButton()
         self:StopMovingOrSizing()
         local cx, cy = self:GetCenter()
         options.x, options.y = cx / UIParent:GetWidth(), cy / UIParent:GetHeight()
-        if panel and panel:IsShown() then placePanel() end
+        placeButton()
     end)
     button:SetScript("OnClick", function(self)
         hideTip(self)
@@ -385,6 +437,8 @@ events:SetScript("OnEvent", function(_, event, id, success)
             or (requestedRewards[id] and not issecretvalue(success) and success)) then
             textTimer = C_Timer.NewTimer(0, refreshText)
         end
+    elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
+        placeButton()
     elseif event == "PLAYER_XP_UPDATE" then
         if panel and panel:IsShown() then render() end
     else
@@ -420,7 +474,9 @@ local function applyEnabled()
     end
     if not button then createButton() end
     button:Show()
+    placeButton()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
+        "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         "QUEST_ACCEPTED", "QUEST_REMOVED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "SKILL_LINES_CHANGED", "UPDATE_FACTION",
         "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "QUEST_DATA_LOAD_RESULT", "PLAYER_XP_UPDATE" }) do
