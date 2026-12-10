@@ -1,0 +1,106 @@
+# Forever 任务数据库维护指南
+
+维护者说“帮我更新任务数据库”时，按本文更新 LitePlus 自带的练级任务库。使用者只需安装 LitePlus。数据在开发时离线合并，客户端直接读取 Lua 表。更新任务库本身无需改推荐算法、插件版本或发布 ZIP。
+
+任务库回答的是“这个角色现在去哪张地图，还有多少适合练级的任务”。任务按所属练级区域归类，最低可接等级决定能否接取，任务等级用于判断是否适级。奖励只收录交付经验。角色的完成记录、任务日志、地图剩余数和推荐分在游戏内计算。排序时把 `xp` 与同任务等级的交付经验比较，丰厚可加权、偏低可降权；画面上的数量始终按符合条件的任务 ID 计数，每个任务只计一次。以后调整权重无需重建数据库。
+
+## Lua 文件与字段
+
+运行时文件 [Data/Quests.lua](../Data/Quests.lua) 通过 `LitePlus.toc` 装入私有命名空间 `ns.QuestDB`。开发记录独立于角色的 SavedVariables。[快照清单](../QuestDBSource/snapshot.json) 固定版本、摘要与人工复核决定，[更新报告](quest-db-state.json) 记录收录数量、两库字段分歧、经验来源统计及待核任务 ID。同一提交的源码归档提供[可编辑数据及重建说明](../QuestDBSource/README.md)。
+
+游戏模块通过 `ns.QuestDB[id].map` 读取地图 ID，通过 `preAny` 和 `preAll` 区分任选前置与全部前置。生成器仅将 `mapID`、`minLv`、`maxLv` 缩写为 `map`、`min`、`max`。`records.jsonl`、逐字段来源、人工修正和更新报告沿用开发字段名。
+
+以下为格式示例，示例 ID 和数值仅用于说明写法。
+
+```lua
+local _, ns = ...
+
+local A, H = 4294967373, 8589934770 -- Alliance, Horde
+
+ns.QuestDB = {
+    [100001]={map=1436, lv=15, min=8, xp=900, race=A},
+    [100002]={map=1436, lv=17, min=9, race=A, preAny={100001}},
+    [100003]={map=1439, lv=18, min=14, xp=0, race=H, req={skill={185, 50}}, flags=3},
+}
+```
+
+| Lua 运行时字段 | 开发字段名 | 含义与规则 |
+| --- | --- | --- |
+| 表的数字键 | 任务 ID | 每个正整数 ID 一行，同名任务按各自 ID 保留。 |
+| `map` | `mapID` | 必填，Forever 区域图的正整数 `UiMapID`。将来需要存 `AreaID` 时另设 `zoneID`。 |
+| `lv` | `lv` | 必填，正整数任务等级。 |
+| `min` | `minLv` | 必填，正整数最低可接等级。两种等级的缺值、占位 0 或动态等级 -1 进入待核对清单。 |
+| `max` | `maxLv` | 可选，最高可接等级，含边界，且应 ≥ `min`。 |
+| `xp` | `xp` | 非负整数，基础交付经验。明确零奖励写 `xp=0`；未知时省略，评分时按中性处理。 |
+| `race` | `race` | 正整数种族掩码，包含阵营限制；无限制时省略。 |
+| `class` | `class` | 正整数职业掩码；无限制时省略。 |
+| `preAll` | `preAll` | 列表中的前置任务须全部交付。 |
+| `preAny` | `preAny` | 列表中的前置任务须至少交付一个。单前置写 `preAny={id}`。 |
+| `excl` | `excl` | 列表中任一任务已在日志或已交付时，排除当前任务。 |
+| `req` | `req` | 其他接取条件。沿用下表的子字段名，并列条件须同时满足。 |
+| `flags` | `flags` | 分类位标记相加：`1` 可重复、`2` 日常、`4` 副本、`8` 团队副本。日常同时记可重复，即 `3`；无标记省略。 |
+
+`A`、`H` 是文件内的局部数值常量，取自固定 QuestieDB 快照的完整联盟、部落种族掩码，并保存在 `records.jsonl` 首行的 `factionMasks`。只有 `race` 精确等于对应阵营掩码时才写别名；其他掩码保留数值，包括人类专属的 `race=1` 和兽人专属的 `race=2`。读取 `quest.race` 直接得到原始掩码。
+
+`req` 的 v1 写法如下。只写有实际含义的键。某个已知门槛无法用这些字段无损表达时，保留原规则和待核原因，暂不将该任务计入“预计可做”。
+
+| 子字段 | 形状与条件 |
+| --- | --- |
+| `active`、`started` | 各为任务 ID。`active` 要求该任务正在日志中；`started` 接受正在日志中或已交付。 |
+| `untilDone`、`blockActive` | 各为任务 ID。前者在关联任务交付后失效，后者只在关联任务正在日志中时失效。 |
+| `skill` | `{skillID, rank}`，已学习该专业且技能点数达到要求。 |
+| `minRep`、`maxRep` | 各为 `{factionID, value}`，声望点数分别须 ≥ 下限、< 上限。保留阈值中的合法 0 和负数。 |
+| `spell` | 正整数法术 ID，要求角色已学会该法术。 |
+
+**直接使用可读的 Lua 5.1 表。** 文件用 UTF-8，按任务 ID 升序，每行一条，字段按上表顺序。关系 ID 排序、去重；`{skillID, rank}` 这类有位置含义的元组保持顺序。省略空表和无意义的默认值。交付包沿用仓库的 ZIP 压缩，Lua 文件不另做字符串压缩、编码、加密或混淆。这样每次更新都能直接从 Git diff 看到哪条任务发生了什么变化。
+
+## 从哪里取数
+
+**维护者决定（2026-12-10）。** LitePlus 的定位是比较练级地图。QuestieDB 的 Forever 数据是主库，ATT 的 Camelot 数据用于验证和补缺。地图归属和交付经验允许估算；列表数量仍需结合角色等级、日志与完成记录才能得出。玩家只安装 LitePlus 即可。
+
+| 上游 | 固定输入 | 读取方式 |
+| --- | --- | --- |
+| **QuestieDB** | 完整提交 SHA、该提交源码 ZIP 的 SHA-256 | 更新器调用上游 `tools/export/inline.lua` 的 `loadForever(true)`，在内存中取得含手工修正的任务表和修正注册表。地图与经验来自 `support/Forever/Zones/` 和 `support/Forever/QuestXP/`。采集层或手工修正明确写入的字段，即使数值与基础表相同，也保留其来源。[仓库](https://github.com/Questie/QuestieDB) · [上游导出说明](https://github.com/Questie/QuestieDB/blob/master/tools/export/README.md) |
+| **All The Things（ATT）** | 完整提交 SHA、`interface` 及该提交内对应构建的 `UiMap.<build>.csv` 路径 | 读取 `db/Camelot/Database.xml` 列出的分类文件，遍历公开任务节点、父地图及联盟／部落分支。用客户端 UiMap 表中 `Type = 3` 的 ID 识别区域图。隐藏触发、未实装分类和单纯引用的 ID 不作为独立升级任务。[仓库](https://github.com/ATTWoWAddon/AllTheThings) · [Camelot 数据](https://github.com/ATTWoWAddon/AllTheThings/tree/master/db/Camelot) |
+
+两库分别选取含已确认 Forever 数据的最新适用提交。记录不可变 SHA，核对使用的文件、许可和构建。`QuestDBSource/snapshot.json` 是本次输入的依据。任一上游任务主表为空时，完整更新报错并保留旧库。若上游格式改变，先调整和验证适配器，再替换已有数据。
+
+## 转换与取舍
+
+QuestieDB 能给出合理值时优先写入。ATT 能补足缺失的地区、最低等级和限制。估算中采用的来源逐字段记录；两库对地图或最低等级的取值不同，更新报告保留双方数值。实际会改变接取资格且无法用当前字段表达的条件，留作待核。
+
+| 开发字段名 | 上游数据转换规则 |
+| --- | --- |
+| `mapID` | 将 QuestieDB 正数 `zoneOrSort` 由其 Forever 区域映射表及覆盖表换成区域级 `UiMapID`。负数表示职业等分类。缺少有效主库区域时，取 ATT `Zones` 树最近的区域级父图，例如把北郡任务归到艾尔文森林。NPC 刷新点、副本入口或多个互相矛盾的阵营地点不能直接当作唯一练级区域。 |
+| `lv`、`minLv`、`maxLv` | `lv` 优先取 Forever 经验采集表中的任务等级，其次取 `questLevel`。`minLv` 取 `requiredLevel`，可用 ATT `lvl` 的接取门槛补足。上限用 `requiredMaxLevel` 和 ATT 明确的等级范围核对。固定任务等级缺失时留待核实。 |
+| `race`、`class` | 按 QuestieDB 的 Forever 掩码解读 `requiredRaces`、`requiredClasses`。ATT 的阵营、种族与职业列表按分支和继承条件合并。主库给出的较窄允许范围与 ATT 的大类相容时保留主库值。两边互相矛盾的资格限制需有明确 Forever 修正才能裁定。保留 Skyborne 高位掩码。[枚举定义](https://github.com/Questie/QuestieDB/blob/master/src/corrections/enum/expansions.lua) |
+| `preAll`、`preAny`、`excl` | QuestieDB 的 `preQuestGroup`、`preQuestSingle`、`exclusiveTo` 分别提供全部前置、任选前置和互斥任务。`nextQuestInChain` 和 `breadcrumbForQuestId` 按上游语义，仅在目标已接或已完成时排除当前任务。ATT 的 `sourceQuests`、`altQuests` 是复核线索；单靠后续指针不反推硬前置。若两库同时说明几个同级步骤解锁同一下游任务，各步骤继续按自身前置计数。[Questie 可接性判断](https://github.com/Questie/Questie/blob/master/Database/QuestieDB.lua) |
+| `req` | `parentQuest / availableStartingWith / availableUntilCompleted / disabledByQuest` 对应 `active / started / untilDone / blockActive`。专业和声望条件取 `requiredSkill / requiredMinRep / requiredMaxRep` 并核对 ATT；正数必学法术可写 `spell`。ATT 的单一已交付任务锁可写 `untilDone`。仅由掉落物起始、无法表达的多重门槛留待核对。有 NPC 发任务且 ATT 明确列为完成目标的道具，不当作接任务前必须持有。 |
+| `flags`、可用性 | 根据 QuestieDB 明确的重复、日常、团队标记和副本区域表，并结合 ATT 的副本分类、周期标记。ATT 已到移除版本的记录、活动限定、隐藏或测试条目不进入常规练级池。只有旧基础记录、缺少 ATT 公开节点及 Forever 采集或修正的任务留作候选。即使通过静态规则，特定角色的可接性仍要由游戏状态判定。 |
+| `xp` | 优先使用 `xpDB-traces.lua` 的正数基础交付经验（`Q.trace`）。缺少采集值时，若 `xpDB-classic.lua` 的任务等级与采用的 `lv` 相同，可采用正数经验并记录为 `Q.baseXP` 估算。两者都不适用时省略 `xp`，以后评分按中性处理。确认的零奖励可通过手工修正写入。 |
+
+## 发行许可与打包清单
+
+任务库及包含它的 LitePlus 完整发行版按 **GPLv3** 提供。维护者对自写代码另行授予 **MIT** 许可。每次更新都核对固定提交中的许可与文件级声明，将各自的原文、原署名和免责条款保存在根目录 `NOTICES.txt` 的对应小节。QuestieDB 的初始数据及后续修改受 Questie 的许可说明约束，团队接受 GPLv3 复用，同时明确部分历史贡献的授权未统一。保留这两份原说明，对明确存在权属疑点的材料另行核实。ATT 客户端地图数据另注明来源。[QuestieDB 许可](https://github.com/Questie/QuestieDB/blob/master/LICENSE.md) · [Questie 原许可](https://github.com/Questie/Questie/blob/master/LICENSE.md) · [ATT 许可](https://github.com/ATTWoWAddon/AllTheThings/blob/master/LICENSE)
+
+| 两份 ZIP 内的路径 | 内容 |
+| --- | --- |
+| [LICENSE](../LICENSE) | 文件开头保留 LitePlus 原创代码署名 `Copyright (c) 2026 UnSkyToo` 和授权范围，分隔线后原样保留 GPLv3 全文，包括 FSF 的署名和附录示例。 |
+| [NOTICES.txt](../NOTICES.txt) | LitePlus 自写代码的 MIT 全文及署名；QuestieDB、Questie、ATT 的许可原文及贡献者声明；数据用途、修改日期和完整对应源码的固定下载链接。 |
+| [Data/Quests.lua](../Data/Quests.lua) | 游戏加载的任务表。 |
+
+玩家安装包按 [AGENTS.md 的打包命令](../AGENTS.md) 排除 `QuestDBSource/`。这个目录保留在 GitHub 仓库和按提交下载的源码 ZIP 中，因此应当只在安装包命令中排除它，不能给它设置全局 `export-ignore`。从发布提交执行 `git archive` 时，`.gitattributes` 的 `export-subst` 会将 `NOTICES.txt` 下载链接中的 `$Format:%H$` 替换为完整提交 SHA。发布时在 GitHub Release 和 CurseForge 的安装包下载处标出同一个免费源码链接，并在提供安装包期间保持可用。[Git 归档属性](https://git-scm.com/docs/gitattributes#_creating_an_archive) · [GPLv3 第 6(d) 节](https://opensource.org/license/gpl-3.0)
+
+## 收到“更新任务数据库”时
+
+1. 检查工作区并阅读[快照清单](../QuestDBSource/snapshot.json)及[上次更新报告](quest-db-state.json)。分别核对 QuestieDB、ATT 的最新 Forever 变动；将实际选用的提交、主库归档摘要、地图构建和修改日期写入清单。沿用已有手工修正并检查是否已被上游解决。
+2. 在仓库外准备 ATT 检出目录和 QuestieDB 源码归档。核对许可与署名后，在 LitePlus 根目录执行下面的完整更新和离线复核。参数替换为实际路径。两条命令均不安装依赖。
+
+```powershell
+python -B QuestDBSource/update.py --questie-zip 'C:\snapshots\questie.zip' --att 'C:\snapshots\AllTheThings'
+python -B QuestDBSource/update.py --verify-included
+```
+
+3. 对照前后报告检查每库 ID 数、入库与待核数、经验采集值／估算值／缺失数及关键分歧。相同快照和规则应生成相同字节。用 Lua 5.1 加载运行时文件并核对字段、前置关系和命名空间。从源码归档的可编辑记录重建时运行 `python -B QuestDBSource/build.py`。
+4. 抽查运行时表中的西部荒野 `#9`（`map=1436`、`min=8`、`lv=15`，此版采集经验 1,050）、`#14`（`preAny={13}`）和北郡 `#6`（`map=1429`）。对已交、进行中、交付前置后解锁下一步等角色状态，留给 Forever 客户端验收；本库不保存角色进度。
+5. 实际发布时验证两份安装 ZIP 内容完整、SHA-256 相同，并从包内 `NOTICES.txt` 的链接下载同版源码 ZIP。确认源码含 `QuestDBSource/`，重建的 `Data/Quests.lua` 与安装包逐字节一致。普通数据更新无需改 UI、升级插件版本或发布。

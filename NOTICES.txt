@@ -1,0 +1,203 @@
+LitePlus — distribution terms and attributions
+
+The complete LitePlus distribution and combined quest database are provided
+under the GNU General Public License, version 3 (GPL-3.0-only). The full
+license and warranty disclaimer are in LICENSE. UnSkyToo also licenses the
+original LitePlus code, including the offline conversion scripts, under the
+MIT terms reproduced in section 1. Third-party material retains its
+respective copyrights, notices and applicable terms.
+
+UnSkyToo modified the quest database on 2026-12-10. LitePlus selected
+Forever leveling quests, converted area and eligibility IDs, reconciled
+quest chains and experience rewards, and generated the ID-keyed Lua table
+in Data/Quests.lua.
+
+Corresponding source for this release is available free of charge:
+https://github.com/UnSkyToo/LitePlus/archive/$Format:%H$.zip
+
+In the source archive, QuestDBSource/ contains the editable records,
+field evidence, pinned inputs and conversion scripts. From its top-level
+directory run python -B QuestDBSource/build.py to regenerate Data/Quests.lua
+offline. See QuestDBSource/README.md in that archive for verification and
+refresh instructions.
+
+World of Warcraft and related names are trademarks of Blizzard Entertainment.
+LitePlus is an independent addon.
+
+1. Original LitePlus code
+=========================
+
+MIT License
+
+Copyright (c) 2026 UnSkyToo
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+2. QuestieDB
+============
+
+Source: https://github.com/Questie/QuestieDB/tree/cfa65cc5606b00f8f407e8b70feede901771b7b5
+QuestieDB supplies Forever quest records, regional mappings, eligibility
+conditions, corrections, and observed or estimated base XP. The upstream
+statement below includes qualifications about historical contributions.
+Relative references in the reproduced upstream statements refer to the
+original repositories. The GPLv3 text they cite is in this package's LICENSE.
+
+# Licensing
+
+## Note to contributors
+
+If you are considering contributing to QuestieDB please be aware that submitting pull requests after 21.10.2026 will be counted as consent for licensing your contribution under the GPLv3 license.
+
+If you are a former contributor please consider adding your name to the GPLv3 list below, or giving us consent to do so for you through a GitHub issue or a Discord message.
+
+If you are a former contributor and feel any of the things discussed here are infringing on your copyrights please contact us through the aforementioned means.
+
+## Other licensing
+
+The priority of licensing information is as follows:
+
+1. License information inside an individual file
+2. LICENSE (or similarly named) files inside a subdirectory
+3. This LICENSE.md file in the root directory
+
+## Content imported from Questie
+
+QuestieDB's initial data, schema and corrections were imported from [Questie](https://github.com/Questie/Questie) (see `PROVENANCE.md`). That content and its later modifications are subject to [Questie's licensing](https://github.com/Questie/Questie/blob/master/LICENSE.md), which includes the contributions of over 100 historic Questie contributors.
+
+## QuestieDB's licensing
+
+### All rights reserved disclaimer
+
+Because QuestieDB and the Questie content it was built from historically never had a proper license the situation is complicated and it is unlikely we will be able to gather consent from all the historic contributors for a specific license, so when in doubt consider QuestieDB content not covered above as "all rights reserved".
+
+That being said, the Questie team considers historic contributions made in the spirit of open source development, although of course we cannot make that statement on behalf of all individual former contributors.
+
+Hence the Questie team is alright with others forking the repository or copying code from it under the GPLv3 terms, but we can not promise all contributors are.
+
+This does NOT extend to the Questie name and logo! Please change them when you maintain a fork.
+
+### GPLv3
+
+In an effort to clear the licensing situation up we will try to gain enough consent for GPLv3 license coverage so that we can consider the remaining unlicensed contributions as being public domain and/or fair use. For a copy of the GPLv3 license see `gpl-3.0.md`.
+
+This does NOT extend to the Questie name and logo! Please change them when you maintain a fork.
+
+The following contributors have agreed to put their individual contributions under this license:
+
+* Muehe
+* Logon
+* TheCrux/BreakBB
+* Drejjmit
+* Cheeq
+* TechoHunter
+* Yttrium
+
+
+3. Questie
+==========
+
+Source: https://github.com/Questie/Questie/tree/bf6e0fc6d0daf0a443f50c7e609dbf4f3fa34e9a
+QuestieDB identifies Questie as the source of its initial quest data, schema
+and corrections. The upstream Questie notice follows.
+
+# Licensing
+
+## Note to contributors
+
+If you are considering contributing to Questie please be aware that submitting pull requests after 21.10.2026 will be counted as consent for licensing your contribution under the GPLv3 license.
+
+If you are a former contributor please consider adding your name to the GPLv3 list below, or giving us consent to do so for you through a GitHub issue or a Discord message.
+
+If you are a former contributor and feel any of the things discussed here are infringing on your copyrights please contact us through the aforementioned means.
+
+## Third party software licensing
+
+The libraries in the `Libs` directory are third-party-software and their individual licenses apply.
+
+## Other licensing
+
+The priority of licensing information is as follows:
+
+1. License information inside an individual file
+2. LICENSE (or similarly named) files inside a subdirectory
+3. This LICENSE.md file in the root directory
+
+## Questie's licensing
+
+### All rights reserved disclaimer
+
+Because Questie historically never had a proper license the situation is complicated and it is unlikely we will be able to gather consent from all the over 100 historic contributors for a specific license, so when in doubt consider Questie as "all rights reserved".
+
+That being said, the Questie team considers historic contributions made in the spirit of open source development, although of course we cannot make that statement on behalf of all individual former contributors.
+
+Hence the Questie team is alright with others forking the repository or copying code from it under the GPLv3 terms, but we can not promise all contributors are.
+
+This does NOT extend to the Questie name and logo! Please change them when you maintain a fork.
+
+### GPLv3
+
+In an effort to clear the licensing situation up we will try to gain enough consent for GPLv3 license coverage so that we can consider the remaining unlicensed contributions as being public domain and/or fair use. For a copy of the GPLv3 license see `gpl-3.0.md`.
+
+This does NOT extend to the Questie name and logo! Please change them when you maintain a fork.
+
+The following contributors have agreed to put their individual contributions under this license:
+
+* Muehe
+* Logon
+* TheCrux/BreakBB
+* Drejjmit
+* Cheeq
+* TechnoHunter
+* Yttrium
+* Sommos
+* anon1231823
+* HeresHavi
+
+
+4. All The Things (ATT)
+=======================
+
+Source: https://github.com/ATTWoWAddon/AllTheThings/tree/e731be7e5a0baa03af53dbef52adbf30114e72af
+ATT's Camelot quest categories supply zone and faction context, targets and
+access conditions. Regional map IDs are from the WoW Forever client UiMap
+table (build 1.60.1.71346, wago.tools export distributed with ATT).
+The underlying World of Warcraft game data belongs to Blizzard Entertainment.
+
+MIT License
+
+Copyright (c) 2026 AllTheThings WoW Addon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

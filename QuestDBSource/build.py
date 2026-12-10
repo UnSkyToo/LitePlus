@@ -1,0 +1,133 @@
+"""Render and validate the editable, offline source of LitePlus's quest table."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+# Source keys stay descriptive; insertion order is the field order in the generated Lua.
+LUA_KEYS = {
+    "mapID": "map", "lv": "lv", "minLv": "min", "maxLv": "max", "xp": "xp",
+    "race": "race", "class": "class", "preAll": "preAll", "preAny": "preAny",
+    "excl": "excl", "req": "req", "flags": "flags",
+}
+REQ = ("active", "started", "untilDone", "blockActive", "skill", "minRep", "maxRep", "spell")
+
+
+def check_row(qid, row):
+    def require(condition, reason):
+        if not condition:
+            raise ValueError(f"Quest {qid}: {reason}")
+
+    require(type(qid) is int and qid > 0, "invalid ID")
+    require(set(row) <= LUA_KEYS.keys(), "unknown field")
+    for key in ("mapID", "lv", "minLv"):
+        require(key in row, f"missing {key}")
+    for key in ("mapID", "lv", "minLv", "maxLv", "xp", "race", "class", "flags"):
+        if key in row:
+            require(type(row[key]) is int and row[key] >= (0 if key == "xp" else 1), key)
+    require(row.get("maxLv", row["minLv"]) >= row["minLv"], "invalid level range")
+    require(row.get("flags", 0) <= 15 and row.get("flags", 0) & 3 != 2, "invalid flags")
+    for key in ("preAll", "preAny", "excl"):
+        if key in row:
+            ids = row[key]
+            require(isinstance(ids, list) and ids and all(type(n) is int and n > 0 for n in ids)
+                    and sorted(set(ids)) == ids and qid not in ids, key)
+    require(not ("preAll" in row and "preAny" in row), "ambiguous prerequisite groups")
+    if "req" in row:
+        req = row["req"]
+        require(isinstance(req, dict) and req and set(req) <= set(REQ), "req")
+        for key, v in req.items():
+            if key in ("skill", "minRep", "maxRep"):
+                require(isinstance(v, list) and len(v) == 2 and all(type(n) is int for n in v)
+                        and v[0] > 0 and (key != "skill" or v[1] >= 0), key)
+            else:
+                require(type(v) is int and v > 0 and (key == "spell" or v != qid), key)
+
+
+def validate(rows, regions):
+    for qid, row in rows.items():
+        check_row(qid, row)
+        if row["mapID"] not in regions:
+            raise ValueError(f"Quest {qid}: unknown regional map")
+    done, path = set(), set()
+
+    def visit(qid):
+        if qid in path:
+            raise ValueError(f"Prerequisite cycle at {qid}")
+        if qid in done or qid not in rows:
+            return
+        path.add(qid)
+        row = rows[qid]
+        links = row.get("preAll", []) + row.get("preAny", [])
+        for key in ("active", "started"):
+            if key in row.get("req", {}):
+                links.append(row["req"][key])
+        for other in links:
+            visit(other)
+        path.remove(qid)
+        done.add(qid)
+
+    for qid in rows:
+        visit(qid)
+
+
+def literal(value):
+    if isinstance(value, list):
+        return "{" + ", ".join(map(str, value)) + "}"
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{key}={literal(value[key])}" for key in REQ if key in value) + "}"
+    return str(value)
+
+
+def render(rows, header):
+    lines = [
+        "-- LitePlus Forever quest database. SPDX-License-Identifier: GPL-3.0-only",
+        f"-- Modified {header['modified']}: normalized QuestieDB Forever quest data with ATT regional and eligibility evidence.",
+        "-- Attribution and corresponding source: see NOTICES.txt.",
+        "local _, ns = ...", "",
+    ]
+    race_aliases = {}
+    if "factionMasks" in header:
+        masks = header["factionMasks"]
+        alliance, horde = masks["alliance"], masks["horde"]
+        if any(type(n) is not int or n <= 0 for n in (alliance, horde)) or alliance & horde:
+            raise ValueError("Expected positive, disjoint faction race masks")
+        race_aliases = {alliance: "A", horde: "H"}
+        lines.extend([f"local A, H = {alliance}, {horde} -- Alliance, Horde", ""])
+    lines.append("ns.QuestDB = {")
+    for qid in sorted(rows):
+        row = rows[qid]
+        fields = []
+        for source, key in LUA_KEYS.items():
+            if source in row:
+                value = row[source]
+                token = race_aliases.get(value, str(value)) if source == "race" else literal(value)
+                fields.append(f"{key}={token}")
+        lines.append(f"    [{qid}]={{{', '.join(fields)}}},")
+    return ("\n".join(lines + ["}", ""])).encode("utf-8")
+
+
+def rebuild():
+    with (HERE / "records.jsonl").open(encoding="utf-8") as f:
+        header = json.loads(next(f))
+        rows = {}
+        for line in f:
+            qid, row, origins = json.loads(line)
+            if qid in rows or set(origins) != set(row):
+                raise ValueError(f"Duplicate ID or missing provenance: {qid}")
+            rows[qid] = row
+    validate(rows, set(header["regionMapIDs"]))
+    target = ROOT / "Data" / "Quests.lua"
+    target.parent.mkdir(exist_ok=True)
+    data = render(rows, header)
+    if not target.is_file() or target.read_bytes() != data:
+        with TemporaryDirectory(dir=target.parent) as scratch:
+            stage = Path(scratch) / target.name
+            stage.write_bytes(data)
+            stage.replace(target)
+    print(f"Rendered {len(rows)} quests.")
+
+
+if __name__ == "__main__":
+    rebuild()

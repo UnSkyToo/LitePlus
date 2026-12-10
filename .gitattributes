@@ -5,3 +5,7 @@
 /docs export-ignore
 /Icon.png export-ignore
 /LitePlus-*.zip export-ignore
+/Data/Quests.lua text eol=lf
+/QuestDBSource/records.jsonl text eol=lf
+/LICENSE text eol=lf
+/NOTICES.txt text eol=lf export-subst

@@ -8,6 +8,7 @@
 
 Core.lua
 Locales.lua
+Data\Quests.lua
 Modules\MovableBags.lua
 Modules\Inventory.lua
 Modules\MinimapButton.lua

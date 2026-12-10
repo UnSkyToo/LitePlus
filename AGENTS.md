@@ -11,6 +11,7 @@ LitePlus 是一个面向个人需求的轻量级 World of Warcraft（魔兽世�
 ## 2. AI 工作方式
 
 - 开始前检查工作区已有修改，阅读 README，并按任务查看已有的 `.toc`、相关模块和开发配置。
+- 遇到“帮我更新任务数据库”、首次生成任务库或修改其字段时，按[Forever 任务数据库维护指南](docs/forever-quest-database.md)执行。以 QuestieDB 的 Forever 数据为主，ATT 的 Camelot 数据辅助验证地区和可接条件。按文档固定两个上游的提交并离线重建。
 - 先理解需求、现有实现和 README 约定的行为，再采用最小改动。为特殊事件顺序或第三方插件增加分支、状态或重试前，先说明它解决了哪个受支持操作中的实际问题。
 - 审核时写清触发操作、预期结果和实际影响，可依据实机观察、Lua 回放或明确的代码路径。对维护者已接受的限制直接跳过，例如只支持圆形小地图、关银行后显示上次记录。范围外但值得跟进的建议标为可选。
 - 对有明确依据的存档丢失、违反第 5 节安全限制或显示误导性数据的问题，即使少见也应处理。例如把当前背包数与上次银行数相加后标成准确合计。
@@ -28,6 +29,7 @@ LitePlus/
 ├── AGENTS.md
 ├── README.md
 ├── LICENSE
+├── NOTICES.txt
 ├── LitePlus.toc
 ├── Core.lua          # 初始化、共享状态与必要的公共逻辑
 ├── Modules/          # 独立功能，按职责拆分
@@ -90,20 +92,26 @@ LitePlus/
 - 保留用户已有修改，不覆盖或撤销无关变更，不擅自执行破坏性 Git 操作。
 - 不主动 commit、push、创建 tag、发布 GitHub Release 或上传 CurseForge，除非维护者明确要求。
 - 用户可见功能或配置发生变化时，按需更新 README 和现有 changelog；不要在普通修复中擅自提升版本号。
-- 插件源码和 `LICENSE` 放在仓库根目录。用 `.gitattributes` 的 `export-ignore` 排除开发文件、项目展示资源和发布产物。新增开发文件时同步检查排除规则。
+- 插件源码、`LICENSE` 和 `NOTICES.txt` 放在仓库根目录。用 `.gitattributes` 的 `export-ignore` 排除开发文件、项目展示资源和发布产物。新增开发文件时同步检查排除规则。
 - 每次发布从同一个提交生成两份内容相同的 ZIP。`LitePlus-<版本>.zip` 用于 CurseForge 和手动安装，`LitePlus-<版本>-forever.zip` 用作 GitHub Release 附件，供 WoWUp 按文件名识别 Forever。
-- 在仓库根目录运行以下命令，将 `$version` 设为发布提交 `HEAD` 中 `LitePlus.toc` 的 `## Version` 值。先按归档规则打包一次，再复制出带后缀的文件。
+- 在仓库根目录运行以下命令，从发布提交的 `LitePlus.toc` 读取版本号。只在玩家安装包的归档命令中排除 `QuestDBSource/`。保留它在 GitHub 按提交下载的完整源码 ZIP 中，以便离线重建。
 
   ```powershell
-  $version = '0.1.0'
+  $releaseCommit = git rev-parse --verify HEAD
+  if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve release commit' }
+  $versionLine = @(git show "${releaseCommit}:LitePlus.toc" | Select-String '^## Version:\s*(\S+)\s*$')
+  if ($LASTEXITCODE -ne 0 -or $versionLine.Count -ne 1) { throw 'Expected one ## Version in the release TOC' }
+  $version = $versionLine[0].Matches[0].Groups[1].Value
   $zip = "LitePlus-$version.zip"
-  git archive --format=zip --prefix=LitePlus/ --output="$zip" HEAD
+  git archive --format=zip --prefix=LitePlus/ --output="$zip" $releaseCommit -- . ':(top,exclude)QuestDBSource'
   if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
   Copy-Item -LiteralPath $zip -Destination "LitePlus-$version-forever.zip" -ErrorAction Stop
+  $sourceUrl = "https://github.com/UnSkyToo/LitePlus/archive/${releaseCommit}.zip"
   ```
 
-- 打包后核对两份 ZIP 的 SHA-256 一致，并检查归档完整性。确认顶层只有 `LitePlus/`，包内 `LitePlus.toc` 版本正确，加载清单中的文件、所需资源和带正确署名的 `LICENSE` 齐全。
-- 遵循仓库的 MIT 许可证，不擅自更换。引用第三方代码或资源前确认授权并保留必要声明。
+- 打包后核对两份 ZIP 的 SHA-256 一致，并检查归档完整性。确认顶层只有 `LitePlus/`，TOC 版本、运行时文件（含 `Data/Quests.lua`）、资源和两份许可文件齐全，且无 `QuestDBSource/`。包内 `NOTICES.txt` 中的源码链接应已由 Git 展开为 `$sourceUrl`。发布时核实该提交可公开下载，源码 ZIP 含 `QuestDBSource/` 并能重建包内任务表。在 GitHub Release 和 CurseForge 两处安装包下载说明中都列出该固定链接。
+- 根目录 `LICENSE` 存放完整发行版和合并任务库的 GPLv3 全文。`NOTICES.txt` 集中保留维护者自写代码的 MIT 授权、上游署名与许可原文。更新任务库或打包时，按[发行许可与打包清单](docs/forever-quest-database.md#发行许可与打包清单)核对这两个文件和同一提交的对应源码。
+- 引用第三方代码或资源前确认授权并保留必要声明。
 - 插件保持免费、代码可读，不包含付费功能、广告、混淆代码或隐藏遥测。
 
 ## 10. 参考资料

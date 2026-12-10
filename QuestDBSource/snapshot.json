@@ -1,0 +1,12 @@
+{
+  "modified": "2026-12-10",
+  "interface": 16001,
+  "att": {"repo": "ATTWoWAddon/AllTheThings", "commit": "e731be7e5a0baa03af53dbef52adbf30114e72af", "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71346.csv"},
+  "questie": {"repo": "Questie/QuestieDB", "commit": "cfa65cc5606b00f8f407e8b70feede901771b7b5", "archiveRef": "cfa65cc5606b00f8f407e8b70feede901771b7b5", "archiveSHA256": "34345b13f2b3e69028972db0d550f1193576c3e4a9e8feece36bc3e92ba6e7c5"},
+  "originalQuestieLicenseCommit": "bf6e0fc6d0daf0a443f50c7e609dbf4f3fa34e9a",
+  "reviewedRows": {},
+  "manualReview": {
+    "92867": "ATT eligibility changes for rogues; cannot express a race-dependent class exception",
+    "98447": "ATT Duskwood source explicitly describes availability as unconfirmed"
+  }
+}
