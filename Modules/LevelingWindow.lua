@@ -11,8 +11,6 @@ local selected, pinned, previewing, refreshTimer, textTimer
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 350, 25, 4
--- Keep the panel and its launcher below the maximized world map's LOW blackout frame.
-local windowStrata = "BACKGROUND"
 local minBadgeDiameter = 16
 -- Button center as a fraction of UIParent, measured from the bottom left.
 local defaultButtonX, defaultButtonY = 0.02, 0.40
@@ -263,12 +261,19 @@ local function label(parent, font, x, y, w, align)
     return text
 end
 
+local function updateWindowStrata()
+    local mapOpen = WorldMapFrame and WorldMapFrame:IsVisible()
+    -- The maximized world map has a LOW blackout frame; the minimap is also LOW.
+    button:SetFrameStrata(mapOpen and "BACKGROUND" or "MEDIUM")
+    if panel then panel:SetFrameStrata(mapOpen and "BACKGROUND" or "DIALOG") end
+end
+
 local function createPanel()
     panel = CreateFrame("Frame", nil, UIParent, "BackdropTemplate")
     panel:Hide()
     panel:SetSize(width, 240)
     panel:SetClampedToScreen(true)
-    panel:SetFrameStrata(windowStrata)
+    updateWindowStrata()
     panel:EnableMouse(true)
     panel:SetBackdrop(backdrop)
     panel:SetBackdropColor(0.06, 0.055, 0.045, 0.97)
@@ -360,7 +365,6 @@ end
 local function createButton()
     button = CreateFrame("Button", nil, UIParent)
     button:SetSize(48, 48)
-    button:SetFrameStrata(windowStrata)
     button:SetMovable(true)
     button:SetClampedToScreen(true)
     button:RegisterForDrag("LeftButton")
@@ -473,6 +477,8 @@ end)
 local function applyEnabled()
     if not options.enabled then
         events:UnregisterAllEvents()
+        EventRegistry:UnregisterCallback("WorldMapOnShow", module)
+        EventRegistry:UnregisterCallback("WorldMapOnHide", module)
         if refreshTimer then refreshTimer:Cancel() end
         if textTimer then textTimer:Cancel() end
         refreshTimer, textTimer, player, current, preview = nil, nil, nil, nil, nil
@@ -490,6 +496,9 @@ local function applyEnabled()
         return
     end
     if not button then createButton() end
+    EventRegistry:RegisterCallback("WorldMapOnShow", updateWindowStrata, module)
+    EventRegistry:RegisterCallback("WorldMapOnHide", updateWindowStrata, module)
+    updateWindowStrata()
     button:Show()
     placeButton()
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
