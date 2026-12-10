@@ -9,6 +9,7 @@
 - Added yellow quest-start markers to Blizzard's zone maps. Hover to see right-aligned bracketed levels and left-aligned quest names with a space between the columns. Each row uses its difficulty color.
 
 - Added a movable leveling zone button with a current-zone quest count, ranked destinations, quest and turn-in details, and a next-level preview.
+- The leveling window aligns quest levels and names in both the hover preview and the full list, and colors both columns by quest difficulty.
 
 ## 0.2.1
 

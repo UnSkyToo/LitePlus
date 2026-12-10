@@ -2,6 +2,7 @@
 -- Regional map overlay adapted from Tyler Akins' Forever Quest Pins. See NOTICES.txt.
 local _, ns = ...
 local model = ns.LevelingZones
+local questRows = ns.QuestRows
 local module = { defaultEnabled = true }
 ns.QuestPins = module
 
@@ -10,7 +11,6 @@ local db, map, clip, layer, refreshTimer
 local watching, hovered, hoverTimer
 local pins, coveredPins, requestedQuests = {}, {}, {}
 local tooltip, contents
-local tooltipRows = {}
 
 local function questLine(id)
     local title = C_QuestLog.GetTitleForQuestID(id)
@@ -25,53 +25,14 @@ local function questLine(id)
     return title, level
 end
 
-local function difficultyRGB(level)
-    local color = level and GetQuestDifficultyColor and GetQuestDifficultyColor(level)
-    if type(color) == "table" and canaccesstable(color) then
-        local r, g, b = color.r, color.g, color.b
-        if canaccessallvalues(r, g, b) and r and g and b then return r, g, b end
-    end
-    return 1, 0.82, 0
-end
-
-local function getTooltipRow(index)
-    if not tooltip then
-        tooltip = CreateFrame("GameTooltip", "LitePlusQuestPinTooltip", UIParent, "SharedNoHeaderTooltipTemplate")
-        contents = CreateFrame("Frame", nil, tooltip)
-    end
-    if not tooltipRows[index] then
-        local level = contents:CreateFontString(nil, "ARTWORK", "GameTooltipText")
-        local title = contents:CreateFontString(nil, "ARTWORK", "GameTooltipText")
-        level:SetJustifyH("RIGHT")
-        title:SetJustifyH("LEFT")
-        level:SetPoint("TOPRIGHT", title, "TOPLEFT")
-        tooltipRows[index] = { level = level, title = title }
-    end
-    return tooltipRows[index]
-end
-
-local function showTooltipRows(pin, count, levelWidth)
+local function showTooltipRows(pin, count)
     if count == 0 then
         if tooltip then tooltip:Hide() end
         return
     end
     tooltip:SetOwner(pin, "ANCHOR_RIGHT")
     tooltip:ClearLines()
-    local width, height = 0, 0
-    local gap = levelWidth > 0 and " " or ""
-    local spacing = tooltip:GetCustomLineSpacing() or 2
-    for i, row in ipairs(tooltipRows) do
-        row.level:SetShown(i <= count)
-        row.title:SetShown(i <= count)
-        if i <= count then
-            if i > 1 then height = height + spacing end
-            row.title:SetPoint("TOPLEFT", contents, "TOPLEFT", levelWidth, -height)
-            row.title:SetText(gap .. row.name)
-            width = math.max(width, levelWidth + row.title:GetStringWidth())
-            height = height + math.max(row.level:GetStringHeight(), row.title:GetStringHeight())
-        end
-    end
-    contents:SetSize(math.ceil(width), math.ceil(height))
+    questRows.Layout(contents, count, tooltip:GetCustomLineSpacing() or 2)
     tooltip:SetMinimumWidth(0)
     GameTooltip_InsertFrame(tooltip, contents)
     tooltip:Show()
@@ -102,7 +63,7 @@ local function showNames(force)
     end
     table.sort(ids)
     local shownLines = {}
-    local count, levelWidth = 0, 0
+    local count = 0
     for _, id in ipairs(ids) do
         local title, level = questLine(id)
         local label = level and string.format("[%d]", level) or ""
@@ -110,16 +71,14 @@ local function showNames(force)
         if key and not shownLines[key] then
             shownLines[key] = true
             count = count + 1
-            local row = getTooltipRow(count)
-            local r, g, b = difficultyRGB(level)
-            row.level:SetText(label)
-            row.level:SetTextColor(r, g, b)
-            row.title:SetTextColor(r, g, b)
-            row.name = title
-            levelWidth = math.max(levelWidth, row.level:GetStringWidth())
+            if not tooltip then
+                tooltip = CreateFrame("GameTooltip", "LitePlusQuestPinTooltip", UIParent, "SharedNoHeaderTooltipTemplate")
+                contents = questRows.Create(tooltip, "GameTooltipText")
+            end
+            questRows.Set(contents, count, level, title)
         end
     end
-    showTooltipRows(pin, count, levelWidth)
+    showTooltipRows(pin, count)
 end
 
 local function enterPin(pin)

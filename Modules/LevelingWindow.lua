@@ -1,10 +1,12 @@
 local addonName, ns = ...
 local L, model, quests = ns.L, ns.LevelingZones, ns.QuestDB
+local questRows = ns.QuestRows
 local module = { defaultEnabled = true }
 ns.LevelingWindow = module
 
 local events = CreateFrame("Frame")
 local options, button, panel, player, current, preview
+local rowTooltip, tipContents
 local selected, pinned, previewing, refreshTimer, textTimer
 local requestedNames = {}
 local requestedRewards = {}
@@ -34,7 +36,7 @@ local function valueText(value, color, format)
     return color:WrapTextInColorCode(format and string.format(format, value) or tostring(value))
 end
 
-local function questLine(id, ready)
+local function questDescription(id, ready)
     local q = quests[id]
     local title = C_QuestLog.GetTitleForQuestID(id)
     if issecretvalue(title) then title = nil end
@@ -58,25 +60,26 @@ local function questLine(id, ready)
         status = L.ZONE_AVAILABLE
     end
     local statusColor = ready and q.endMap and favorableColor or LIGHTGRAY_FONT_COLOR
-    return string.format("|cffffd100[%d]|r %s  %s", q.lv, title, statusColor:WrapTextInColorCode(status))
+    return title .. "  " .. statusColor:WrapTextInColorCode(status)
 end
 
-local function detailLines(zone, limit)
-    local lines = {}
-    for _, id in ipairs(zone.todo) do
-        if #lines == limit then break end
-        table.insert(lines, questLine(id, false))
+local function layoutDetails(contents, zone, count, spacing)
+    local previewLevel = previewing and player.level + 1
+    for i = 1, count do
+        local ready = i > #zone.todo
+        local id = zone.todo[i] or zone.ready[i - #zone.todo]
+        questRows.Set(contents, i, quests[id].lv, questDescription(id, ready), previewLevel)
     end
-    for _, id in ipairs(zone.ready) do
-        if #lines == limit then break end
-        table.insert(lines, questLine(id, true))
+    if count == 0 then
+        questRows.Set(contents, 1, nil, HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(L.ZONE_NO_TASKS))
+        count = 1
     end
-    if #lines == 0 then lines[1] = L.ZONE_NO_TASKS end
-    return lines
+    questRows.Layout(contents, count, spacing, width - 56)
 end
 
 local function hideTip(owner)
     if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+    if rowTooltip and rowTooltip:IsOwned(owner) then rowTooltip:Hide() end
 end
 
 local function showButtonTip()
@@ -100,12 +103,19 @@ end
 
 local function showRowTip(row)
     if not row.zone then return end
-    GameTooltip:SetOwner(row, panel:GetCenter() < UIParent:GetWidth() / 2 and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
-    GameTooltip:SetText(mapName(row.zone.map))
-    local lines = detailLines(row.zone, 5)
-    for _, line in ipairs(lines) do GameTooltip:AddLine(line, 1, 1, 1, true) end
-    if #row.zone.todo + #row.zone.ready > 5 then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
-    GameTooltip:Show()
+    if not rowTooltip then
+        rowTooltip = CreateFrame("GameTooltip", "LitePlusLevelingZoneTooltip", UIParent, "SharedTooltipTemplate")
+        tipContents = questRows.Create(rowTooltip, "GameTooltipText")
+    end
+    rowTooltip:SetOwner(row, panel:GetCenter() < UIParent:GetWidth() / 2 and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+    rowTooltip:ClearLines()
+    rowTooltip:SetMinimumWidth(0)
+    rowTooltip:SetText(mapName(row.zone.map))
+    local total = #row.zone.todo + #row.zone.ready
+    layoutDetails(tipContents, row.zone, math.min(total, 5), rowTooltip:GetCustomLineSpacing() or 2)
+    GameTooltip_InsertFrame(rowTooltip, tipContents)
+    if total > 5 then rowTooltip:AddLine(L.ZONE_CLICK_ALL) end
+    rowTooltip:Show()
 end
 
 local function readTurnInXP(id)
@@ -217,7 +227,7 @@ local function render()
             row.count:SetText(valueText(#zone.todo, NORMAL_FONT_COLOR))
             row.easy:SetText(valueText(zone.easy, favorableColor))
             row.selected:SetShown(zone.map == selected)
-            if GameTooltip:IsOwned(row) then showRowTip(row) end
+            if rowTooltip and rowTooltip:IsOwned(row) then showRowTip(row) end
         else
             hideTip(row)
         end
@@ -228,8 +238,8 @@ local function render()
     panel.scroll:SetShown(pinned and selectedZone ~= nil)
     if pinned and selectedZone then
         panel.scroll:SetPoint("TOPLEFT", 16, -y - 5)
-        panel.details:SetText(table.concat(detailLines(selectedZone), "\n"))
-        local contentHeight = math.ceil(panel.details:GetStringHeight()) + 5
+        layoutDetails(panel.content, selectedZone, #selectedZone.todo + #selectedZone.ready, 4)
+        local contentHeight = panel.content:GetHeight() + 5
         panel.content:SetHeight(contentHeight)
         local viewHeight = math.min(145, contentHeight)
         panel.scroll:SetHeight(viewHeight)
@@ -317,10 +327,8 @@ local function createPanel()
     end
     panel.scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
     panel.scroll:SetSize(width - 54, 120)
-    panel.content = CreateFrame("Frame", nil, panel.scroll)
+    panel.content = questRows.Create(panel.scroll, "GameFontHighlightSmall")
     panel.content:SetSize(width - 54, 120)
-    panel.details = label(panel.content, "GameFontHighlightSmall", 0, 0, width - 56)
-    panel.details:SetSpacing(4)
     panel.scroll:SetScrollChild(panel.content)
     panel.currentDivider = panel:CreateTexture(nil, "ARTWORK")
     panel.currentDivider:SetSize(width - 22, 1)

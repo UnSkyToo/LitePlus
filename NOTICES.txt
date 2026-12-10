@@ -31,7 +31,8 @@ MapPins.lua and Eligibility.lua in Forever Quest Pins by Tyler Akins
 Source: https://github.com/TylerAkins/forever-quest-pins
 UnSkyToo adapted it on 2026-12-10 to draw regional pickup points from the
 LitePlus database and show available quests with their suggested levels and
-difficulty colors. See LICENSE for GPLv3.
+difficulty colors. Modules/QuestRows.lua shares the tooltip row layout
+with the leveling window. See LICENSE for GPLv3.
 
 1. Original LitePlus code
 =========================
