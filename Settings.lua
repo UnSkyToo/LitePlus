@@ -18,6 +18,12 @@ function ns.RegisterSettings()
         L.SHOW_MINIMAP_BUTTON, minimap.defaultEnabled, minimap.IsEnabled, minimap.SetEnabled)
     Settings.CreateCheckbox(category, showButton, L.MINIMAP_BUTTON_HINT .. "\n" .. L.MINIMAP_DRAG_HINT)
 
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.LEVELING_ZONES))
+    local zones = ns.LevelingWindow
+    local showZones = Settings.RegisterProxySetting(category, "LitePlus_LevelingZones", Settings.VarType.Boolean,
+        L.SHOW_LEVELING_ZONES, zones.defaultEnabled, zones.IsEnabled, zones.SetEnabled)
+    Settings.CreateCheckbox(category, showZones, L.ZONE_BUTTON_HINT)
+
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.DEFAULT_WINDOWS))
     local bags = ns.MovableBags
     local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,

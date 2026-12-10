@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Added a movable leveling zone button with a current-zone quest count, ranked destinations, quest and turn-in details, and a next-level preview.
+
 ## 0.2.1
 
 ### Character inventory

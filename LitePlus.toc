@@ -12,4 +12,6 @@ Data\Quests.lua
 Modules\MovableBags.lua
 Modules\Inventory.lua
 Modules\MinimapButton.lua
+Modules\LevelingZones.lua
+Modules\LevelingWindow.lua
 Settings.lua

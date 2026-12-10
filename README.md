@@ -29,6 +29,14 @@ The full distribution and combined database are provided under GPLv3. Original L
 
 Left-click the LitePlus minimap button outside combat to open settings. The button supports the round minimap. Drag it along the rim to save its position across characters. The button is shown by default. You can hide it or show it again under **Settings → AddOns → LitePlus → Show minimap button**.
 
+## Leveling zones
+
+The larger round button starts in the lower-left part of the screen. Drag it to save its position across characters. Its badge counts suitable quests still to do in your current zone. Hover to compare the top two destinations, or click to see up to four recommendations. A star marks your current zone, which also appears at the bottom if it falls outside the top four. The highlighted row controls the summary below the list.
+
+Hover a row for a short quest list. Click it to select the zone and pin the full, scrollable list. Click it again to collapse the details. Pickup notes identify quests that start elsewhere. When the objectives are complete, a quest leaves the work count and appears under its known turn-in zone. Quests with an unknown turn-in location retain that label in their leveling zone's details. The footer shows known XP from work remaining and from quests ready to hand in here. Turn-in XP stays marked unknown while rewards load. The subtotal and level-up hint update as rewards become available. Percentages use the XP needed for one full level at your current level.
+
+The list counts each available or in-progress quest once, from three levels below you to two above. It checks your character's quest history, log, eligibility and prerequisites, and excludes repeatable, daily, dungeon and raid quests. Same-level or lower quests carry full weight. Quests one or two levels higher carry 75% or 50% weight. Known base XP adjusts each weight by up to 10% against the median for that quest level. Missing XP has neutral weight. Travel distance has no effect. **Preview level** repeats the comparison one level ahead with your current quest progress. The button badge continues to count current-zone quests at your actual level. Toggle the feature in **Settings → AddOns → LitePlus → Show leveling zone button**.
+
 ## Movable backpack and bank
 
 Enable **Move backpack and bank** under **Settings → AddOns → LitePlus**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears both. Individual bags keep their default layout.
