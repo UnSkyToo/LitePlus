@@ -133,7 +133,7 @@ local function addCharacterLine(tooltip, record, value, indent)
 end
 
 local function formatCoins(amount)
-    return MoneyFormatterUtil.FormatMoney(amount, MoneyFormatterPresets.ShowAll)
+    return MoneyFormatterUtil.FormatMoney(amount, MoneyFormatterPresets.CompactWithZero)
 end
 
 local function showBagGold(button)
