@@ -6,7 +6,7 @@ ns.Inventory = module
 
 local events = CreateFrame("Frame")
 local db, current
-local characters = {}
+local characters, nameCounts = {}, {}
 local carried = {}
 for _, id in ipairs({ Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
     Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }) do
@@ -16,6 +16,7 @@ end
 local pendingBags, requestedItems = {}, {}
 local fullBagScan, bagBatchPending, tooltipHooked
 local bankOpen, bankDirty, bankRetry
+local hoveredCoin
 
 local function markCarriedBags()
     fullBagScan = true
@@ -24,8 +25,15 @@ end
 
 local function indexCharacters()
     wipe(characters)
-    for _, record in pairs(db.characters) do characters[#characters + 1] = record end
-    table.sort(characters, function(a, b) return a.name < b.name end)
+    wipe(nameCounts)
+    for _, record in pairs(db.characters) do
+        characters[#characters + 1] = record
+        nameCounts[record.name] = (nameCounts[record.name] or 0) + 1
+    end
+    table.sort(characters, function(a, b)
+        if a.name == b.name then return (a.realm or "") < (b.realm or "") end
+        return a.name < b.name
+    end)
 end
 
 local function isEmptyBagSlot(bag)
@@ -112,9 +120,65 @@ local function countItem(containers, id)
     return count
 end
 
+local function addCharacterLine(tooltip, record, value)
+    local color = RAID_CLASS_COLORS[record.classFile] or WHITE_FONT_COLOR
+    local name = record.name
+    if nameCounts[name] > 1 and record.realm then name = name .. " - " .. record.realm end
+    tooltip:AddDoubleLine("  " .. name, value, color.r, color.g, color.b, 1, 1, 1)
+end
+
+local function formatCoins(amount)
+    return MoneyFormatterUtil.FormatMoney(amount, MoneyFormatterPresets.ShowAll)
+end
+
+local function showBagGold(button)
+    if not db.enabled then return end
+    hoveredCoin = button
+    GameTooltip:SetOwner(button:GetParent(), "ANCHOR_TOPRIGHT")
+    GameTooltip:ClearLines()
+    local total = current and current.money
+    if total then addCharacterLine(GameTooltip, current, formatCoins(total)) end
+    for _, record in ipairs(characters) do
+        if record ~= current and record.money then
+            addCharacterLine(GameTooltip, record, formatCoins(record.money))
+            total = (total or 0) + record.money
+        end
+    end
+    if total then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddDoubleLine(L.TOTAL, formatCoins(total), nil, nil, nil, 1, 1, 1)
+    else
+        GameTooltip:SetText(L.CHARACTER_GOLD)
+        GameTooltip:AddLine(L.NO_INVENTORY_DATA)
+    end
+    GameTooltip:Show()
+end
+
+local function hideBagGold(button)
+    if button == hoveredCoin then
+        hoveredCoin = nil
+        if GameTooltip:IsOwned(button:GetParent()) then GameTooltip:Hide() end
+    end
+end
+
+local function hookBagMoneyButtons()
+    for _, bag in ipairs({ ContainerFrame1, ContainerFrameCombinedBags }) do
+        local money = bag.MoneyFrame
+        for _, button in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
+            button:HookScript("OnEnter", showBagGold)
+            button:HookScript("OnLeave", hideBagGold)
+            button:HookScript("OnHide", hideBagGold)
+        end
+    end
+end
+
 local function updateMoney()
     local amount = GetMoney()
-    if not issecretvalue(amount) and type(amount) == "number" then current.money = amount end
+    if issecretvalue(amount) or type(amount) ~= "number" or amount == current.money then return end
+    current.money = amount
+    if hoveredCoin and GameTooltip:IsShown() and GameTooltip:IsOwned(hoveredCoin:GetParent()) then
+        showBagGold(hoveredCoin)
+    end
 end
 
 local function stopBankRetry()
@@ -138,8 +202,7 @@ local function scanBank()
     end
 end
 
-local function scan()
-    events:SetScript("OnUpdate", nil)
+local function scanBags()
     -- Before batch end, only a full scan can include both sides of a bag transfer.
     if next(pendingBags) and (fullBagScan or not bagBatchPending) then
         local backpack = C_Container.GetContainerNumSlots(Enum.BagIndex.Backpack)
@@ -147,35 +210,51 @@ local function scan()
         if not issecretvalue(backpack) and backpack and backpack > 0 then
             bags = readContainers(pendingBags)
         end
-        current.bagsUnverified = not bags or nil
         if bags then
             for bag, counts in pairs(bags) do current.bags[bag] = counts end
             fullBagScan = false
             if not bagBatchPending then wipe(pendingBags) end
         end
     end
+end
+
+local function scan()
+    events:SetScript("OnUpdate", nil)
+    scanBags()
     scanBank()
+end
+
+local function regionalRuleset()
+    local pvp = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
+    if C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then return pvp and "RPPvP" or "RP" end
+    if pvp then return "PvP" end
+    return C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) and "HC" or "PvE"
 end
 
 local function refreshCharacter()
     local guid = UnitGUID("player")
     local name, surname = UnitName("player")
-    local realm = GetRealmName()
-    if issecretvalue(guid) or issecretvalue(name) or issecretvalue(surname) or issecretvalue(realm)
-        or not guid or not name or name == "" or not realm or realm == "" then return end
-    if RegionalUniqueNamesEnabled() and surname and surname ~= "" then
-        name = name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
+    if issecretvalue(guid) or issecretvalue(name) or not guid or not name or name == "" then return end
+    local realm
+    if RegionalUniqueNamesEnabled() then
+        if not issecretvalue(surname) and surname and surname ~= "" then
+            name = name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
+        end
+        realm = regionalRuleset()
+    else
+        realm = GetRealmName()
     end
-    name = name .. " - " .. realm
     current = db.characters[guid] or { bags = {} }
     db.characters[guid] = current
-    if current.name ~= name then
-        current.name = name
+    local _, classFile = UnitClass("player")
+    if not issecretvalue(classFile) and classFile then current.classFile = classFile end
+    if issecretvalue(realm) or not realm or realm == "" then realm = current.realm end
+    if current.name ~= name or current.realm ~= realm then
+        current.name, current.realm = name, realm
         indexCharacters()
     end
 
     updateMoney()
-    current.bagsUnverified = true
     markCarriedBags()
     stopBankRetry()
     bankOpen = C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.Banker)
@@ -193,9 +272,9 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         updateMoney()
         return
     elseif event == "PLAYER_LOGOUT" then
-        updateMoney()
-        markCarriedBags()
-        scan()
+        -- Player data can already be unavailable. Keep the last in-world snapshot.
+        events:UnregisterAllEvents()
+        events:SetScript("OnUpdate", nil)
         stopBankRetry()
         return
     elseif event == "BANKFRAME_CLOSED" then
@@ -220,6 +299,7 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         return -- Coalesce individual container notifications until BAG_UPDATE_DELAYED.
     elseif event == "BAG_UPDATE_DELAYED" then
         bagBatchPending = false
+        scanBags()
         bankDirty = bankOpen
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         if issecretvalue(arg) or not requestedItems[arg] then return end
@@ -232,6 +312,12 @@ events:SetScript("OnEvent", function(_, event, arg, success)
     if bankDirty or next(pendingBags) then events:SetScript("OnUpdate", scan) end
 end)
 
+local function quantityText(label, count)
+    local value = count and WHITE_FONT_COLOR:WrapTextInColorCode(tostring(count))
+        or LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(L.NOT_RECORDED)
+    return LINK_FONT_COLOR:WrapTextInColorCode(label) .. value
+end
+
 local function addItemTooltip(tooltip, data)
     if not db.enabled or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden()
         or issecretvalue(data) or not data or not canaccesstable(data) then return end
@@ -241,40 +327,19 @@ local function addItemTooltip(tooltip, data)
     if issecretvalue(id) or type(id) ~= "number" then return end
     local listed = false
     for _, record in ipairs(characters) do
-        local bags = countItem(record.bags, id)
+        local bags = next(record.bags) and countItem(record.bags, id)
         -- Preserve older bank totals until this character's next successful bank scan.
         local bank
         if record.bankTabs then bank = countItem(record.bankTabs, id)
         elseif record.bank then bank = record.bank[id] or 0 end
-        if bags > 0 or (bank and bank > 0) then
+        if (bags and bags > 0) or (bank and bank > 0) then
             if not listed then
-                tooltip:AddLine(L.CHARACTER_INVENTORY)
+                tooltip:AddLine(" ")
+                tooltip:AddDoubleLine(L.CHARACTER_INVENTORY, L.QUANTITY)
                 listed = true
             end
-            local bagText = L.BAGS_NOT_RECORDED
-            if next(record.bags) then
-                local format = record == current and not record.bagsUnverified and L.BAG_COUNT or L.LAST_BAG_COUNT
-                bagText = format:format(bags)
-            end
-            local bankText = bank and L.LAST_BANK_COUNT:format(bank) or L.BANK_NOT_RECORDED
-            tooltip:AddDoubleLine(record.name, bagText .. "  " .. bankText, 1, 1, 1, 1, 1, 1)
+            addCharacterLine(tooltip, record, quantityText(L.BAGS_LABEL, bags) .. "  " .. quantityText(L.BANK_LABEL, bank))
         end
-    end
-end
-
-function module.ShowGold()
-    print(L.CHARACTER_GOLD)
-    local total, found = 0, false
-    for _, record in ipairs(characters) do
-        if record.money then
-            print(record.name, C_CurrencyInfo.GetCoinTextureString(record.money))
-            total, found = total + record.money, true
-        end
-    end
-    if found then
-        print(L.TOTAL, C_CurrencyInfo.GetCoinTextureString(total))
-    else
-        print(L.NO_INVENTORY_DATA)
     end
 end
 
@@ -284,6 +349,7 @@ end
 
 function module.SetEnabled(enabled)
     db.enabled = enabled
+    if hoveredCoin then hideBagGold(hoveredCoin) end
     stopBankRetry()
     events:UnregisterAllEvents()
     events:SetScript("OnUpdate", nil)
@@ -293,6 +359,7 @@ function module.SetEnabled(enabled)
     if not enabled then return end
     if not tooltipHooked then
         TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, addItemTooltip)
+        EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", hookBagMoneyButtons)
         tooltipHooked = true
     end
     for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_MONEY", "BAG_UPDATE",
@@ -309,7 +376,12 @@ function module.Initialize(saved)
     if type(db.characters) ~= "table" then db.characters = {} end
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     for _, record in pairs(db.characters) do
+        if not record.realm then
+            local name, realm = record.name:match("^(.-) %- (.+)$")
+            if realm then record.name, record.realm = name, realm end
+        end
         -- Retire old verification queues; keep the actual counts, names and gold.
+        record.bagsUnverified = nil
         record.bankClosePending, record.bankItemsToVerify, record.bankEndChecks, record.bankUnverified = nil, nil, nil, nil
     end
     indexCharacters()

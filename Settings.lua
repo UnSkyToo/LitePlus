@@ -30,7 +30,6 @@ function ns.RegisterSettings()
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,
         L.TRACK_INVENTORY, inventory.defaultEnabled, inventory.IsEnabled, inventory.SetEnabled)
     Settings.CreateCheckbox(category, tracking, L.TRACK_INVENTORY_TOOLTIP)
-    layout:AddInitializer(CreateSettingsButtonInitializer(L.CHARACTER_GOLD, L.SHOW_GOLD, inventory.ShowGold, nil, true))
     Settings.RegisterAddOnCategory(category)
     categoryID = category:GetID()
 end
