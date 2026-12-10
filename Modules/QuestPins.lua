@@ -9,6 +9,8 @@ local events = CreateFrame("Frame")
 local db, map, clip, layer, refreshTimer
 local watching, hovered, hoverTimer
 local pins, coveredPins, requestedQuests = {}, {}, {}
+local tooltip, contents
+local tooltipRows = {}
 
 local function questLine(id)
     local title = C_QuestLog.GetTitleForQuestID(id)
@@ -20,8 +22,7 @@ local function questLine(id)
         requestedQuests[id] = true
         C_QuestLog.RequestLoadQuestByID(id)
     end
-    if title and level then return string.format("[%d] %s", level, title), level end
-    return title
+    return title, level
 end
 
 local function difficultyRGB(level)
@@ -31,6 +32,49 @@ local function difficultyRGB(level)
         if canaccessallvalues(r, g, b) and r and g and b then return r, g, b end
     end
     return 1, 0.82, 0
+end
+
+local function getTooltipRow(index)
+    if not tooltip then
+        tooltip = CreateFrame("GameTooltip", "LitePlusQuestPinTooltip", UIParent, "SharedNoHeaderTooltipTemplate")
+        contents = CreateFrame("Frame", nil, tooltip)
+    end
+    if not tooltipRows[index] then
+        local level = contents:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+        local title = contents:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+        level:SetJustifyH("RIGHT")
+        title:SetJustifyH("LEFT")
+        level:SetPoint("TOPRIGHT", title, "TOPLEFT")
+        tooltipRows[index] = { level = level, title = title }
+    end
+    return tooltipRows[index]
+end
+
+local function showTooltipRows(pin, count, levelWidth)
+    if count == 0 then
+        if tooltip then tooltip:Hide() end
+        return
+    end
+    tooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    tooltip:ClearLines()
+    local width, height = 0, 0
+    local gap = levelWidth > 0 and " " or ""
+    local spacing = tooltip:GetCustomLineSpacing() or 2
+    for i, row in ipairs(tooltipRows) do
+        row.level:SetShown(i <= count)
+        row.title:SetShown(i <= count)
+        if i <= count then
+            if i > 1 then height = height + spacing end
+            row.title:SetPoint("TOPLEFT", contents, "TOPLEFT", levelWidth, -height)
+            row.title:SetText(gap .. row.name)
+            width = math.max(width, levelWidth + row.title:GetStringWidth())
+            height = height + math.max(row.level:GetStringHeight(), row.title:GetStringHeight())
+        end
+    end
+    contents:SetSize(math.ceil(width), math.ceil(height))
+    tooltip:SetMinimumWidth(0)
+    GameTooltip_InsertFrame(tooltip, contents)
+    tooltip:Show()
 end
 
 local function showNames(force)
@@ -58,24 +102,24 @@ local function showNames(force)
     end
     table.sort(ids)
     local shownLines = {}
+    local count, levelWidth = 0, 0
     for _, id in ipairs(ids) do
-        local text, level = questLine(id)
-        if text and not shownLines[text] then
+        local title, level = questLine(id)
+        local label = level and string.format("[%d]", level) or ""
+        local key = title and (label .. " " .. title)
+        if key and not shownLines[key] then
+            shownLines[key] = true
+            count = count + 1
+            local row = getTooltipRow(count)
             local r, g, b = difficultyRGB(level)
-            if not next(shownLines) then
-                GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
-                GameTooltip:SetText(text, r, g, b)
-            else
-                GameTooltip:AddLine(text, r, g, b)
-            end
-            shownLines[text] = true
+            row.level:SetText(label)
+            row.level:SetTextColor(r, g, b)
+            row.title:SetTextColor(r, g, b)
+            row.name = title
+            levelWidth = math.max(levelWidth, row.level:GetStringWidth())
         end
     end
-    if next(shownLines) then
-        GameTooltip:Show()
-    elseif GameTooltip:IsOwned(pin) then
-        GameTooltip:Hide()
-    end
+    showTooltipRows(pin, count, levelWidth)
 end
 
 local function enterPin(pin)
@@ -94,7 +138,7 @@ local function leavePin(pin)
     hoverTimer:Cancel()
     hoverTimer = nil
     wipe(coveredPins)
-    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+    if tooltip then tooltip:Hide() end
 end
 
 local function createPin(index)
