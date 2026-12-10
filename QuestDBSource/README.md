@@ -29,6 +29,7 @@ The importer verifies both snapshots, reads QuestieDB's corrected quest table in
 
 ## Interpreting fields
 
+- `map` groups a quest in its leveling region. Optional `startMap` and `endMap` give its estimated pickup and turn-in regions independently. `Q.npcSpawn` means the corrected QuestieDB endpoint has a single NPC and all its located spawn areas map to one region. An omitted endpoint is unknown; a turn-in region does not locate a kill or collection objective. The runtime table carries no NPC IDs or coordinates.
 - `Q.base` identifies QuestieDB's static field; `Q.fix` identifies a Forever trace or authored correction that changed or explicitly confirmed it. A valid QuestieDB region is preferred even when ATT groups a quest elsewhere.
 - `Q.trace` is direct Forever quest level or base XP evidence. `Q.baseXP` is a leveling estimate from the XP support table and requires a matching quest level. Missing XP stays unknown. A verified manual zero is preserved.
 - `A` identifies a field or restriction supplied by ATT, including a quest's enclosing regional map. Profession, reputation, faction-specific variants and optional chain links are checked before publishing. Unresolved access conditions stay in the review list.

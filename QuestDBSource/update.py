@@ -146,6 +146,28 @@ def quest_groups(att, quests):
     return result
 
 
+def endpoint_npc(links):
+    if not links or any(group for kind, group in links.items() if kind != "1"):
+        return None
+    npcs = ids(slot(links, 1))
+    if len(npcs) == 1 and type(npcs[0]) is int and npcs[0] > 0:
+        return npcs[0]
+    return None
+
+
+def endpoint_region(links, qdb, regions):
+    npc = endpoint_npc(links)
+    if npc is None:
+        return None
+    areas = seq(qdb.get("npcAreas", {}).get(str(npc)))
+    maps = {qdb["maps"].get(str(area)) for area in areas}
+    if len(maps) == 1:
+        region = maps.pop()
+        if region in regions:
+            return region
+    return None
+
+
 def merge_quest(k, att, qdb, regions, pins, groups):
     q = qdb["quests"].get(k, {})
     fixed = qdb["modified"].get(k, {})
@@ -193,6 +215,8 @@ def merge_quest(k, att, qdb, regions, pins, groups):
     primary("mapID", 17, map_id if map_id in regions else None, a.get("mapID"))
     if "mapID" not in row:
         raise Review("no regional map")
+    put("startMap", endpoint_region(slot(q, 2), qdb, regions), "Q.npcSpawn")
+    put("endMap", endpoint_region(slot(q, 3), qdb, regions), "Q.npcSpawn")
 
     for key, index in (("race", 6), ("class", 7), ("maxLv", 32)):
         value, aux = slot(q, index) or None, a.get(key)
@@ -393,6 +417,9 @@ def collect(att, qdb, header, pins, candidates):
         "sourceCounts": {"QuestieDB": len(qdb["quests"]), "ATT": len(att["quests"])},
         "candidateIDs": len(candidates), "releasedIDs": len(included),
         "mapCount": len({r["mapID"] for r in included.values()}),
+        "bothEndpointMaps": sum("startMap" in r and "endMap" in r for r in included.values()),
+        "crossMapTurnIns": sum(r["startMap"] != r["endMap"] for r in included.values()
+                              if "startMap" in r and "endMap" in r),
         "fieldCounts": dict(counts), "fieldSourceCounts": dict(origin_counts),
         "pendingByFirstReason": dict(sorted(pending.items())), "primaryFieldDifferences": conflicts,
         "fieldProvenance": "QuestDBSource/records.jsonl",
@@ -411,10 +438,22 @@ def evidence_bundle(included, att, qdb, regions, groups):
     q = {k: qdb[k] for k in ("raceBits", "classes", "alliance", "horde")}
     q.update({k: subset(qdb[k]) for k in ("modified", "baseXP", "traceXP")})
     q["quests"] = {}
+    q["npcAreas"] = {}
     for k, raw in subset(qdb["quests"]).items():
-        row = {col: value for col, value in raw.items() if col not in ("1", "2")}
-        if raw.get("2"):
-            row["2"] = {col: [True] for col, v in raw["2"].items() if v}
+        row = {col: value for col, value in raw.items() if col not in ("1", "2", "3")}
+        for col in ("2", "3"):
+            links = raw.get(col)
+            if not links:
+                continue
+            npc = endpoint_npc(links)
+            if npc is None:
+                # Item-start eligibility still needs the kinds of sources present.
+                row[col] = {kind: [True] for kind, group in links.items() if group}
+            else:
+                row[col] = {"1": [npc]}
+                areas = qdb.get("npcAreas", {}).get(str(npc))
+                if areas:
+                    q["npcAreas"][str(npc)] = areas
         q["quests"][k] = row
     for child in {groups[k] for k in keys if k in groups} - keys:
         q["quests"][child] = {"12": qdb["quests"][child]["12"]}
@@ -429,6 +468,7 @@ def evidence_bundle(included, att, qdb, regions, groups):
                     q["quests"].setdefault(key, {})["27"] = breadcrumb
 
     areas = {str(slot(row, 17)) for row in q["quests"].values()}
+    areas.update(str(area) for group in q["npcAreas"].values() for area in seq(group))
     q["maps"] = {k: qdb["maps"][k] for k in areas & qdb["maps"].keys()}
     q["dungeons"] = {k: True for k in areas & qdb["dungeons"].keys()}
     bundle = {"questie": q, "att": a, "regions": sorted(regions), "ids": sorted(included)}

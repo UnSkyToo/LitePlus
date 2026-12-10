@@ -117,6 +117,25 @@ local function att()
     return {quests=quests, hidden=hidden}
 end
 
+local function spawn_areas(npc)
+    local areas = {}
+    for area, positions in pairs(npc and npc[7] or {}) do
+        if type(area) ~= "number" or area <= 0 or type(positions) ~= "table" then return {} end
+        local located = false
+        for _, point in pairs(positions) do
+            if type(point) == "table" and type(point[1]) == "number" and type(point[2]) == "number" and
+               point[1] >= 0 and point[1] <= 100 and point[2] >= 0 and point[2] <= 100 then
+                located = true
+                break
+            end
+        end
+        if not located then return {} end
+        areas[#areas + 1] = area
+    end
+    table.sort(areas)
+    return areas
+end
+
 local function questie()
     local config = dofile("src/config.lua")
     local flavor = config.flavorByName.Forever
@@ -137,10 +156,19 @@ local function questie()
     runtime.loadCorrections(db, flavor)
     db.Corrections.ApplyStaticToEntities("Quest", baseline, flavor, db.Corrections.OWNER)
     local fields = {1,2,4,5,6,7,12,13,15,16,17,18,19,20,21,22,23,24,25,27,30,31,32,33,34,35,36}
-    local modified = {}
+    local modified, npcAreas = {}, {}
     local equal = dofile("generator/lib.lua").deepEqual
     for id, row in pairs(rows) do
-        local selected, changed = {}, {}
+        -- Finisher data describes geography; it does not establish eligibility.
+        local selected, changed = {[3]=row[3]}, {}
+        for index = 2, 3 do
+            local endpoints = row[index]
+            for _, npcID in pairs(endpoints and endpoints[1] or {}) do
+                if not npcAreas[npcID] then
+                    npcAreas[npcID] = spawn_areas(loaded.Npc.entities[npcID])
+                end
+            end
+        end
         for _, key in ipairs(fields) do
             selected[key] = row[key]
             if not equal(row[key], (baseline[id] or {})[key]) then changed[key] = true end
@@ -153,7 +181,7 @@ local function questie()
            (entry.name:match("^Forever/traces/foreverQuest") or entry.name:match("^Forever/foreverQuestFixes%.lua:")) then
             for id, patch in pairs(entry.func()) do
                 for key, value in pairs(patch) do
-                    if rows[id] and rows[id][key] ~= nil and equal(value, rows[id][key]) then
+                    if key ~= 3 and rows[id] and rows[id][key] ~= nil and equal(value, rows[id][key]) then
                         modified[id][key] = true
                     end
                 end
@@ -178,7 +206,7 @@ local function questie()
         for _, alias in ipairs(dungeon[2] or {}) do dungeonAreas[alias] = true end
     end
     local enums = db.Enum.byExpansion.Forever
-    return {quests=rows, modified=modified, baseXP=baseXP, traceXP=xp.db, maps=maps, dungeons=dungeonAreas,
+    return {quests=rows, modified=modified, baseXP=baseXP, traceXP=xp.db, maps=maps, dungeons=dungeonAreas, npcAreas=npcAreas,
             raceBits=db.Enum.raceMaskById, alliance=enums.raceKeys.ALL_ALLIANCE,
             horde=enums.raceKeys.ALL_HORDE, classes=enums.classKeys or db.Enum.byExpansion.Classic.classKeys}
 end

@@ -7,7 +7,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 # Source keys stay descriptive; insertion order is the field order in the generated Lua.
 LUA_KEYS = {
-    "mapID": "map", "lv": "lv", "minLv": "min", "maxLv": "max", "xp": "xp",
+    "mapID": "map", "startMap": "startMap", "endMap": "endMap",
+    "lv": "lv", "minLv": "min", "maxLv": "max", "xp": "xp",
     "race": "race", "class": "class", "preAll": "preAll", "preAny": "preAny",
     "excl": "excl", "req": "req", "flags": "flags",
 }
@@ -23,7 +24,7 @@ def check_row(qid, row):
     require(set(row) <= LUA_KEYS.keys(), "unknown field")
     for key in ("mapID", "lv", "minLv"):
         require(key in row, f"missing {key}")
-    for key in ("mapID", "lv", "minLv", "maxLv", "xp", "race", "class", "flags"):
+    for key in ("mapID", "startMap", "endMap", "lv", "minLv", "maxLv", "xp", "race", "class", "flags"):
         if key in row:
             require(type(row[key]) is int and row[key] >= (0 if key == "xp" else 1), key)
     require(row.get("maxLv", row["minLv"]) >= row["minLv"], "invalid level range")
@@ -48,8 +49,9 @@ def check_row(qid, row):
 def validate(rows, regions):
     for qid, row in rows.items():
         check_row(qid, row)
-        if row["mapID"] not in regions:
-            raise ValueError(f"Quest {qid}: unknown regional map")
+        for key in ("mapID", "startMap", "endMap"):
+            if key in row and row[key] not in regions:
+                raise ValueError(f"Quest {qid}: unknown regional map in {key}")
     done, path = set(), set()
 
     def visit(qid):

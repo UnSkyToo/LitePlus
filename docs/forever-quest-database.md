@@ -18,7 +18,7 @@ local _, ns = ...
 local A, H = 4294967373, 8589934770 -- Alliance, Horde
 
 ns.QuestDB = {
-    [100001]={map=1436, lv=15, min=8, xp=900, race=A},
+    [100001]={map=1436, startMap=1436, endMap=1436, lv=15, min=8, xp=900, race=A},
     [100002]={map=1436, lv=17, min=9, race=A, preAny={100001}},
     [100003]={map=1439, lv=18, min=14, xp=0, race=H, req={skill={185, 50}}, flags=3},
 }
@@ -28,6 +28,8 @@ ns.QuestDB = {
 | --- | --- | --- |
 | 表的数字键 | 任务 ID | 每个正整数 ID 一行，同名任务按各自 ID 保留。 |
 | `map` | `mapID` | 必填，Forever 区域图的正整数 `UiMapID`。将来需要存 `AreaID` 时另设 `zoneID`。 |
+| `startMap` | `startMap` | 可选，预计接取区域的 `UiMapID`。适用于“去哪里接任务”。 |
+| `endMap` | `endMap` | 可选，预计交付区域的 `UiMapID`。适用于已满足交付条件的任务。 |
 | `lv` | `lv` | 必填，正整数任务等级。 |
 | `min` | `minLv` | 必填，正整数最低可接等级。两种等级的缺值、占位 0 或动态等级 -1 进入待核对清单。 |
 | `max` | `maxLv` | 可选，最高可接等级，含边界，且应 ≥ `min`。 |
@@ -41,6 +43,8 @@ ns.QuestDB = {
 | `flags` | `flags` | 分类位标记相加：`1` 可重复、`2` 日常、`4` 副本、`8` 团队副本。日常同时记可重复，即 `3`；无标记省略。 |
 
 `A`、`H` 是文件内的局部数值常量，取自固定 QuestieDB 快照的完整联盟、部落种族掩码，并保存在 `records.jsonl` 首行的 `factionMasks`。只有 `race` 精确等于对应阵营掩码时才写别名；其他掩码保留数值，包括人类专属的 `race=1` 和兽人专属的 `race=2`。读取 `quest.race` 直接得到原始掩码。
+
+地图主榜按 `map` 和任务 ID 归类。接取地和交付地分别判定，已知时即使与 `map` 相同也写入，省略一端表示该端地点未知。例：`#118` 和 `#119` 都归赤脊山（1433）；前者赤脊山接、艾尔文森林（1429）交，后者方向相反。将来做窗口时，角色若已完成目标、只差交付，可在已知的 `endMap` 展示“待交”，从待做数中移出。普通已接任务的目标可能在第三张图，仅凭交付地点无法判断其推进区域。距离不参与推荐权重。
 
 `req` 的 v1 写法如下。只写有实际含义的键。某个已知门槛无法用这些字段无损表达时，保留原规则和待核原因，暂不将该任务计入“预计可做”。
 
@@ -72,6 +76,7 @@ QuestieDB 能给出合理值时优先写入。ATT 能补足缺失的地区、最
 | 开发字段名 | 上游数据转换规则 |
 | --- | --- |
 | `mapID` | 将 QuestieDB 正数 `zoneOrSort` 由其 Forever 区域映射表及覆盖表换成区域级 `UiMapID`。负数表示职业等分类。缺少有效主库区域时，取 ATT `Zones` 树最近的区域级父图，例如把北郡任务归到艾尔文森林。NPC 刷新点、副本入口或多个互相矛盾的阵营地点不能直接当作唯一练级区域。 |
+| `startMap`、`endMap` | 分别取 QuestieDB 静态修正后的 `startedBy` 和 `finishedBy`。该端只关联一个 NPC，且每个已知刷新区域都含有效的 0–100 坐标时，将这些 `AreaID` 按 Forever 映射和覆盖表转换。全部落入同一有效区域图才写入，来源标记为 `Q.npcSpawn`。多个 NPC、物件／物品来源、缺坐标、未映射或跨图均保留未知。NPC 刷新位置仅作为任务地点线索。运行时只存地图；开发证据保留用于推导的 NPC ID、刷新区域和映射。缺少端点不影响收录。 |
 | `lv`、`minLv`、`maxLv` | `lv` 优先取 Forever 经验采集表中的任务等级，其次取 `questLevel`。`minLv` 取 `requiredLevel`，可用 ATT `lvl` 的接取门槛补足。上限用 `requiredMaxLevel` 和 ATT 明确的等级范围核对。固定任务等级缺失时留待核实。 |
 | `race`、`class` | 按 QuestieDB 的 Forever 掩码解读 `requiredRaces`、`requiredClasses`。ATT 的阵营、种族与职业列表按分支和继承条件合并。主库给出的较窄允许范围与 ATT 的大类相容时保留主库值。两边互相矛盾的资格限制需有明确 Forever 修正才能裁定。保留 Skyborne 高位掩码。[枚举定义](https://github.com/Questie/QuestieDB/blob/master/src/corrections/enum/expansions.lua) |
 | `preAll`、`preAny`、`excl` | QuestieDB 的 `preQuestGroup`、`preQuestSingle`、`exclusiveTo` 分别提供全部前置、任选前置和互斥任务。`nextQuestInChain` 和 `breadcrumbForQuestId` 按上游语义，仅在目标已接或已完成时排除当前任务。ATT 的 `sourceQuests`、`altQuests` 是复核线索；单靠后续指针不反推硬前置。若两库同时说明几个同级步骤解锁同一下游任务，各步骤继续按自身前置计数。[Questie 可接性判断](https://github.com/Questie/Questie/blob/master/Database/QuestieDB.lua) |
@@ -102,5 +107,5 @@ python -B QuestDBSource/update.py --verify-included
 ```
 
 3. 对照前后报告检查每库 ID 数、入库与待核数、经验采集值／估算值／缺失数及关键分歧。相同快照和规则应生成相同字节。用 Lua 5.1 加载运行时文件并核对字段、前置关系和命名空间。从源码归档的可编辑记录重建时运行 `python -B QuestDBSource/build.py`。
-4. 抽查运行时表中的西部荒野 `#9`（`map=1436`、`min=8`、`lv=15`，此版采集经验 1,050）、`#14`（`preAny={13}`）和北郡 `#6`（`map=1429`）。对已交、进行中、交付前置后解锁下一步等角色状态，留给 Forever 客户端验收；本库不保存角色进度。
+4. 抽查西部荒野 `#9`（所属、接取、交付地图均为 1436，最低 8 级、任务 15 级，此版采集经验 1,050）、`#14`（`preAny={13}`）和北郡 `#6`（`map=1429`）。核对 `#118` 和 `#119` 的接、交地图相反。报告两端各自覆盖数、同时已知数和其中的跨图数；其余资格、经验字段应只随上游数据或人工修正变化。角色可接与待交状态留给 Forever 客户端验收。
 5. 实际发布时验证两份安装 ZIP 内容完整、SHA-256 相同，并从包内 `NOTICES.txt` 的链接下载同版源码 ZIP。确认源码含 `QuestDBSource/`，重建的 `Data/Quests.lua` 与安装包逐字节一致。普通数据更新无需改 UI、升级插件版本或发布。

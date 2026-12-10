@@ -27,10 +27,14 @@
   "candidateIDs": 6146,
   "releasedIDs": 3682,
   "mapCount": 49,
+  "bothEndpointMaps": 3184,
+  "crossMapTurnIns": 625,
   "fieldCounts": {
     "lv": 3682,
     "minLv": 3682,
     "mapID": 3682,
+    "startMap": 3294,
+    "endMap": 3407,
     "race": 2697,
     "excl": 2021,
     "xp": 3369,
@@ -54,6 +58,12 @@
       "Q.base": 2886,
       "A": 590,
       "Q.fix": 206
+    },
+    "startMap": {
+      "Q.npcSpawn": 3294
+    },
+    "endMap": {
+      "Q.npcSpawn": 3407
     },
     "race": {
       "Q.base": 1851,
