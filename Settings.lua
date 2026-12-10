@@ -24,6 +24,11 @@ function ns.RegisterSettings()
         L.SHOW_LEVELING_ZONES, zones.defaultEnabled, zones.IsEnabled, zones.SetEnabled)
     Settings.CreateCheckbox(category, showZones, L.ZONE_BUTTON_HINT)
 
+    local pins = ns.QuestPins
+    local showPins = Settings.RegisterProxySetting(category, "LitePlus_QuestPins", Settings.VarType.Boolean,
+        L.SHOW_QUEST_PINS, pins.defaultEnabled, pins.IsEnabled, pins.SetEnabled)
+    Settings.CreateCheckbox(category, showPins, L.QUEST_PINS_HINT)
+
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.DEFAULT_WINDOWS))
     local bags = ns.MovableBags
     local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,

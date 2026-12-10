@@ -25,6 +25,12 @@ refresh instructions.
 World of Warcraft and related names are trademarks of Blizzard Entertainment.
 LitePlus is an independent addon.
 
+The map overlay in Modules/QuestPins.lua is adapted from MapPins.lua in
+Forever Quest Pins by Tyler Akins (GPL-3.0-or-later).
+Source: https://github.com/TylerAkins/forever-quest-pins
+UnSkyToo adapted it on 2026-12-10 to draw regional pickup points from the
+LitePlus database and show the available quest names. See LICENSE for GPLv3.
+
 1. Original LitePlus code
 =========================
 

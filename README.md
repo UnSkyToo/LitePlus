@@ -31,6 +31,8 @@ Left-click the LitePlus minimap button outside combat to open settings. The butt
 
 ## Leveling zones
 
+Open a zone in Blizzard's world map to see yellow exclamation marks at known NPC pickup locations for one-time quests available to your character. Quests at the same location share a mark. When marks overlap, hovering lists each available quest name under the pointer once. Pins use your actual level and quest history, including when you browse another zone. They hide during combat and return afterward. **Show available quests on zone maps** is enabled by default and works independently of the leveling zone button.
+
 The larger round button starts in the lower-left part of the screen. Drag it to save its position across characters. Its badge counts suitable quests still to do in your current zone. Hover to compare the top two destinations, or click to see up to four recommendations. A star marks your current zone, which also appears at the bottom if it falls outside the top four. The highlighted row controls the summary below the list.
 
 Hover a row for a short quest list. Click it to select the zone and pin the full, scrollable list. Click it again to collapse the details. Pickup notes identify quests that start elsewhere. When the objectives are complete, a quest leaves the work count and appears under its known turn-in zone. Quests with an unknown turn-in location retain that label in their leveling zone's details. The footer shows known XP from work remaining and from quests ready to hand in here. Turn-in XP stays marked unknown while rewards load. The subtotal and level-up hint update as rewards become available. Percentages use the XP needed for one full level at your current level.

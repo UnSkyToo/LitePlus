@@ -81,7 +81,7 @@ local function readQuestLog()
     return log, true
 end
 
-function model.ReadPlayer()
+function model.ReadQuestEligibility()
     local level = UnitLevel("player")
     local _, _, race = UnitRace("player")
     local _, _, class = UnitClass("player")
@@ -95,8 +95,16 @@ function model.ReadPlayer()
         if issecretvalue(id) then return end
         done[id] = true
     end
+    local raceBit = skyborneBits[race] or 2^(race - 1)
+    return { level = level, raceBit = raceBit, classBit = 2^(class - 1),
+        log = log, done = done, collapsed = collapsed }
+end
+
+function model.ReadPlayer()
+    local player = model.ReadQuestEligibility()
+    if not player then return end
     local ready, failed = {}, {}
-    for id in pairs(log) do
+    for id in pairs(player.log) do
         local turnIn, failure = C_QuestLog.ReadyForTurnIn(id), C_QuestLog.IsFailed(id)
         if not canaccessallvalues(turnIn, failure) then return end
         if failure then
@@ -105,9 +113,8 @@ function model.ReadPlayer()
             ready[id] = true
         end
     end
-    local raceBit = skyborneBits[race] or 2^(race - 1)
-    return { level = level, raceBit = raceBit, classBit = 2^(class - 1), log = log, done = done,
-        ready = ready, failed = failed, collapsed = collapsed, map = model.CurrentMap() }
+    player.ready, player.failed, player.map = ready, failed, model.CurrentMap()
+    return player
 end
 
 local function onQuest(player, id)
@@ -170,6 +177,11 @@ local function canAccept(q, level, player)
         return false
     end
     return true
+end
+
+function model.CanPickUp(id, player)
+    local q = quests[id]
+    return q and not player.log[id] and not player.done[id] and canAccept(q, player.level, player)
 end
 
 local function getZone(zones, map)

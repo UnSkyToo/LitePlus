@@ -1,0 +1,241 @@
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Regional map overlay adapted from Tyler Akins' Forever Quest Pins. See NOTICES.txt.
+local _, ns = ...
+local model = ns.LevelingZones
+local module = { defaultEnabled = true }
+ns.QuestPins = module
+
+local events = CreateFrame("Frame")
+local db, map, clip, layer, refreshTimer
+local watching, hovered, hoverTimer
+local pins, coveredPins, requestedNames = {}, {}, {}
+
+local function showNames(force)
+    local pin = hovered
+    if not pin then return end
+    local changed = false
+    for _, candidate in pairs(pins) do
+        local over = candidate:IsVisible() and candidate:IsMouseOver()
+        local covered = not issecretvalue(over) and over or nil
+        if coveredPins[candidate] ~= covered then
+            coveredPins[candidate] = covered
+            changed = true
+        end
+    end
+    if not (changed or force) then return end
+
+    local ids, seenIDs = {}, {}
+    for candidate in pairs(coveredPins) do
+        for _, id in ipairs(candidate.quests) do
+            if not seenIDs[id] then
+                seenIDs[id] = true
+                table.insert(ids, id)
+            end
+        end
+    end
+    table.sort(ids)
+    local shownNames = {}
+    for _, id in ipairs(ids) do
+        local title = C_QuestLog.GetTitleForQuestID(id)
+        if not issecretvalue(title) and title and title ~= "" then
+            if not next(shownNames) then
+                GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+                GameTooltip:ClearLines()
+            end
+            if not shownNames[title] then
+                shownNames[title] = true
+                GameTooltip:AddLine(title, 1, 1, 1)
+            end
+        elseif not requestedNames[id] then
+            requestedNames[id] = true
+            C_QuestLog.RequestLoadQuestByID(id)
+        end
+    end
+    if next(shownNames) then
+        GameTooltip:Show()
+    elseif GameTooltip:IsOwned(pin) then
+        GameTooltip:Hide()
+    end
+end
+
+local function enterPin(pin)
+    hovered = pin
+    wipe(requestedNames)
+    -- Moving across an overlap can change the lower pins without another OnEnter.
+    if not hoverTimer then
+        hoverTimer = C_Timer.NewTicker(0.1, function() showNames(false) end)
+    end
+    showNames(true)
+end
+
+local function leavePin(pin)
+    if hovered ~= pin then return end
+    hovered = nil
+    hoverTimer:Cancel()
+    hoverTimer = nil
+    wipe(coveredPins)
+    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+end
+
+local function createPin(index)
+    local pin = CreateFrame("Frame", nil, layer)
+    pin:SetSize(24, 24)
+    pin:EnableMouse(true)
+    pin:SetMouseClickEnabled(false)
+    local icon = pin:CreateTexture(nil, "OVERLAY")
+    icon:SetAllPoints()
+    icon:SetAtlas("QuestNormal")
+    pin.quests = {}
+    pin:SetScript("OnEnter", enterPin)
+    pin:SetScript("OnLeave", leavePin)
+    pin:SetScript("OnHide", leavePin)
+    pins[index] = pin
+    return pin
+end
+
+local function placePin(pin, width, height)
+    pin:SetPoint("CENTER", layer, "TOPLEFT", width * pin.point[1] / 100, -height * pin.point[2] / 100)
+end
+
+local function createLayer()
+    -- Mirror the map art in a clipped UIParent overlay. Adding children to the
+    -- native canvas can taint Blizzard's own pin placement during combat.
+    clip = CreateFrame("Frame", nil, UIParent)
+    clip:Hide()
+    clip:SetFrameStrata("FULLSCREEN_DIALOG")
+    clip:SetClipsChildren(true)
+    clip:SetAllPoints(map.ScrollContainer)
+    layer = CreateFrame("Frame", nil, clip)
+    layer:SetAllPoints(map:GetCanvas())
+    -- The overlay keeps its UI scale. Its dimensions follow the scaled canvas,
+    -- so normalized positions track zoom and the icons keep their screen size.
+    layer:SetScript("OnSizeChanged", function(_, width, height)
+        for _, pin in pairs(pins) do
+            if pin.point then placePin(pin, width, height) end
+        end
+    end)
+end
+
+local function refreshPins()
+    refreshTimer = nil
+    if not watching or InCombatLockdown() then return end
+    local mapID = map:GetMapID()
+    -- The offline index contains only regional UiMapIDs and one-time NPC starts.
+    local points = not issecretvalue(mapID) and ns.QuestPickups[mapID]
+    local player = points and model.ReadQuestEligibility()
+    if not player then
+        if clip then clip:Hide() end
+        return
+    end
+    if not layer then createLayer() end
+    local width, height = layer:GetSize()
+    for index, point in ipairs(points) do
+        local pin = pins[index]
+        if pin then wipe(pin.quests) end
+        for i = 3, #point do
+            local id = point[i]
+            if model.CanPickUp(id, player) then
+                pin = pin or createPin(index)
+                table.insert(pin.quests, id)
+            end
+        end
+        if pin then
+            if #pin.quests > 0 then
+                pin.point = point
+                placePin(pin, width, height)
+                pin:Show()
+            else
+                pin.point = nil
+                pin:Hide()
+            end
+        end
+    end
+    for index, pin in pairs(pins) do
+        if index > #points then
+            pin.point = nil
+            pin:Hide()
+        end
+    end
+    clip:Show()
+    showNames(true)
+end
+
+local function scheduleRefresh()
+    if watching and not refreshTimer and not InCombatLockdown() then
+        refreshTimer = C_Timer.NewTimer(0, refreshPins)
+    end
+end
+
+local function mapChanged()
+    if not watching then return end
+    if clip then clip:Hide() end
+    scheduleRefresh()
+end
+
+events:SetScript("OnEvent", function(_, event, id, success)
+    if event == "QUEST_DATA_LOAD_RESULT" then
+        if hovered and canaccessallvalues(id, success) and requestedNames[id] and success then showNames(true) end
+        return
+    end
+    if event == "PLAYER_REGEN_DISABLED" then
+        if clip then clip:Hide() end
+        return
+    end
+    if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
+        or event == "PLAYER_ENTERING_WORLD" then
+        model.InvalidateLog()
+    end
+    scheduleRefresh()
+end)
+
+local function updateVisibility()
+    local visible = db.questPins and map and map.ScrollContainer:IsVisible()
+    if visible then
+        if watching then return end
+        watching = true
+        model.InvalidateLog()
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE",
+            "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "SKILL_LINES_CHANGED", "UPDATE_FACTION",
+            "SPELLS_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "QUEST_DATA_LOAD_RESULT" }) do
+            events:RegisterEvent(event)
+        end
+        scheduleRefresh()
+    elseif watching then
+        watching = false
+        events:UnregisterAllEvents()
+        if refreshTimer then
+            refreshTimer:Cancel()
+            refreshTimer = nil
+        end
+        if clip then clip:Hide() end
+    end
+end
+
+local function attachMap()
+    map = WorldMapFrame
+    map.ScrollContainer:HookScript("OnShow", updateVisibility)
+    map.ScrollContainer:HookScript("OnHide", updateVisibility)
+    hooksecurefunc(map, "OnMapChanged", mapChanged)
+    updateVisibility()
+end
+
+function module.Initialize(saved)
+    db = saved
+    if type(db.questPins) ~= "boolean" then db.questPins = module.defaultEnabled end
+    EventUtil.ContinueOnPlayerLogin(function()
+        if WorldMapFrame then
+            attachMap()
+        else
+            EventUtil.ContinueOnAddOnLoaded("Blizzard_WorldMap", attachMap)
+        end
+    end)
+end
+
+function module.IsEnabled()
+    return db.questPins
+end
+
+function module.SetEnabled(enabled)
+    db.questPins = enabled
+    updateVisibility()
+end
