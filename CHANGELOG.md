@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Equipment without a name suffix now prefers its current item-ID quote over older name-keyed prices. Exact attribute prices from daily searches are saved only after the same item's full name group resolves, while base quotes and other ready items still update immediately. Interrupted groups keep previous exact prices.
+- Recipe chat links now use the original recipe link for prices, supplemental item levels and equipment eligibility when native tooltip data points to the crafted item.
+- Holding Shift over outgoing mail attachments now uses the attachment quantity for both vendor and auction estimates, matching received mail.
+
 - Auction scans collect item-ID prices even when names are not loaded. Equipment prefers exact variant prices and falls back to base-item reference prices under the same **Auction** label. Missing names no longer discard an item's base quote; old name-keyed prices remain compatible.
 - Backpack gold tooltips now default to the current faction and ruleset. Hold Shift to show all recorded characters and the account total; the tooltip updates while hovered. Existing records are preserved, and each character's faction is filled in on login. Older records with unknown faction or ruleset remain visible in the Shift view.
 

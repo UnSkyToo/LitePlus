@@ -48,14 +48,21 @@ end
 local function readyLink(tooltip, primary, source)
     local link = itemLink(source)
     if not link then return end
-    -- Recipe browse tips may describe the recipe while linking its crafted item.
+    -- Recipe chat and browse tips may link their crafted item in tooltip data.
     -- Normalize the primary item once for both prices and equipment comparisons.
     local info = tooltip:GetProcessingTooltipInfo()
-    if source == primary and readable(info) and not issecretvalue(info.getterName) and info.getterName == "GetItemKey"
-        and readable(info.getterArgs) and not issecretvalue(info.getterArgs[1]) and type(info.getterArgs[1]) == "number" then
-        local linkID = C_Item.GetItemInfoInstant(link)
-        if issecretvalue(linkID) then return end
-        if linkID ~= info.getterArgs[1] then link = "item:" .. info.getterArgs[1] end
+    if source == primary and readable(info) and not issecretvalue(info.getterName)
+        and readable(info.getterArgs) and not issecretvalue(info.getterArgs[1]) then
+        local arg = info.getterArgs[1]
+        if info.getterName == "GetHyperlink" and type(arg) == "string" then
+            local id = C_Item.GetItemInfoInstant(arg)
+            if issecretvalue(id) then return end
+            if type(id) == "number" and id > 0 then link = arg end
+        elseif info.getterName == "GetItemKey" and type(arg) == "number" then
+            local linkID = C_Item.GetItemInfoInstant(link)
+            if issecretvalue(linkID) then return end
+            if linkID ~= arg then link = "item:" .. arg end
+        end
     end
     local cached = C_Item.IsItemDataCachedByID(link)
     if issecretvalue(cached) then return end
@@ -259,6 +266,8 @@ local function stackCount(tooltip)
         count = GetInventoryItemCount(args[1], args[2])
     elseif info.getterName == "GetInboxItem" then
         count = select(4, GetInboxItem(args[1], args[2] or 1))
+    elseif info.getterName == "GetSendMailItem" then
+        count = select(4, GetSendMailItem(args[1]))
     elseif info.getterName == "GetGuildBankItem" then
         count = select(2, GetGuildBankItemInfo(args[1], args[2]))
     end
