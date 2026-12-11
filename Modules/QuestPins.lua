@@ -145,7 +145,7 @@ local function refreshPins()
     local mapID = map:GetMapID()
     -- The offline index contains only regional UiMapIDs and one-time NPC starts.
     local points = not issecretvalue(mapID) and ns.QuestPickups[mapID]
-    local player = points and model.ReadQuestEligibility()
+    local player = points and model.ReadQuestEligibility(true)
     if not player then
         if clip then clip:Hide() end
         return
@@ -204,10 +204,6 @@ events:SetScript("OnEvent", function(_, event, id, success)
         if clip then clip:Hide() end
         return
     end
-    if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
-        or event == "PLAYER_ENTERING_WORLD" then
-        model.InvalidateLog()
-    end
     scheduleRefresh()
 end)
 
@@ -216,7 +212,6 @@ local function updateVisibility()
     if visible then
         if watching then return end
         watching = true
-        model.InvalidateLog()
         for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE",
             "QUEST_ACCEPTED", "QUEST_REMOVED", "QUEST_TURNED_IN", "SKILL_LINES_CHANGED", "UPDATE_FACTION",
             "SPELLS_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "QUEST_DATA_LOAD_RESULT" }) do

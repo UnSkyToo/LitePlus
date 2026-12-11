@@ -49,7 +49,7 @@ function model.InvalidateLog()
     collapsedLog, collapsedCount = nil, nil
 end
 
-local function readQuestLog()
+local function readQuestLog(queryOnDemand)
     local entries, count = C_QuestLog.GetNumQuestLogEntries()
     if not canaccessallvalues(entries, count) or not entries or not count then return end
     local log, found = {}, 0
@@ -66,6 +66,9 @@ local function readQuestLog()
         model.InvalidateLog()
         return log, false
     end
+    -- Pins only need the viewed map's candidates and their active-quest requirements.
+    -- Resolve those hidden entries through onQuest instead of rebuilding the whole log.
+    if queryOnDemand then return log, true end
     -- Collapsed headers omit active quests. Rebuild this membership on log additions/removals,
     -- rather than scanning every database ID for each objective progress update.
     if not collapsedLog or collapsedCount ~= count then
@@ -81,12 +84,12 @@ local function readQuestLog()
     return log, true
 end
 
-function model.ReadQuestEligibility()
+function model.ReadQuestEligibility(queryOnDemand)
     local level = UnitLevel("player")
     local _, _, race = UnitRace("player")
     local _, _, class = UnitClass("player")
     if not canaccessallvalues(level, race, class) or not level or level < 1 or not race or not class then return end
-    local log, collapsed = readQuestLog()
+    local log, collapsed = readQuestLog(queryOnDemand)
     if not log then return end
     local completed = C_QuestLog.GetAllCompletedQuestIDs()
     if issecretvalue(completed) or not completed or not canaccesstable(completed) then return end
@@ -97,7 +100,7 @@ function model.ReadQuestEligibility()
     end
     local raceBit = skyborneBits[race] or 2^(race - 1)
     return { level = level, raceBit = raceBit, classBit = 2^(class - 1),
-        log = log, done = done, collapsed = collapsed }
+        log = log, done = done, collapsed = collapsed, queryOnDemand = queryOnDemand }
 end
 
 function model.ReadPlayer()
@@ -118,12 +121,14 @@ function model.ReadPlayer()
 end
 
 local function onQuest(player, id)
-    if player.collapsed and not quests[id] then
-        local active = C_QuestLog.IsOnQuest(id)
-        if not issecretvalue(active) then return active end
-        return
+    local active = player.log[id]
+    if active == nil and player.collapsed and (player.queryOnDemand or not quests[id]) then
+        active = C_QuestLog.IsOnQuest(id)
+        if issecretvalue(active) then return end
+        player.log[id] = active
+        return active
     end
-    return player.log[id] == true
+    return active == true
 end
 
 local function readableField(info, key)
@@ -185,7 +190,7 @@ end
 
 function model.CanPickUp(id, player)
     local q = quests[id]
-    return q and not player.log[id] and not player.done[id] and canAccept(q, player.level, player)
+    return q and not player.done[id] and onQuest(player, id) == false and canAccept(q, player.level, player)
 end
 
 local function getZone(zones, map)

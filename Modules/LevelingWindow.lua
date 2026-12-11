@@ -173,6 +173,8 @@ local function updateStatus(zone)
         table.insert(lines, favorableColor:WrapTextInColorCode(L.ZONE_ENOUGH_XP))
     end
     panel.status:SetText(table.concat(lines, "\n"))
+    local _, _, _, _, offsetY = panel.status:GetPoint(1)
+    panel:SetHeight(-offsetY + panel.status:GetStringHeight() + 11)
 end
 
 local function render()
@@ -243,14 +245,14 @@ local function render()
         panel.scroll:SetHeight(viewHeight)
         y = y + viewHeight + 12
     end
+    panel.divider:SetPoint("TOPLEFT", 12, -y - 3)
+    panel.status:SetPoint("TOPLEFT", 15, -y - 10)
     if selectedZone then
         updateStatus(selectedZone)
     else
         panel.status:SetText(data and L.ZONE_NO_TASKS or L.ZONE_LOADING)
+        panel:SetHeight(y + panel.status:GetStringHeight() + 21)
     end
-    panel.divider:SetPoint("TOPLEFT", 12, -y - 3)
-    panel.status:SetPoint("TOPLEFT", 15, -y - 10)
-    panel:SetHeight(y + panel.status:GetStringHeight() + 21)
 end
 
 local function label(parent, font, x, y, w, align)
@@ -461,7 +463,11 @@ events:SetScript("OnEvent", function(_, event, id, success)
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         placeButton()
     elseif event == "PLAYER_XP_UPDATE" then
-        if panel and panel:IsShown() then render() end
+        if panel and panel:IsShown() then
+            local data = previewing and preview or current
+            local zone = data and data.zones[selected]
+            if zone then updateStatus(zone) end
+        end
     else
         if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
             or event == "PLAYER_ENTERING_WORLD" then
