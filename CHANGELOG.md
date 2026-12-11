@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Quest recommendations and map pins support quests that require a spell to remain unlearned, including the Camping 101 series. Learning the spell refreshes their availability.
+
 ## 0.3.0
 
 ### Leveling zones and quest maps

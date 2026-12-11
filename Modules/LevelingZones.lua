@@ -151,7 +151,11 @@ local function meetsRequirements(req, player)
     end
     if req.spell then
         local known = C_SpellBook.IsSpellKnown(req.spell)
-        return not issecretvalue(known) and known
+        if issecretvalue(known) or not known then return false end
+    end
+    if req.notSpell then
+        local known = C_SpellBook.IsSpellKnown(req.notSpell)
+        if issecretvalue(known) or known ~= false then return false end
     end
     return true
 end

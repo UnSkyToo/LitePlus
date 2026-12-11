@@ -45,6 +45,16 @@ def write_json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def condition(row, index):
+    """Questie optional gates default to unrestricted; questMeta normalizes empty/zero pairs."""
+    value = slot(row, index)
+    if isinstance(value, dict):
+        value = seq(value)
+    if not value or (index in (18, 19, 20) and value == [0, 0]):
+        return None
+    return value
+
+
 def att_variant(row, qdb, regions, build):
     side = {"aqd": qdb["alliance"], "hqd": qdb["horde"]}[row["side"]]
     race, classes = side, qdb["classes"]["ALL_CLASSES"]
@@ -60,8 +70,9 @@ def att_variant(row, qdb, regions, build):
     if not race or not classes:
         return None
     gates = {}
-    if row.get("complexConditions") or row.get("u_sqs") or row.get("offeredDuring"):
-        raise Review("complex inherited ATT conditions")
+    for field in ("complexConditions", "u_sqs", "offeredDuring", "inheritedConditions"):
+        if row.get(field):
+            gates[field] = row[field]
     if row.get("category") == "Zones":
         for map_id in reversed(seq(row.get("maps"))):
             if map_id in regions:
@@ -83,7 +94,8 @@ def att_variant(row, qdb, regions, build):
     if row.get("qss") and not row.get("qgs") and not any(slot(p, 1) in ("n", "o") for p in seq(row.get("providers"))):
         gates["itemStart"] = True
     removed = row.get("rwp")
-    if row.get("u") or (removed and removed <= build) or row.get("e") or row["category"] in ("Holidays", "Promotions"):
+    if (row.get("u") or (removed and removed <= build) or row.get("e") or row.get("offeredDuring")
+            or row["category"] in ("Holidays", "Promotions")):
         gates["conditionalContent"] = True
     flags = row.get("instance", 0)
     if row.get("isDaily"):
@@ -98,52 +110,32 @@ def att_variant(row, qdb, regions, build):
 def att_evidence(rows, qdb, regions, build):
     variants = [v for row in seq(rows) if (v := att_variant(row, qdb, regions, build))]
     if not variants:
-        if rows:
-            raise Review("unresolved ATT race or class combination")
-        return {}
+        return {}, {"eligibility": "no representable race/class combination"} if rows else {}
     # Different allowed class sets for different races cannot be multiplied together.
     classes_by_bit = defaultdict(int)
-    facts = {}
-    side_conditions = defaultdict(dict)
+    facts, differences = {}, {}
     for races, classes, gates in variants:
-        side_facts = side_conditions["alliance" if races & qdb["alliance"] else "horde"]
         for bit in qdb["raceBits"].values():
             if races & bit:
                 classes_by_bit[bit] |= classes
-        for k, v in gates.items():
-            if k in facts and facts[k] != v:
-                raise Review("ATT variants disagree: " + k)
-            facts[k] = v
-            side_facts[k] = v
-    if len(side_conditions) == 2 and side_conditions["alliance"] != side_conditions["horde"]:
-        raise Review("faction-dependent map or gate")
-    if len(set(classes_by_bit.values())) != 1:
-        raise Review("race-dependent class gate")
-    race = sum(classes_by_bit)
-    classes = next(iter(classes_by_bit.values()))
-    if race != qdb["alliance"] | qdb["horde"]:
-        facts["race"] = race
-    if classes != qdb["classes"]["ALL_CLASSES"]:
-        facts["class"] = classes
-    return facts
-
-
-def quest_groups(att, quests):
-    """Identify sibling prerequisites of a later quest, as recorded by both sources."""
-    downstream = defaultdict(list)
-    for child, row in quests.items():
-        group = set(ids(slot(row, 12)))
-        if group and any(group <= set(ids(v.get("sourceQuests"))) for v in seq(att["quests"].get(child))):
-            for parent in group:
-                downstream[parent].append((int(child), group))
-    result = {}
-    for k, row in quests.items():
-        if slot(row, 15):
-            siblings = set(ids(slot(row, 15))) | {int(k)}
-            matches = [child for child, group in downstream[int(k)] if siblings <= group]
-            if matches:
-                result[k] = str(min(matches))
-    return result
+    for key in sorted({key for _, _, gates in variants for key in gates}):
+        values = [gates.get(key) for _, _, gates in variants]
+        if all(value == values[0] for value in values):
+            facts[key] = values[0]
+        else:
+            differences[key] = [{"race": race, "class": classes, "value": gates.get(key)}
+                                for race, classes, gates in variants]
+    if len(set(classes_by_bit.values())) == 1:
+        race = sum(classes_by_bit)
+        classes = next(iter(classes_by_bit.values()))
+        facts["race"] = race if race != qdb["alliance"] | qdb["horde"] else 0
+        facts["class"] = classes if classes != qdb["classes"]["ALL_CLASSES"] else 0
+    else:
+        differences["raceClass"] = [{"race": race, "class": classes} for race, classes, _ in variants]
+    # Content exclusions apply independently of disagreements about eligibility.
+    if any(gates.get("conditionalContent") for _, _, gates in variants):
+        facts["conditionalContent"] = True
+    return facts, differences
 
 
 def endpoint_npc(links):
@@ -183,7 +175,7 @@ def pickup_points(npc, qdb, regions):
     return [list(point) for point in sorted(points)] or None
 
 
-def merge_quest(k, att, qdb, regions, pins, groups):
+def merge_quest(k, att, qdb, regions, pins, a, differences):
     q = qdb["quests"].get(k, {})
     fixed = qdb["modified"].get(k, {})
     trace = qdb["traceXP"].get(k, {})
@@ -194,13 +186,12 @@ def merge_quest(k, att, qdb, regions, pins, groups):
         raise Review("ATT hidden-only record")
     if re.search(r"<(?:TEST|TXT|UNUSED|NYI|PH)>|\b(?:DNT|REUSE\s?ME|test quest)\b", slot(q, 1) or "", re.I):
         raise Review("test or placeholder")
-    a = att_evidence(att["quests"].get(k), qdb, regions, pins["interface"])
     if a.get("conditionalContent"):
         raise Review("seasonal, retired or limited availability")
     if not variants and not trace and not fixed:
         raise Review("legacy-only record without Forever support")
 
-    row, origins, differences = {}, {}, {}
+    row, origins = {}, {}
     def put(key, value, origin):
         if value is not None:
             row[key], origins[key] = value, origin
@@ -215,6 +206,13 @@ def merge_quest(k, att, qdb, regions, pins, groups):
             put(key, qvalue, origin(index))
         elif auxiliary is not None:
             put(key, auxiliary, "A")
+
+    def gate(key, index, auxiliary=None):
+        # An existing Q record's omitted optional gate means no restriction.
+        value = condition(q, index)
+        if q and auxiliary is not None and value != (auxiliary or None):
+            differences[key] = {"QuestieDB": slot(q, index), "ATT": auxiliary}
+        return value if q else auxiliary
 
     level = slot(trace, 1)
     if level and level > 0:
@@ -234,64 +232,65 @@ def merge_quest(k, att, qdb, regions, pins, groups):
     put("endMap", endpoint_region(slot(q, 3), qdb, regions), "Q.npcSpawn")
 
     for key, index in (("race", 6), ("class", 7), ("maxLv", 32)):
-        value, aux = slot(q, index) or None, a.get(key)
-        if value and aux and value != aux and str(index) not in fixed:
-            # A broad faction or class grouping can contain Q's specific allowed subset.
-            if key == "maxLv" or value & aux != value:
-                raise Review("conflicting eligibility: " + key)
-        primary(key, index, value, aux)
+        value = gate(key, index, a.get(key))
+        if value:
+            put(key, value, origin(index) if q else "A")
     if row.get("maxLv", row["minLv"]) < row["minLv"]:
         raise Review("invalid level range")
 
-    needed = set(ids(slot(q, 21)))
-    if needed and not (variants and all(v.get("qgs") and needed <= {int(i) for i in v["objectiveItems"]}
-                                       for v in variants)):
-        raise Review("unresolved source-item condition")
-    if slot(q, 31) or slot(q, 35):
-        raise Review("specialization or alternative profession gate")
+    # requiredSourceItems and inGroupWith describe quest objectives/grouping, not pickup gates.
+    if condition(q, 31):
+        raise Review("profession specialization gate")
+    if condition(q, 35):
+        raise Review("alternative profession rank gate")
     starter = slot(q, 2)
-    if a.get("itemStart") or (slot(starter, 3) and not (slot(starter, 1) or slot(starter, 2))):
+    item_start = bool(slot(starter, 3) and not (slot(starter, 1) or slot(starter, 2)))
+    if a.get("itemStart") and not item_start:
+        differences["itemStart"] = {"QuestieDB": starter, "ATT": True}
+    if item_start or (not q and a.get("itemStart")):
         raise Review("item-only start")
     req, notes = {}, []
     for key, index, att_key in [
         ("active", 25, None), ("started", 34, None), ("untilDone", 33, None), ("blockActive", 36, None),
         ("skill", 18, None), ("minRep", 19, "minReputation"), ("maxRep", 20, "maxReputation"), ("spell", 30, None),
     ]:
-        value = slot(q, index)
-        if isinstance(value, dict):
-            value = seq(value)
+        value = condition(q, index)
         aux = a.get(att_key)
         if key == "skill":
             skill = a.get("requireSkill") or a.get("profession")
             if skill:
-                # Enclosing profession alone provides no minimum rank evidence.
+                # A profession category alone supplies no minimum skill rank.
                 rank = a.get("learnedAt")
-                aux = [skill, value[1] if value and value[0] == skill and rank is None else (rank or 1)]
-        if value and aux and value != aux and str(index) not in fixed:
-            raise Review("conflicting eligibility: " + key)
-        if value or aux:
+                aux = [skill, value[1] if value and value[0] == skill and rank is None else rank]
+        value = gate(key, index, aux)
+        if value:
+            if key == "skill" and value[1] is None:
+                raise Review("unknown skill rank")
             if key == "spell" and value < 0:
-                raise Review("negative spell gate")
-            req[key] = value or aux
-            notes.append(key + "=" + (origin(index) if value else "A"))
+                key, value = "notSpell", -value
+            req[key] = value
+            notes.append(key + "=" + (origin(index) if q else "A"))
 
     all_pre, any_pre, excl = (ids(slot(q, i)) for i in (12, 13, 16))
-    if any(i <= 0 for i in all_pre + any_pre + excl):
+    if 0 in all_pre or any(i <= 0 for i in any_pre + excl):
         raise Review("signed quest relationship")
-    if (all_pre and any_pre) or (slot(q, 15) and k not in groups):
+    # A negative preQuestGroup ID requires that exact quest's completion.
+    all_pre = sorted({abs(i) for i in all_pre})
+    if all_pre and any_pre:
         raise Review("complex quest group")
     pre = all_pre or any_pre
     if pre:
         key = "preAll" if all_pre and len(pre) > 1 else "preAny"
         put(key, pre, origin(12 if all_pre else 13))
     count = a.get("sqreq")
-    if count and count != (len(pre) if all_pre else 1):
-        raise Review("incompatible prerequisite quorum")
-    for other in set(a.get("sourceQuests", [])) - set(pre):
-        if slot(qdb["quests"].get(str(other)), 27) != int(k) and other not in ids(slot(q, 28)):
-            raise Review("untyped ATT prerequisite")
-    if set(a.get("altQuests", [])) - set(excl):
-        raise Review("untyped ATT alternative")
+    if (("sourceQuests" in a and set(a["sourceQuests"]) != set(pre))
+            or (count and count != (len(pre) if all_pre else 1))):
+        differences["prerequisites"] = {
+            "QuestieDB": {"preQuestGroup": slot(q, 12), "preQuestSingle": slot(q, 13)},
+            "ATT": {key: a[key] for key in ("sourceQuests", "sqreq") if key in a},
+        }
+    if "altQuests" in a and set(a["altQuests"]) != set(excl):
+        differences["exclusiveTo"] = {"QuestieDB": slot(q, 16), "ATT": a["altQuests"]}
     # Q defines these as one-way suppression when the target is active or completed.
     excluding = set(excl)
     excl_origins = {origin(16)} if excl else set()
@@ -303,18 +302,21 @@ def merge_quest(k, att, qdb, regions, pins, groups):
             excluding.add(target)
             excl_origins.add(origin(index))
     if a.get("isBreadcrumb") and not slot(q, 27):
-        raise Review("breadcrumb target unverified")
+        differences["breadcrumbForQuestId"] = {"QuestieDB": slot(q, 27), "ATT": a["isBreadcrumb"]}
     if excluding:
         put("excl", sorted(excluding), "+".join(sorted(excl_origins)))
     lock = a.get("lc")
     if lock:
-        if len(lock) != 3 or lock[:2] != [1, "questID"] or type(lock[2]) is not int or lock[2] <= 0:
-            raise Review("unsupported ATT lock criteria")
-        if lock[2] not in excluding and req.get("untilDone") != lock[2]:
-            if "untilDone" in req:
-                raise Review("multiple completion locks")
+        simple_lock = len(lock) == 3 and lock[:2] == [1, "questID"] and type(lock[2]) is int and lock[2] > 0
+        if not simple_lock or (lock[2] not in excluding and req.get("untilDone") != lock[2]):
+            differences["lockCriteria"] = {"QuestieDB": {"excl": sorted(excluding),
+                                                        "untilDone": slot(q, 33)}, "ATT": lock}
+        if not q and simple_lock:
             req["untilDone"] = lock[2]
             notes.append("untilDone=A")
+    extra = {key: a[key] for key in ("complexConditions", "u_sqs", "offeredDuring", "inheritedConditions") if key in a}
+    if extra:
+        differences["ATTConditions"] = extra
     if req:
         put("req", req, ",".join(notes))
 
@@ -403,11 +405,14 @@ def record_header(qdb, regions, pins):
 
 def collect(att, qdb, header, pins, candidates):
     regions = set(header["regionMapIDs"])
-    groups = quest_groups(att, qdb["quests"])
-    included, pending, conflicts = {}, defaultdict(list), {}
+    included, pending, conflicts, variant_conflicts = {}, defaultdict(list), {}, {}
     counts, origin_counts = Counter(), defaultdict(Counter)
     lines = [write_json(header)]
     for k in sorted(candidates, key=int):
+        facts, disagreements = att_evidence(att["quests"].get(k), qdb, regions, pins["interface"])
+        if disagreements:
+            variant_conflicts[k] = disagreements
+        differences = {}
         correction = pins["reviewedRows"].get(k)
         if correction:
             if not correction["evidence"] or not correction["build"] or k in pins["manualReview"]:
@@ -416,9 +421,11 @@ def collect(att, qdb, header, pins, candidates):
             origins = dict.fromkeys(row, "reviewedRows/" + k)
         else:
             try:
-                row, origins, differences = merge_quest(k, att, qdb, regions, pins, groups)
+                row, origins, differences = merge_quest(k, att, qdb, regions, pins, facts, differences)
             except Review as exc:
                 pending[str(exc)].append(int(k))
+                if differences:
+                    conflicts[k] = differences
                 continue
             if differences:
                 conflicts[k] = differences
@@ -454,63 +461,17 @@ def collect(att, qdb, header, pins, candidates):
                               if "startMap" in r and "endMap" in r),
         "fieldCounts": dict(counts), "fieldSourceCounts": dict(origin_counts),
         "pendingByFirstReason": dict(sorted(pending.items())), "primaryFieldDifferences": conflicts,
+        "attVariantDifferences": variant_conflicts,
         "fieldProvenance": "QuestDBSource/records.jsonl",
     }
     assert len(included) + sum(map(len, pending.values())) == len(candidates)
-    return included, ("\n".join(lines) + "\n").encode(), state, groups
+    return included, ("\n".join(lines) + "\n").encode(), state
 
 
-def evidence_bundle(included, att, qdb, regions, groups):
-    """Keep the two-source numeric evidence and prerequisite targets used for released IDs."""
-    keys = {str(i) for i in included}
-    def subset(table):
-        return {k: table[k] for k in keys & table.keys()}
-
-    a = {"quests": subset(att["quests"]), "hidden": subset(att["hidden"])}
-    q = {k: qdb[k] for k in ("raceBits", "classes", "alliance", "horde")}
-    q.update({k: subset(qdb[k]) for k in ("modified", "baseXP", "traceXP")})
-    q["quests"] = {}
-    q["npcAreas"] = {}
-    q["starterSpawns"] = {}
-    for k, raw in subset(qdb["quests"]).items():
-        row = {col: value for col, value in raw.items() if col not in ("1", "2", "3")}
-        for col in ("2", "3"):
-            links = raw.get(col)
-            if not links:
-                continue
-            npc = endpoint_npc(links)
-            if npc is None:
-                # Item-start eligibility still needs the kinds of sources present.
-                row[col] = {kind: [True] for kind, group in links.items() if group}
-            else:
-                row[col] = {"1": [npc]}
-                areas = qdb.get("npcAreas", {}).get(str(npc))
-                if areas:
-                    q["npcAreas"][str(npc)] = areas
-                if col == "2" and not included[int(k)].get("flags", 0) & 1:
-                    spawns = qdb["starterSpawns"].get(str(npc))
-                    if spawns:
-                        q["starterSpawns"][str(npc)] = spawns
-        q["quests"][k] = row
-    for child in {groups[k] for k in keys if k in groups} - keys:
-        q["quests"][child] = {"12": qdb["quests"][child]["12"]}
-        a["quests"][child] = {i: {"sourceQuests": r.get("sourceQuests", {})}
-                              for i, r in att["quests"][child].items()}
-    for variants in a["quests"].values():
-        for variant in seq(variants):
-            for parent in ids(variant.get("sourceQuests")):
-                key = str(parent)
-                breadcrumb = slot(qdb["quests"].get(key), 27)
-                if key not in keys and breadcrumb:
-                    q["quests"].setdefault(key, {})["27"] = breadcrumb
-
-    areas = {str(slot(row, 17)) for row in q["quests"].values()}
-    areas.update(str(area) for group in q["npcAreas"].values() for area in seq(group))
-    areas.update(area for spawns in q["starterSpawns"].values() for area in spawns)
-    q["maps"] = {k: qdb["maps"][k] for k in areas & qdb["maps"].keys()}
-    q["mapAreas"] = {str(m): qdb["mapAreas"][str(m)] for m in set(q["maps"].values()) if str(m) in qdb["mapAreas"]}
-    q["dungeons"] = {k: True for k in areas & qdb["dungeons"].keys()}
-    bundle = {"questie": q, "att": a, "regions": sorted(regions), "ids": sorted(included)}
+def evidence_bundle(included, att, qdb, regions):
+    """Keep complete adapter projections so exclusions and disagreements can also be replayed."""
+    bundle = {"questie": qdb, "att": att, "regions": sorted(regions), "ids": sorted(included),
+              "candidates": sorted(map(int, qdb["quests"].keys() | att["quests"].keys()))}
     stream = io.BytesIO()
     with gzip.GzipFile(filename="", fileobj=stream, mode="wb", mtime=0) as archive:
         archive.write(write_json(bundle).encode())
@@ -523,12 +484,12 @@ def build_release(att, qdb, regions, pins):
             raise ValueError(f"No quests in {source} input; keeping the previous database")
     candidates = set(qdb["quests"]) | set(att["quests"])
     header = record_header(qdb, regions, pins)
-    included, records, state, groups = collect(att, qdb, header, pins, candidates)
+    included, records, state = collect(att, qdb, header, pins, candidates)
     if not state["pickupPins"]["locations"]:
         raise ValueError("No regional NPC pickup coordinates; keeping the previous database")
     return {
         HERE / "records.jsonl": records,
-        HERE / "evidence.json.gz": evidence_bundle(included, att, qdb, regions, groups),
+        HERE / "evidence.json.gz": evidence_bundle(included, att, qdb, regions),
         ROOT / "Data/Quests.lua": render(included, header),
         ROOT / "docs/quest-db-state.json": (json.dumps(state, ensure_ascii=False, indent=2) + "\n").encode(),
     }
@@ -537,14 +498,16 @@ def build_release(att, qdb, regions, pins):
 def replay(pins):
     with gzip.open(HERE / "evidence.json.gz", "rt", encoding="utf-8") as source:
         bundle = json.load(source)
-    candidates = {str(qid) for qid in bundle["ids"]}
+    candidates = {str(qid) for qid in bundle["candidates"]}
     header = record_header(bundle["questie"], bundle["regions"], pins)
-    included, records, _, _ = collect(bundle["att"], bundle["questie"], header, pins, candidates)
-    if len(included) != len(candidates) or records != (HERE / "records.jsonl").read_bytes():
+    included, records, state = collect(bundle["att"], bundle["questie"], header, pins, candidates)
+    if sorted(included) != bundle["ids"] or records != (HERE / "records.jsonl").read_bytes():
         raise ValueError("Published records or origins differ from the two-source replay")
     if render(included, header) != (ROOT / "Data/Quests.lua").read_bytes():
         raise ValueError("Runtime Lua differs from the two-source replay")
-    print(f"Verified two-source evidence, field origins and Lua output for {len(included)} quests.")
+    if state != snapshot(ROOT / "docs/quest-db-state.json"):
+        raise ValueError("Update report differs from the two-source replay")
+    print(f"Verified {len(included)} quests and the report for {len(candidates)} candidates from two-source evidence.")
 
 
 def publish_local(artifacts):

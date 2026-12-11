@@ -6,7 +6,7 @@
 
 ## Lua 文件与字段
 
-运行时文件 [Data/Quests.lua](../Data/Quests.lua) 通过 `LitePlus.toc` 装入私有命名空间 `ns.QuestDB`。开发记录独立于角色的 SavedVariables。[快照清单](../QuestDBSource/snapshot.json) 固定版本、摘要与人工复核决定，[更新报告](quest-db-state.json) 记录收录数量、两库字段分歧、经验来源统计及待核任务 ID。同一提交的源码归档提供[可编辑数据及重建说明](../QuestDBSource/README.md)。
+运行时文件 [Data/Quests.lua](../Data/Quests.lua) 通过 `LitePlus.toc` 装入私有命名空间 `ns.QuestDB`。开发记录独立于角色的 SavedVariables。[快照清单](../QuestDBSource/snapshot.json) 固定版本、摘要与人工复核决定，[更新报告](quest-db-state.json) 记录收录数量、两库字段分歧、经验来源统计及未收录任务的原因。同一提交的源码归档提供[可编辑数据及重建说明](../QuestDBSource/README.md)。
 
 游戏模块通过 `ns.QuestDB[id].map` 读取地图 ID，通过 `preAny` 和 `preAll` 区分任选前置与全部前置。生成器将 `mapID`、`minLv`、`maxLv` 缩写为 `map`、`min`、`max`，将 `pickupPoints` 单独编入同文件的 `ns.QuestPickups` 地图索引。`records.jsonl`、逐字段来源、人工修正和更新报告沿用开发字段名。
 
@@ -46,7 +46,7 @@ ns.QuestDB = {
 
 地图主榜按 `map` 和任务 ID 归类。接取地和交付地分别判定，已知时即使与 `map` 相同也写入，省略一端表示该端地点未知。例：`#118` 和 `#119` 都归赤脊山（1433）；前者赤脊山接、艾尔文森林（1429）交，后者方向相反。目标完成后，窗口将任务移出待做数，按已知的 `endMap` 显示待交任务。交付地点未知时，所属练级区的详情会标明地点未知。普通已接任务的目标可能在第三张图，仅凭交付地点无法判断其推进区域。距离不参与推荐权重。
 
-`req` 的 v1 写法如下。只写有实际含义的键。某个已知门槛无法用这些字段无损表达时，保留原规则和待核原因，暂不将该任务计入“预计可做”。
+`req` 的 v1 写法如下。只写有实际含义的键。QuestieDB 的已知门槛无法用这些字段表达时，保留原规则和未收录原因，暂不将该任务计入“预计可做”。ATT 分歧按下面的主库优先规则记录。
 
 | 子字段 | 形状与条件 |
 | --- | --- |
@@ -55,6 +55,9 @@ ns.QuestDB = {
 | `skill` | `{skillID, rank}`，已学习该专业且技能点数达到要求。 |
 | `minRep`、`maxRep` | 各为 `{factionID, value}`，声望点数分别须 ≥ 下限、< 上限。保留阈值中的合法 0 和负数。 |
 | `spell` | 正整数法术 ID，要求角色已学会该法术。 |
+| `notSpell` | 正整数法术 ID，要求角色尚未学会该法术。与其他 `req` 条件同时满足。 |
+
+`spell` 和 `notSpell` 可以约束不同法术，同一法术的相反要求会在构建时报告错误。游戏内通过 `C_SpellBook.IsSpellKnown` 检查，`notSpell` 仅在返回可读取的 `false` 时满足。法术状态未知或受限时，该任务暂不作为可接候选。练级推荐和地图标记共享此判定，并通过现有 `SPELLS_CHANGED` 事件刷新。已接任务继续按任务日志状态处理。
 
 **直接使用可读的 Lua 5.1 表。** 文件用 UTF-8，按任务 ID 升序，每行一条，字段按上表顺序。关系 ID 排序、去重；`{skillID, rank}` 这类有位置含义的元组保持顺序。省略空表和无意义的默认值。交付包沿用仓库的 ZIP 压缩，Lua 文件不另做字符串压缩、编码、加密或混淆。这样每次更新都能直接从 Git diff 看到哪条任务发生了什么变化。
 
@@ -68,7 +71,7 @@ ns.QuestDB = {
 
 ## 从哪里取数
 
-**维护者决定（2026-12-10）。** LitePlus 的定位是比较练级地图。QuestieDB 的 Forever 数据是主库，ATT 的 Camelot 数据用于验证和补缺。地图归属和交付经验允许估算；列表数量仍需结合角色等级、日志与完成记录才能得出。玩家只安装 LitePlus 即可。
+**维护者决定（2026-12-11）。** LitePlus 的定位是比较练级地图，并提供预计可接任务的位置。QuestieDB 的 Forever 数据决定任务的主要字段和接取条件，ATT 的 Camelot 数据辅助补缺并提供差异参考。地图归属和交付经验允许估算，列表数量仍需结合角色等级、日志与完成记录才能得出。玩家只安装 LitePlus 即可。
 
 | 上游 | 固定输入 | 读取方式 |
 | --- | --- | --- |
@@ -79,7 +82,21 @@ ns.QuestDB = {
 
 ## 转换与取舍
 
-QuestieDB 能给出合理值时优先写入。ATT 能补足缺失的地区、最低等级和限制。估算中采用的来源逐字段记录；两库对地图或最低等级的取值不同，更新报告保留双方数值。实际会改变接取资格且无法用当前字段表达的条件，留作待核。
+QuestieDB 明确值优先，ATT 的分歧进入报告。按以下顺序决定取值。
+
+1. 采用固定 QuestieDB Forever 快照及其静态修正中的明确值，包括按上游字段约定表示“无限制”或“无前置”的 0、空表及省略值。判断缺项时先核对字段语义。
+2. 对真正缺失且含义明确的字段，使用一致、可表达的 ATT 证据补充，优先补区域地图和最低等级。ATT 内部存在不同分支取值时，保留分歧，仅采用可独立确认的补充字段。
+3. QuestieDB 与 ATT 的资格、前置、互斥、声望或专业条件不一致时，按 QuestieDB 处理任务，同时记录双方证据。ATT 新增的关系或当前格式无法表达的 ATT 条件，作为差异参考保留。
+4. QuestieDB 已知条件超出当前格式能力时，记录为格式支持缺口。格式扩展需要同时覆盖转换器和游戏内判定，按维护者确认的范围另行实现。
+5. 隐藏、测试、节日或已移除任务按现有收录范围筛选。人工暂缓项逐条复核来源，因 ATT 条件分歧设置的暂缓项按主库优先规则重新评估，保留有独立依据的例外。
+
+更新报告中的 `pendingByFirstReason` 表示“未收录任务及首次拦截原因”。汇报时分别说明范围排除、数据缺项、格式支持缺口及人工例外。来源分歧可以存在于已收录任务，只有实际阻止收录的原因才计入未收录数。修正规则后重新运行完整转换，实际恢复数以全部检查通过后的结果为准。
+
+`primaryFieldDifferences` 保留两库的字段差异，`attVariantDifferences` 按字段记录 ATT 内部的分支差异。某字段有分歧时，其他一致的地图、最低等级等字段仍可用于补缺。`evidence.json.gz` 保留完整适配器投影，包含未收录任务、主库原始条件和 ATT 分支证据；离线回放同时验证任务表和更新报告。
+
+固定 QuestieDB 的字段元数据将空条件表及 `{0,0}` 专业／声望对归一化为无条件，合法的零声望阈值如 `{589,0}` 仍保留。已存在任务的可选资格字段省略时表示无该限制。核对 Questie 消费端后，`requiredSourceItems` 按任务目标信息处理，`inGroupWith` 按分组信息处理，两者均不另加接取门槛。负数 `requiredSpell` 转为 `req.notSpell=abs(requiredSpell)`，开发证据保留原始符号，逐字段来源记录 `notSpell=Q.base` 或 `notSpell=Q.fix`。`requiredSpecialization` 包含“尚未选专精”的专业编码等专精规则，仍属于当前运行时格式缺口。[字段元数据](https://github.com/Questie/QuestieDB/blob/fd2269f554a8a27947ac252c1de539eca3b07946/src/meta/questMeta.lua) · [本次核对的消费端](https://github.com/Questie/Questie/blob/7c7c3afea4e8b6f174b2b49254927664aef52c03/Database/QuestieDB.lua)
+
+`preQuestGroup` 中的负数要求完成其绝对值指定的任务，跳过互斥替代检查。当前快照的 `#4964` 和 `#4975` 可直接用现有 `preAll` 的正整数 ID 表达这一要求，开发证据保留原始符号。
 
 | 开发字段名 | 上游数据转换规则 |
 | --- | --- |
@@ -87,9 +104,9 @@ QuestieDB 能给出合理值时优先写入。ATT 能补足缺失的地区、最
 | `startMap`、`endMap` | 分别取 QuestieDB 静态修正后的 `startedBy` 和 `finishedBy`。该端只关联一个 NPC，且每个已知刷新区域都含有效的 0–100 坐标时，将这些 `AreaID` 按 Forever 映射和覆盖表转换。全部落入同一有效区域图才写入，来源标记为 `Q.npcSpawn`。多个 NPC、物件／物品来源、缺坐标、未映射或跨图均保留未知。开发证据保留用于推导的 NPC ID、刷新区域和映射。缺少端点不影响收录。 |
 | `pickupPoints` | 按[世界地图的 NPC 接取点](#世界地图的-npc-接取点)逐点选取，来源为 `Q.npcSpawn`。离线证据保留发任务 NPC 的原始刷新点及对应地图的正反向映射。 |
 | `lv`、`minLv`、`maxLv` | `lv` 优先取 Forever 经验采集表中的任务等级，其次取 `questLevel`。`minLv` 取 `requiredLevel`，可用 ATT `lvl` 的接取门槛补足。上限用 `requiredMaxLevel` 和 ATT 明确的等级范围核对。固定任务等级缺失时留待核实。 |
-| `race`、`class` | 按 QuestieDB 的 Forever 掩码解读 `requiredRaces`、`requiredClasses`。ATT 的阵营、种族与职业列表按分支和继承条件合并。主库给出的较窄允许范围与 ATT 的大类相容时保留主库值。两边互相矛盾的资格限制需有明确 Forever 修正才能裁定。保留 Skyborne 高位掩码。[枚举定义](https://github.com/Questie/QuestieDB/blob/master/src/corrections/enum/expansions.lua) |
-| `preAll`、`preAny`、`excl` | QuestieDB 的 `preQuestGroup`、`preQuestSingle`、`exclusiveTo` 分别提供全部前置、任选前置和互斥任务。`nextQuestInChain` 和 `breadcrumbForQuestId` 按上游语义，仅在目标已接或已完成时排除当前任务。ATT 的 `sourceQuests`、`altQuests` 是复核线索；单靠后续指针不反推硬前置。若两库同时说明几个同级步骤解锁同一下游任务，各步骤继续按自身前置计数。[Questie 可接性判断](https://github.com/Questie/Questie/blob/master/Database/QuestieDB.lua) |
-| `req` | `parentQuest / availableStartingWith / availableUntilCompleted / disabledByQuest` 对应 `active / started / untilDone / blockActive`。专业和声望条件取 `requiredSkill / requiredMinRep / requiredMaxRep` 并核对 ATT；正数必学法术可写 `spell`。ATT 的单一已交付任务锁可写 `untilDone`。仅由掉落物起始、无法表达的多重门槛留待核对。有 NPC 发任务且 ATT 明确列为完成目标的道具，不当作接任务前必须持有。 |
+| `race`、`class` | 按 QuestieDB 的 Forever 掩码解读 `requiredRaces`、`requiredClasses`，保留 Skyborne 高位掩码及上游无限制语义。ATT 的阵营、种族与职业列表按分支和继承条件读取，差异写入报告，已有主库条件按主库值处理。[枚举定义](https://github.com/Questie/QuestieDB/blob/master/src/corrections/enum/expansions.lua) |
+| `preAll`、`preAny`、`excl` | QuestieDB 的 `preQuestGroup`、`preQuestSingle`、`exclusiveTo` 分别提供全部前置、任选前置和互斥任务。`nextQuestInChain` 和 `breadcrumbForQuestId` 按上游语义，仅在目标已接或已完成时排除当前任务。ATT 的 `sourceQuests`、`altQuests` 及引导标记用于记录关系分歧。若两库同时说明几个同级步骤解锁同一下游任务，各步骤继续按自身前置计数。[Questie 可接性判断](https://github.com/Questie/Questie/blob/master/Database/QuestieDB.lua) |
+| `req` | `parentQuest / availableStartingWith / availableUntilCompleted / disabledByQuest` 对应 `active / started / untilDone / blockActive`。专业和声望条件取 `requiredSkill / requiredMinRep / requiredMaxRep`，ATT 作为差异证据保留。正数 `requiredSpell` 写入 `spell`，负数取绝对值写入 `notSpell`，0 或省略值表示无该条件。仅由物品起始、主库中无法表达的条件记录为未收录原因。`requiredSourceItems` 属于目标信息，保留在开发证据中。 |
 | `flags`、可用性 | 根据 QuestieDB 明确的重复、日常、团队标记和副本区域表，并结合 ATT 的副本分类、周期标记。ATT 已到移除版本的记录、活动限定、隐藏或测试条目不进入常规练级池。只有旧基础记录、缺少 ATT 公开节点及 Forever 采集或修正的任务留作候选。即使通过静态规则，特定角色的可接性仍要由游戏状态判定。 |
 | `xp` | 优先使用 `xpDB-traces.lua` 的正数基础交付经验（`Q.trace`）。缺少采集值时，若 `xpDB-classic.lua` 的任务等级与采用的 `lv` 相同，可采用正数经验并记录为 `Q.baseXP` 估算。两者都不适用时省略 `xp`，以后评分按中性处理。确认的零奖励可通过手工修正写入。 |
 
@@ -115,6 +132,7 @@ python -B QuestDBSource/update.py --questie-zip 'C:\snapshots\questie.zip' --att
 python -B QuestDBSource/update.py --verify-included
 ```
 
-3. 对照前后报告检查每库 ID 数、入库与待核数、经验采集值／估算值／缺失数及关键分歧。`pickupPins` 给出有坐标的任务数、地图数、同图去重后的位置数及未入点位表的原因。相同快照和规则应生成相同字节。用 Lua 5.1 加载运行时文件并核对字段、前置关系和命名空间。从源码归档的可编辑记录重建时运行 `python -B QuestDBSource/build.py`。
+3. 对照前后报告检查每库 ID 数、收录与未收录数、经验采集值／估算值／缺失数及关键分歧。检查资格分歧已记录且主库明确值被采用，特别复验 `#97178`、`#97183` 这类 ATT 新增前置的任务。`pickupPins` 给出有坐标的任务数、地图数、同图去重后的位置数及未入点位表的原因。相同快照和规则应生成相同字节。用 Lua 5.1 加载运行时文件并核对字段、前置关系和命名空间。从源码归档的可编辑记录重建时运行 `python -B QuestDBSource/build.py`。
 4. 抽查西部荒野 `#9`（所属、接取、交付地图均为 1436，最低 8 级、任务 15 级，此版采集经验 1,050）、`#14`（`preAny={13}`）和北郡 `#6`（`map=1429`）。核对 `#118` 和 `#119` 的接、交地图相反，且接取点分别出现在 1433 和 1429 的索引。报告两端各自覆盖数、同时已知数和其中的跨图数；其余资格、经验字段应只随上游数据或人工修正变化。角色可接与待交状态留给 Forever 客户端验收。
+   对带法术条件的任务，核对上游符号与 `req.spell`／`req.notSpell` 的转换。用 `#96031` 验证其他门槛满足时，尚未学会法术 `1229432` 可接，已学会或状态不可读时不列为可接；检查 `SPELLS_CHANGED` 后推荐和标记更新。
 5. 实际发布时验证两份安装 ZIP 内容完整、SHA-256 相同，并从包内 `NOTICES.txt` 的链接下载同版源码 ZIP。确认源码含 `QuestDBSource/`，重建的 `Data/Quests.lua` 与安装包逐字节一致。普通数据更新无需改 UI、升级插件版本或发布。

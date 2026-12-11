@@ -13,7 +13,7 @@ LUA_KEYS = {
     "race": "race", "class": "class", "preAll": "preAll", "preAny": "preAny",
     "excl": "excl", "req": "req", "flags": "flags",
 }
-REQ = ("active", "started", "untilDone", "blockActive", "skill", "minRep", "maxRep", "spell")
+REQ = ("active", "started", "untilDone", "blockActive", "skill", "minRep", "maxRep", "spell", "notSpell")
 
 
 def check_row(qid, row):
@@ -47,12 +47,13 @@ def check_row(qid, row):
     if "req" in row:
         req = row["req"]
         require(isinstance(req, dict) and req and set(req) <= set(REQ), "req")
+        require(not ("spell" in req and req["spell"] == req.get("notSpell")), "contradictory spell requirements")
         for key, v in req.items():
             if key in ("skill", "minRep", "maxRep"):
                 require(isinstance(v, list) and len(v) == 2 and all(type(n) is int for n in v)
                         and v[0] > 0 and (key != "skill" or v[1] >= 0), key)
             else:
-                require(type(v) is int and v > 0 and (key == "spell" or v != qid), key)
+                require(type(v) is int and v > 0 and (key in ("spell", "notSpell") or v != qid), key)
 
 
 def validate(rows, regions):

@@ -76,6 +76,8 @@ local function att()
                         "offeredDuring","u_sqs"}) do
                     if node[key] and ctx[key] and json(node[key]) ~= json(ctx[key]) then
                         ctx.complexConditions = true
+                        ctx.inheritedConditions = copy(ctx.inheritedConditions or {})
+                        ctx.inheritedConditions[#ctx.inheritedConditions + 1] = {field=key, parent=ctx[key], value=node[key]}
                     end
                     ctx[key] = node[key] or ctx[key]
                 end
@@ -102,7 +104,7 @@ local function att()
                     row.objectiveItems = objectiveItems
                     for _, key in ipairs({"lvl","sourceQuests","sqreq","altQuests",
                             "isBreadcrumb","repeatable","isDaily","isWeekly","isMonthly","isYearly",
-                            "learnedAt","qss","qgs","providers"}) do
+                            "learnedAt","qss","qgs","providers","description"}) do
                         row[key] = node[key]
                     end
                     local rows = quests[node.id] or {}
