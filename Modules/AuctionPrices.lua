@@ -1,0 +1,506 @@
+local _, ns = ...
+local L = ns.L
+local module = { defaultEnabled = true }
+ns.AuctionPrices = module
+
+local db, marketKey, button, scan, buttonTicker
+local opened, hooked = false, false
+local observation = 0
+local revisions, pendingObservations, pendingCommodities = {}, {}, {}
+local events = CreateFrame("Frame")
+local COOLDOWN, BATCH_SIZE = 15 * 60, 250
+local STALL_TIMEOUT, NAME_GRACE = 60, 2
+
+local function number(value)
+    return not issecretvalue(value) and type(value) == "number" and value >= 0 and value < math.huge
+end
+
+local function text(value)
+    return not issecretvalue(value) and type(value) == "string" and value ~= ""
+end
+
+local function readable(value)
+    return not issecretvalue(value) and type(value) == "table" and canaccesstable(value)
+end
+
+-- Full names include Forever's random suffixes. Locale is part of the market key.
+-- This avoids treating different random-property items as the same itemID.
+local function priceKey(id, name)
+    if number(id) and id > 0 and text(name) then return id .. ":" .. name end
+end
+
+local function selectMarket()
+    local faction = UnitFactionGroup("player")
+    if not text(faction) then marketKey = nil; return end
+    local realm = GetRealmName()
+    if RegionalUniqueNamesEnabled() then
+        local pvp = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
+        if C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then realm = pvp and "RPPvP" or "RP"
+        elseif pvp then realm = "PvP"
+        else realm = C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) and "HC" or "PvE" end
+    end
+    marketKey = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
+end
+
+local function changed()
+    if ns.ItemTips.RefreshPrices then ns.ItemTips.RefreshPrices() end
+end
+
+local function lowest(prices, key, price)
+    if key and number(price) and price > 0 and (not prices[key] or price < prices[key].price) then
+        prices[key] = { price = price }
+    end
+end
+
+local function nextObservation()
+    observation = observation + 1
+    return observation
+end
+
+local function commit(prices, stamp, destination, fullScan, serial)
+    local market = db.markets[destination]
+    if not market then market = { prices = {} }; db.markets[destination] = market end
+    revisions[destination] = revisions[destination] or {}
+    local applied = revisions[destination]
+    local count = 0
+    for key, value in pairs(prices) do
+        count = count + 1
+        -- A normal AH search can finish while the older replicate snapshot loads.
+        -- Event order also distinguishes updates that arrive in the same second.
+        local previous = applied[key] or 0
+        -- Parts of the same response can resolve separately. Keep their minimum;
+        -- a later response can still replace it with a higher market price.
+        if previous < serial or (previous == serial and value.price < market.prices[key].price) then
+            value.updated = stamp
+            market.prices[key] = value
+            applied[key] = serial
+        end
+    end
+    if fullScan then market.lastScan, market.lastCount = time(), count end
+    changed()
+    return count
+end
+
+function module.IsEnabled()
+    return db and db.enabled
+end
+
+function module.GetPrice(id, name)
+    if not module.IsEnabled() or not marketKey then return end
+    local key = priceKey(id, name)
+    local market = db.markets[marketKey]
+    return key and market and market.prices[key]
+end
+
+local function updateButton()
+    if not button then return end
+    local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
+    if scan then
+        if not scan.total then button:SetText(L.AUCTION_SCAN_WAITING)
+        elseif scan.cursor < scan.total then button:SetText(L.AUCTION_SCAN_PROGRESS:format(scan.cursor, scan.total))
+        else button:SetText(L.AUCTION_SCAN_RESOLVING:format(scan.pendingTail - scan.pendingHead + 1)) end
+    elseif remaining > 0 then
+        local attempt = db.lastScanAttempt
+        local incomplete = attempt and attempt.status ~= "complete" and attempt.finished >= db.nextScanAt - COOLDOWN
+        local label = L.AUCTION_SCAN_COOLDOWN
+        if incomplete then label = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL_COOLDOWN or L.AUCTION_SCAN_INCOMPLETE_COOLDOWN end
+        button:SetText(label:format(math.floor(remaining / 60), remaining % 60))
+    else
+        button:SetText(L.AUCTION_SCAN)
+    end
+    button:SetEnabled(opened and marketKey ~= nil and not scan and remaining == 0
+        and not InCombatLockdown() and C_AuctionHouse.IsThrottledMessageSystemReady())
+end
+
+local function finishScan(message, status)
+    if scan then
+        -- Retain one small outcome record so a failed in-game scan can be
+        -- diagnosed after reload without storing the auction listing itself.
+        db.lastScanAttempt = { status = status, started = scan.stamp, finished = time(), market = scan.market,
+            received = scan.received, total = scan.total, visited = scan.cursor, read = scan.done,
+            unread = scan.total and (scan.total - scan.done), pending = scan.pendingTail - scan.pendingHead + 1,
+            stalled = math.floor(GetTime() - scan.lastProgress), skipped = scan.skipped,
+            excludedItems = scan.excludedItems, saved = scan.saved }
+        db.lastScanAttempt.phase = status == "complete" and "complete" or
+            (not scan.total and "response" or (scan.cursor < scan.total and "reading" or "item_names"))
+        if status ~= "complete" then
+            db.lastScanAttempt.reason, db.lastScanAttempt.itemID, db.lastScanAttempt.index = scan.problem, scan.problemID, scan.problemIndex
+            if number(scan.problemID) and scan.problemID > 0 then
+                local cached = C_Item.IsItemDataCachedByID(scan.problemID)
+                if not issecretvalue(cached) and type(cached) == "boolean" then db.lastScanAttempt.itemCached = cached end
+            end
+        end
+        if scan.timer then scan.timer:Cancel() end
+        if scan.timeout then scan.timeout:Cancel() end
+        if scan.itemTimer then scan.itemTimer:Cancel() end
+        scan = nil
+    end
+    if message then print("LitePlus: " .. message) end
+    updateButton()
+end
+
+local function checkScanTimeout(state)
+    if scan ~= state then return end
+    local remaining = STALL_TIMEOUT - (GetTime() - state.lastProgress)
+    if remaining <= 0 then
+        finishScan(L.AUCTION_SCAN_FAILED, "timeout")
+    else
+        state.timeout = C_Timer.NewTimer(remaining, function() checkScanTimeout(state) end)
+    end
+end
+
+local function requestItemData(state, id)
+    if state.requested[id] then return end
+    local cached = C_Item.IsItemDataCachedByID(id)
+    if not issecretvalue(cached) and cached == true then return end
+    state.requested[id] = GetTime()
+    C_Item.RequestLoadItemDataByID(id)
+    if state.itemTimer then return end
+    -- Retry by itemID independently of the listing queue. A common item can
+    -- have thousands of listings ahead of another item that also needs data.
+    state.itemTimer = C_Timer.NewTicker(0.4, function()
+        if scan ~= state then state.itemTimer:Cancel(); state.itemTimer = nil; return end
+        local now = GetTime()
+        for itemID, requestedAt in pairs(state.requested) do
+            local cached = C_Item.IsItemDataCachedByID(itemID)
+            if not issecretvalue(cached) and cached == true then
+                state.requested[itemID] = nil
+            elseif now - requestedAt >= 0.4 then
+                state.requested[itemID] = now
+                C_Item.RequestLoadItemDataByID(itemID)
+            end
+        end
+        if not next(state.requested) then state.itemTimer:Cancel(); state.itemTimer = nil end
+    end)
+end
+
+local function readAuction(state, index)
+    local info = { C_AuctionHouse.GetReplicateItemInfo(index) }
+    local quantity, buyout, id, name = info[3], info[10], info[17], info[1]
+    if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
+        state.problem, state.problemID, state.problemIndex = "quote_fields", number(id) and id or nil, index
+        return false
+    end
+    if quantity == 0 or buyout == 0 then return true end
+    if not C_Item.DoesItemExistByID(id) then return true end
+    if not text(name) then
+        local link = C_AuctionHouse.GetReplicateItemLink(index)
+        if text(link) then
+            local linkedID = C_Item.GetItemInfoInstant(link)
+            if number(linkedID) and linkedID == id then name = C_Item.GetItemInfo(link) end
+        end
+    end
+    local key = priceKey(id, name)
+    -- hasAllInfo is optional and covers metadata we do not use. The price only
+    -- needs an exact name, itemID, quantity and buyout, all checked independently.
+    if not key then
+        state.problem, state.problemID, state.problemIndex = "item_name", id, index
+        requestItemData(state, id)
+        return false
+    end
+    lowest(state.prices, key, buyout / quantity)
+    return true
+end
+
+local function completeScan(state)
+    if state.skipped == 0 then
+        state.saved = commit(state.prices, state.stamp, state.market, true, state.serial)
+        finishScan(L.AUCTION_SCAN_DONE:format(state.saved), "complete")
+        return
+    end
+    -- Missing names can conceal cheaper listings of the same item. Retain all
+    -- old variants for affected IDs instead of publishing a partial minimum.
+    if state.unidentified then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
+    state.excludedItems = 0
+    for _ in pairs(state.excluded) do state.excludedItems = state.excludedItems + 1 end
+    for key in pairs(state.prices) do
+        local id = tonumber(key:match("^(%d+):"))
+        if state.excluded[id] then state.prices[key] = nil end
+    end
+    if not next(state.prices) then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
+    state.saved = commit(state.prices, state.stamp, state.market, false, state.serial)
+    finishScan(L.AUCTION_SCAN_PARTIAL:format(state.saved, state.excludedItems), "partial")
+end
+
+local function processScan(state)
+    if scan ~= state then return end
+    state.timer = nil
+    local previousCursor, previousDone, previousHead = state.cursor, state.done, state.pendingHead
+    if state.cursor < state.total then
+        local last = math.min(state.cursor + BATCH_SIZE - 1, state.total - 1)
+        for index = state.cursor, last do
+            if readAuction(state, index) then state.done = state.done + 1
+            else
+                state.pendingTail = state.pendingTail + 1
+                state.pending[state.pendingTail] = index
+            end
+        end
+        state.cursor = last + 1
+        if state.cursor >= state.total then state.nameDeadline = GetTime() + NAME_GRACE end
+    else
+        -- After a short metadata grace period, inspect each remaining row once
+        -- and finish. Small amounts of late progress cannot extend this forever.
+        state.finalPass = GetTime() >= (state.nameDeadline or GetTime())
+        local last = math.min(state.pendingHead + BATCH_SIZE - 1, state.pendingTail)
+        for position = state.pendingHead, last do
+            local index = state.pending[position]
+            state.pending[position] = nil
+            if readAuction(state, index) then state.done = state.done + 1
+            elseif state.finalPass then
+                state.skipped = state.skipped + 1
+                if state.problemID and state.problemID > 0 then state.excluded[state.problemID] = true
+                else state.unidentified = true end
+            else
+                state.pendingTail = state.pendingTail + 1
+                state.pending[state.pendingTail] = index
+            end
+        end
+        state.pendingHead = last + 1
+    end
+    local progressed = state.cursor > previousCursor or state.done > previousDone
+        or (state.finalPass and state.pendingHead > previousHead)
+    if progressed then state.lastProgress = GetTime() end
+    updateButton()
+    if state.cursor >= state.total and state.pendingHead > state.pendingTail then
+        completeScan(state)
+    else
+        state.timer = C_Timer.NewTimer(progressed and 0.01 or 0.05, function() processScan(state) end)
+    end
+end
+
+local function startScan()
+    if not module.IsEnabled() or not opened or not marketKey or scan or time() < db.nextScanAt
+        or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
+    local state = { market = marketKey, stamp = time(), serial = nextObservation(), cursor = 0, done = 0,
+        lastProgress = GetTime(), prices = {}, pending = {}, pendingHead = 1, pendingTail = 0, requested = {} }
+    state.skipped, state.excluded = 0, {}
+    scan = state
+    state.timeout = C_Timer.NewTimer(STALL_TIMEOUT, function() checkScanTimeout(state) end)
+    C_AuctionHouse.ReplicateItems()
+    updateButton()
+end
+
+local function showButtonTip()
+    GameTooltip:SetOwner(button, "ANCHOR_TOP")
+    GameTooltip:SetText(L.AUCTION_SCAN)
+    GameTooltip:AddLine(L.AUCTION_SCAN_HINT, 1, 1, 1, true)
+    local market = marketKey and db.markets[marketKey]
+    if market and market.lastScan then
+        GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", market.lastScan)), 0.75, 0.75, 0.75)
+    end
+    local attempt = db.lastScanAttempt
+    if attempt and attempt.market == marketKey and attempt.status ~= "complete" then
+        local message = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.excludedItems) or L.AUCTION_SCAN_FAILED
+        GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
+        if attempt.total then
+            GameTooltip:AddLine(L.AUCTION_SCAN_PROGRESS:format(attempt.read, attempt.total), 0.75, 0.75, 0.75)
+        end
+    end
+    GameTooltip:Show()
+end
+
+local function setupButton()
+    if not module.IsEnabled() or not AuctionHouseFrame or InCombatLockdown() then return end
+    if not button then
+        -- The title container sits above the portrait frame's NineSlice border.
+        button = CreateFrame("Button", "LitePlusAuctionScanButton", AuctionHouseFrame.TitleContainer, "UIPanelButtonTemplate")
+        button:SetSize(230, 20)
+        button:SetPoint("RIGHT", AuctionHouseFrame.CloseButton, "LEFT", -4, 0)
+        button:SetScript("OnClick", startScan)
+        button:SetScript("OnEnter", showButtonTip)
+        button:SetScript("OnLeave", function() if GameTooltip:IsOwned(button) then GameTooltip:Hide() end end)
+        button:SetScript("OnShow", function()
+            updateButton()
+            if buttonTicker then buttonTicker:Cancel() end
+            buttonTicker = C_Timer.NewTicker(1, updateButton)
+        end)
+        button:SetScript("OnHide", function()
+            if buttonTicker then buttonTicker:Cancel(); buttonTicker = nil end
+            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        end)
+        button:Hide()
+    end
+    button:SetShown(opened)
+    updateButton()
+end
+
+local function resolveObservation(batch)
+    local prices, missing = {}, {}
+    for _, quote in ipairs(batch.quotes) do
+        local info = C_AuctionHouse.GetItemKeyInfo(quote.itemKey)
+        local key = readable(info) and priceKey(quote.itemKey.itemID, info.itemName)
+        if key then
+            lowest(prices, key, quote.price)
+        else
+            local id = quote.itemKey.itemID
+            missing[id] = missing[id] or {}
+            missing[id][#missing[id] + 1] = quote
+        end
+    end
+    for id, quotes in pairs(missing) do
+        local pending = pendingObservations[id] or {}
+        pendingObservations[id] = pending
+        pending[#pending + 1] = { quotes = quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
+    end
+    if next(prices) then commit(prices, batch.stamp, batch.market, false, batch.serial) end
+end
+
+local function addQuote(quotes, itemKey, price)
+    if not readable(itemKey) or not number(itemKey.itemID) or not number(price) or price <= 0 then return end
+    local copy = { itemID = itemKey.itemID }
+    for _, field in ipairs({ "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
+        local value = itemKey[field]
+        if issecretvalue(value) or (value ~= nil and not number(value)) then return end
+        copy[field] = value or 0
+    end
+    if copy.battlePetSpeciesID ~= 0 then return end
+    quotes[#quotes + 1] = { itemKey = copy, price = price }
+end
+
+local function observe(quotes)
+    if #quotes == 0 then return end
+    resolveObservation({ quotes = quotes, market = marketKey, stamp = time(), serial = nextObservation() })
+end
+
+local function observeBrowse(results)
+    if not readable(results) then return end
+    local quotes = {}
+    for _, result in ipairs(results) do
+        if readable(result) and number(result.totalQuantity) and result.totalQuantity > 0 then
+            addQuote(quotes, result.itemKey, result.minPrice)
+        end
+    end
+    observe(quotes)
+end
+
+local function observeCommodity(id, continuing)
+    if not number(id) or id == 0 then return end
+    local batch = continuing and pendingCommodities[id] or nil
+    if not batch then batch = { market = marketKey, stamp = time(), serial = nextObservation() } end
+    if not C_AuctionHouse.HasFullCommoditySearchResults(id) then
+        pendingCommodities[id] = batch
+        return
+    end
+    pendingCommodities[id] = nil
+    local best
+    for index = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+        local result = C_AuctionHouse.GetCommoditySearchResultInfo(id, index)
+        if readable(result) and number(result.quantity) and result.quantity > 0
+            and number(result.unitPrice) and result.unitPrice > 0 then
+            best = best and math.min(best, result.unitPrice) or result.unitPrice
+        end
+    end
+    batch.quotes = {}
+    addQuote(batch.quotes, { itemID = id }, best)
+    resolveObservation(batch)
+end
+
+local function observeItem(itemKey)
+    if not readable(itemKey) or not number(itemKey.itemID) or not number(itemKey.itemLevel)
+        or not number(itemKey.itemSuffix) or not C_AuctionHouse.HasFullItemSearchResults(itemKey) then return end
+    local quotes = {}
+    for index = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+        local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
+        if readable(result) and number(result.quantity) and result.quantity > 0
+            and number(result.buyoutAmount) and result.buyoutAmount > 0 then
+            addQuote(quotes, result.itemKey, result.buyoutAmount / result.quantity)
+        end
+    end
+    observe(quotes)
+end
+
+local function closeAuctionHouse()
+    opened = false
+    wipe(pendingObservations)
+    wipe(pendingCommodities)
+    if scan then finishScan(L.AUCTION_SCAN_CANCELLED, "cancelled") end
+    if button then button:Hide() end
+end
+
+events:SetScript("OnEvent", function(_, event, arg)
+    if event == "PLAYER_ENTERING_WORLD" then
+        closeAuctionHouse()
+        selectMarket()
+    elseif event == "AUCTION_HOUSE_SHOW" then
+        opened = true
+        selectMarket()
+        setupButton()
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        closeAuctionHouse()
+    elseif event == "ADDON_LOADED" and arg == "Blizzard_AuctionHouseUI" then
+        setupButton()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        setupButton()
+    elseif event == "PLAYER_REGEN_DISABLED" or event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+        updateButton()
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" and scan and not scan.total then
+        local total = C_AuctionHouse.GetNumReplicateItems()
+        if not number(total) then finishScan(L.AUCTION_SCAN_FAILED, "invalid_count"); return end
+        scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
+        processScan(scan)
+    elseif opened and marketKey then
+        -- Copy observed quotes before another search or closing the AH can clear
+        -- the native result buffers. Name-only events resolve these snapshots.
+        if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
+            observeBrowse(C_AuctionHouse.GetBrowseResults())
+        elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+            observeBrowse(arg)
+        elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" and number(arg) then
+            local pending = pendingObservations[arg]
+            pendingObservations[arg] = nil
+            if pending then
+                for _, batch in ipairs(pending) do resolveObservation(batch) end
+            end
+        elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+            observeCommodity(arg)
+        elseif event == "COMMODITY_SEARCH_RESULTS_ADDED" then
+            observeCommodity(arg, true)
+        elseif event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
+            -- This notification carries no itemID. Finish only searches we already observed,
+            -- preserving their order relative to newer browse, detail and scan quotes.
+            for id in pairs(pendingCommodities) do observeCommodity(id, true) end
+        elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
+            observeItem(arg)
+        end
+    end
+end)
+
+function module.SetEnabled(enabled)
+    db.enabled = enabled
+    events:UnregisterAllEvents()
+    if enabled then
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ADDON_LOADED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+            "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
+            "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
+            "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
+            "COMMODITY_SEARCH_RESULTS_RECEIVED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED" }) do
+            events:RegisterEvent(event)
+        end
+        if not hooked then
+            -- The cooldown is account-wide; observe calls from this client too.
+            hooksecurefunc(C_AuctionHouse, "ReplicateItems", function()
+                if not module.IsEnabled() then return end
+                -- A rejected attempt during the existing cooldown does not start
+                -- a new server cooldown. Keep the original request deadline.
+                if time() >= db.nextScanAt then db.nextScanAt = time() + COOLDOWN end
+                updateButton()
+            end)
+            hooked = true
+        end
+        selectMarket()
+        opened = AuctionHouseFrame and AuctionHouseFrame:IsShown() or false
+        setupButton()
+    else
+        closeAuctionHouse()
+    end
+    changed()
+end
+
+function module.Initialize(saved)
+    if type(saved.auctionPrices) ~= "table" then saved.auctionPrices = {} end
+    db = saved.auctionPrices
+    if db.enabled == nil then db.enabled = module.defaultEnabled end
+    if type(db.markets) ~= "table" then db.markets = {} end
+    if not number(db.nextScanAt) then db.nextScanAt = 0 end
+    module.SetEnabled(db.enabled)
+end

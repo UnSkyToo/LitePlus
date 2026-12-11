@@ -116,6 +116,11 @@ function ns.RegisterSettings()
         L.ITEM_TIPS, tips.defaultEnabled, tips.IsEnabled, tips.SetEnabled)
     Settings.CreateCheckbox(category, itemTips, L.ITEM_TIPS_HINT)
 
+    local auctions = ns.AuctionPrices
+    local auctionPrices = Settings.RegisterProxySetting(category, "LitePlus_AuctionPrices", Settings.VarType.Boolean,
+        L.AUCTION_PRICES, auctions.defaultEnabled, auctions.IsEnabled, auctions.SetEnabled)
+    Settings.CreateCheckbox(category, auctionPrices, L.AUCTION_PRICES_HINT)
+
     local inventory = ns.Inventory
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.CHARACTER_INVENTORY))
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,

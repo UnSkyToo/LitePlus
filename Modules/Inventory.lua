@@ -332,13 +332,12 @@ events:SetScript("OnEvent", function(_, event, arg, success)
 end)
 
 local function quantityText(label, count)
-    local value = count and WHITE_FONT_COLOR:WrapTextInColorCode(tostring(count))
-        or LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(L.NOT_RECORDED)
-    return LINK_FONT_COLOR:WrapTextInColorCode(label) .. value
+    if not count or count <= 0 then return end
+    return LINK_FONT_COLOR:WrapTextInColorCode(label) .. WHITE_FONT_COLOR:WrapTextInColorCode(tostring(count))
 end
 
-local function addItemTooltip(tooltip, data)
-    if not db.enabled or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden()
+function module.AddItemTooltip(tooltip, data)
+    if not db or not db.enabled or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden()
         or issecretvalue(data) or not data or not canaccesstable(data) then return end
     local primary = tooltip:GetPrimaryTooltipData()
     if issecretvalue(primary) or primary ~= data then return end
@@ -352,13 +351,16 @@ local function addItemTooltip(tooltip, data)
         local bank
         if record.bankTabs then bank = countItem(record.bankTabs, id)
         elseif record.bank then bank = record.bank[id] or 0 end
-        if (bags and bags > 0) or (bank and bank > 0) then
+        local bagText, bankText = quantityText(L.BAGS_LABEL, bags), quantityText(L.BANK_LABEL, bank)
+        local quantities = bagText or bankText
+        if bagText and bankText then quantities = bagText .. "  " .. bankText end
+        if quantities then
             if not listed then
                 tooltip:AddLine(" ")
                 tooltip:AddDoubleLine(L.CHARACTER_INVENTORY, L.QUANTITY)
                 listed = true
             end
-            addCharacterLine(tooltip, record, quantityText(L.BAGS_LABEL, bags) .. "  " .. quantityText(L.BANK_LABEL, bank), "  ")
+            addCharacterLine(tooltip, record, quantities, "  ")
         end
     end
 end
@@ -410,9 +412,8 @@ function module.SetEnabled(enabled)
     wipe(pendingBags)
     wipe(requestedItems)
     current, bankOpen, bankDirty, fullBagScan, bagBatchPending = nil, false, false, false, false
-    if not enabled then return end
+    if not enabled then ns.ItemTips.RefreshTooltips(); return end
     if not tooltipHooked then
-        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, addItemTooltip)
         EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", hookBagMoneyButtons)
         tooltipHooked = true
     end
@@ -422,6 +423,7 @@ function module.SetEnabled(enabled)
         events:RegisterEvent(event)
     end
     if IsLoggedIn() then refreshCharacter() end
+    ns.ItemTips.RefreshTooltips()
 end
 
 function module.Initialize(saved)

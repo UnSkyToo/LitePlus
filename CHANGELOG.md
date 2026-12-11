@@ -2,8 +2,16 @@
 
 ## Unreleased
 
+- Completed commodity searches now update cached prices when Forever sends its item-less completion notification. Pending searches retain their item IDs and observation order, and clear when the auction house closes or price tracking is disabled.
+
+- Large auction scans read all listings, retry missing data by item ID independently of the listing queue, then make one final pass after a short wait. They save unaffected items and explicitly report partial updates, preserving old prices for item IDs with unread listings. A slow trickle of names no longer keeps the scan running for minutes. Scan diagnostics distinguish server waiting, initial reading and skipped item data.
+- Full scans no longer wait for an optional metadata-completeness flag after all required price fields are readable. Missing names can be resolved through the listing's item link. Failed scans are distinguished from successful cooldowns and retain a small outcome record for diagnosis.
+- Inventory tooltips list only positive recorded bag and bank quantities, combining them on one compact row when both contain the item.
+- Daily auction updates save ready items immediately while waiting only for unnamed items. Commodity prices update when initial or appended results complete a search.
+- **Show auction prices** adds Vendor and Auction rows to item tooltips, with Shift showing stack estimates and record times. Manually run a full `ReplicateItems` scan from the default auction house's title bar; its button displays the saved cooldown. Normal browsing and searches also update observed prices. Interrupted scans keep previous records, and random-suffix items keep separate prices.
+- Auction prices survive closing the auction house immediately after a response. Delayed item names preserve the original quote time, and same-second scans and searches follow their actual order. Repeated scan attempts no longer extend an existing cooldown. Recipe browse tips use the recipe's prices and level without showing its crafted item's equipment scores; native vendor price ranges remain intact.
 - Quest recommendations and map pins support quests that require a spell to remain unlearned, including the Camping 101 series. Learning the spell refreshes their availability.
-- **Enhanced item tooltips** shows item level, a blank line, then consecutive comparison rows for the talent trees on usable equipment. Gain and loss percentages use green and red. One setting controls item levels and the bundled wow-mcp scores.
+- Item tooltip additions use a fixed order: vendor and auction prices, equipment scores, then character inventory. Nonempty sections are separated by one blank line. Native item levels keep their original position; missing levels are added below the item name, above prices. Gain and loss percentages use green and red. One setting controls added item levels and the bundled wow-mcp scores.
   Scores read the game's structured item stats, including mana regeneration aliases and combined spell power, damage and healing bonuses. Equivalent stat totals display a gray 0%.
 
 ## 0.3.0

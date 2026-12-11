@@ -2,6 +2,8 @@
 -- Raw-field fixtures follow Forever++ ItemStats.KEYS/Normalize at the commit in
 -- docs/forever-gear-weights.md; synthetic combinations check accumulation and units.
 local ns, items = {}, {}
+ns.AuctionPrices = { IsEnabled = function() return false end }
+ns.Inventory = { AddItemTooltip = function() end }
 local locale, class, level, shown, worn, rows, onItem, onLevel
 local compareMethod, paired = 0, nil
 local secret, restricted = {}, {}
@@ -17,15 +19,16 @@ function CreateFrame()
         RegisterEvent = function() end, UnregisterAllEvents = function() end }
 end
 Enum = { ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
-    TooltipDataType = { Item = 0 }, TooltipDataLineType = { ItemLevel = 31 },
+    TooltipDataType = { Item = 0 }, TooltipDataLineType = { ItemName = 22, ItemLevel = 31 },
     TooltipComparisonMethod = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 } }
 local function color(r, g, b) return { r = r, g = g, b = b, GetRGB = function() return r, g, b end } end
 NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR = color(1, 0.82, 0), color(1, 1, 1)
 LIGHTGRAY_FONT_COLOR, GREEN_FONT_COLOR, RED_FONT_COLOR = color(0.75, 0.75, 0.75), color(0, 1, 0), color(1, 0, 0)
 RAID_CLASS_COLORS = {}
 TooltipDataProcessor = {
+    AddLinePreCall = function(kind) assert(kind ~= Enum.TooltipDataLineType.ItemLevel, "native level must not be intercepted") end,
     AddTooltipPostCall = function(_, callback) onItem = callback end,
-    AddLinePostCall = function(_, callback) onLevel = callback end,
+    AddLinePostCall = function(kind, callback) if kind == Enum.TooltipDataLineType.ItemLevel then onLevel = callback end end,
 }
 GameTooltip = {
     IsForbidden = function() return false end, IsShown = function() return true end,
@@ -71,8 +74,9 @@ end
 
 local function result(tree, text, native)
     local levelRow = native and 1 or 2
-    assert(#rows == levelRow + 4 and rows[levelRow][1] == ITEM_LEVEL:format(60), "item level and spec layout")
-    assert(rows[levelRow + 1][1] == " ", "one spacer before the compact spec rows")
+    assert(#rows == levelRow + 4 and rows[levelRow][1] == ITEM_LEVEL:format(60), "one item level and compact spec layout")
+    assert(rows[native and 2 or 1][1] == " ", "one spacer before the added details section")
+    assert(rows[levelRow + 1][1] == " ", "scores start after a spacer")
     local row = rows[levelRow + tree + 1]
     assert(row[1] == ns.L.GEAR_SPECS[ns.GearWeights[class][tree].name], "spec order")
     assert(row[2] == text, tostring(row[2]) .. " != " .. text)

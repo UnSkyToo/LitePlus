@@ -3,6 +3,7 @@
 /CHANGELOG.md export-ignore
 /README.md export-ignore
 /docs export-ignore
+/.gitignore export-ignore
 /Icon.png export-ignore
 /LitePlus-*.zip export-ignore
 /Data/Quests.lua text eol=lf
