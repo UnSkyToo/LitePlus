@@ -4,6 +4,8 @@
 
 - Completed commodity searches now update cached prices when Forever sends its item-less completion notification. Pending searches retain their item IDs and observation order, and clear when the auction house closes or price tracking is disabled.
 
+- Added an opt-in standalone backpack preview with a compact native search field and a separate reagent section below ordinary bags. Its background receives clicks. It prepares buttons for actual bag capacity before combat and refreshes after item data loads, cancelling pending work and stopping visual event updates when closed. Use `/lpbags` to validate native item use, drag/drop, stack splitting and combat opening.
+
 - Large auction scans read all listings, retry missing data by item ID independently of the listing queue, then make one final pass after a short wait. They save unaffected items and explicitly report partial updates, preserving old prices for item IDs with unread listings. A slow trickle of names no longer keeps the scan running for minutes. Scan diagnostics distinguish server waiting, initial reading and skipped item data.
 - Full scans no longer wait for an optional metadata-completeness flag after all required price fields are readable. Missing names can be resolved through the listing's item link. Failed scans are distinguished from successful cooldowns and retain a small outcome record for diagnosis.
 - Inventory tooltips list only positive recorded bag and bank quantities, combining them on one compact row when both contain the item.

@@ -111,6 +111,13 @@ function ns.RegisterSettings()
     Settings.CreateCheckbox(category, toggle, L.MOVE_BAGS_TOOLTIP)
     layout:AddInitializer(CreateSettingsButtonInitializer(L.BAG_POSITIONS, L.RESET_POSITIONS, bags.ResetPositions, nil, true))
 
+    local backpack = ns.Backpack
+    local preview = Settings.RegisterProxySetting(category, "LitePlus_BackpackPreview", Settings.VarType.Boolean,
+        L.BACKPACK_PREVIEW, backpack.defaultEnabled, backpack.IsEnabled, backpack.SetEnabled)
+    Settings.CreateCheckbox(category, preview, L.BACKPACK_PREVIEW_HINT)
+    layout:AddInitializer(CreateSettingsButtonInitializer(L.BACKPACK_PREVIEW, L.OPEN_BACKPACK_PREVIEW,
+        backpack.Toggle, L.BACKPACK_PREVIEW_HINT, true))
+
     local tips = ns.ItemTips
     local itemTips = Settings.RegisterProxySetting(category, "LitePlus_ItemTips", Settings.VarType.Boolean,
         L.ITEM_TIPS, tips.defaultEnabled, tips.IsEnabled, tips.SetEnabled)

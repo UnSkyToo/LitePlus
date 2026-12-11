@@ -14,6 +14,7 @@ events:SetScript("OnEvent", function(self, _, loadedAddon)
         LitePlusDB = {}
     end
     ns.MovableBags.Initialize(LitePlusDB)
+    ns.Backpack.Initialize(LitePlusDB)
     ns.Inventory.Initialize(LitePlusDB)
     ns.AuctionPrices.Initialize(LitePlusDB)
     ns.ItemTips.Initialize(LitePlusDB)

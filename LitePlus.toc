@@ -11,6 +11,7 @@ Locales.lua
 Data\Quests.lua
 Data\GearWeights.lua
 Modules\MovableBags.lua
+Modules\Backpack.lua
 Modules\Inventory.lua
 Modules\AuctionPrices.lua
 Modules\ItemTips.lua

@@ -43,6 +43,14 @@ The list counts each available or in-progress quest once, from three levels belo
 
 Enable **Move backpack and bank** under **Settings → AddOns → LitePlus**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears both. Individual bags keep their default layout.
 
+## Standalone backpack preview
+
+Enable **Standalone backpack (preview)** under **Settings → AddOns → LitePlus → Default windows**, then click **Open preview backpack** or type `/lpbags`. It is off by default. The preview has a compact search field, ordinary bags and the keyring above a divider, and the reagent bag below it. Drag the title outside combat to reposition it. Each opening updates the native item buttons, and the footer shows the current character's money.
+
+This validation window opens separately from the default backpack. The usual bag keys and the bank continue to use Blizzard's windows. Search uses Blizzard's shared container filter and restores the native search field's text when the preview closes. The preview prepares buttons for the actual bag capacity outside combat, then reuses them for combat opening. Enabling it during combat, or changing bag capacity during combat, waits until combat ends to prepare the layout. Its position resets on reload. Item data uses Blizzard's load-completion callbacks; closing the window or disabling the feature cancels outstanding refreshes.
+
+In Forever, verify right-click use, dragging between ordinary bags and the reagent bag, Shift-click stack splitting, locked slots, search and clearing the search, opening and closing during combat, changing bags, and right-click transfers while the native bank is open. Combat protection and taint still require the client.
+
 ## Enhanced item tooltips
 
 Native item levels keep their original position, text and color. When the native tooltip has no item level, LitePlus adds it below the item name. Below the native description, LitePlus shows vendor and auction prices, equipment scores, then character inventory, with one blank line between nonempty sections. The three talent-tree rows use class-colored labels and green gains, red losses or gray equal scores. Enabling or disabling features preserves the order of the active LitePlus sections.
