@@ -7,6 +7,7 @@ local db, marketKey, button, scan, buttonTicker
 local opened, hooked = false, false
 local observation = 0
 local revisions, pendingObservations, pendingCommodities = {}, {}, {}
+local equipmentTypes = {}
 local events = CreateFrame("Frame")
 local COOLDOWN, BATCH_SIZE = 15 * 60, 250
 local STALL_TIMEOUT, NAME_GRACE = 60, 2
@@ -23,10 +24,22 @@ local function readable(value)
     return not issecretvalue(value) and type(value) == "table" and canaccesstable(value)
 end
 
--- Full names include Forever's random suffixes. Locale is part of the market key.
--- This avoids treating different random-property items as the same itemID.
-local function priceKey(id, name)
+local function priceKey(id)
+    if number(id) and id > 0 then return tostring(id) end
+end
+
+-- Keep the previous full-name keys for exact gear variants and old saved data.
+local function variantKey(id, name)
     if number(id) and id > 0 and text(name) then return id .. ":" .. name end
+end
+
+local function isEquipment(id)
+    if equipmentTypes[id] ~= nil then return equipmentTypes[id] end
+    local class = select(6, C_Item.GetItemInfoInstant(id))
+    if not number(class) then return end
+    local gear = class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor
+    equipmentTypes[id] = gear
+    return gear
 end
 
 local function selectMarket()
@@ -87,9 +100,19 @@ end
 
 function module.GetPrice(id, name)
     if not module.IsEnabled() or not marketKey then return end
-    local key = priceKey(id, name)
+    local key = priceKey(id)
     local market = db.markets[marketKey]
-    return key and market and market.prices[key]
+    if not key or not market then return end
+    local exactKey = variantKey(id, name)
+    local exact = exactKey and market.prices[exactKey]
+    local base = market.prices[key]
+    if isEquipment(id) == false then return base or exact, false end
+    -- A gear name equal to its base name is not a suffix variant. Old name-keyed
+    -- records remain a fallback, but must not hide a newly collected ID quote.
+    local baseName = C_Item.GetItemNameByID(id)
+    if text(name) and text(baseName) and name == baseName then return base or exact, false end
+    if exact then return exact, false end
+    return base, base ~= nil
 end
 
 local function updateButton()
@@ -120,7 +143,8 @@ local function finishScan(message, status)
             received = scan.received, total = scan.total, visited = scan.cursor, read = scan.done,
             unread = scan.total and (scan.total - scan.done), pending = scan.pendingTail - scan.pendingHead + 1,
             stalled = math.floor(GetTime() - scan.lastProgress), skipped = scan.skipped,
-            excludedItems = scan.excludedItems, saved = scan.saved }
+            excludedItems = scan.excludedItems, missingVariants = scan.missingVariants,
+            baseItems = scan.baseItems, saved = scan.saved }
         db.lastScanAttempt.phase = status == "complete" and "complete" or
             (not scan.total and "response" or (scan.cursor < scan.total and "reading" or "item_names"))
         if status ~= "complete" then
@@ -176,23 +200,25 @@ end
 
 local function readAuction(state, index)
     local info = { C_AuctionHouse.GetReplicateItemInfo(index) }
-    local quantity, buyout, id, name = info[3], info[10], info[17], info[1]
+    local quantity, buyout, id = info[3], info[10], info[17]
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
         state.problem, state.problemID, state.problemIndex = "quote_fields", number(id) and id or nil, index
         return false
     end
     if quantity == 0 or buyout == 0 then return true end
-    if not C_Item.DoesItemExistByID(id) then return true end
-    if not text(name) then
-        local link = C_AuctionHouse.GetReplicateItemLink(index)
-        if text(link) then
-            local linkedID = C_Item.GetItemInfoInstant(link)
-            if number(linkedID) and linkedID == id then name = C_Item.GetItemInfo(link) end
-        end
+    -- Numeric listing fields are usable before names or other item data load.
+    -- Always keep the base item quote; names are only needed to refine gear.
+    lowest(state.prices, priceKey(id), buyout / quantity)
+    if isEquipment(id) == false then return true end
+    local name
+    local link = C_AuctionHouse.GetReplicateItemLink(index)
+    if text(link) then
+        local linkedID = C_Item.GetItemInfoInstant(link)
+        if number(linkedID) and linkedID == id then name = C_Item.GetItemInfo(link) end
     end
-    local key = priceKey(id, name)
-    -- hasAllInfo is optional and covers metadata we do not use. The price only
-    -- needs an exact name, itemID, quantity and buyout, all checked independently.
+    local key = variantKey(id, name)
+    -- The base price is already usable. Only the optional gear variant needs
+    -- its full linked name; hasAllInfo is not a gate for numeric quote fields.
     if not key then
         state.problem, state.problemID, state.problemIndex = "item_name", id, index
         requestItemData(state, id)
@@ -203,23 +229,23 @@ local function readAuction(state, index)
 end
 
 local function completeScan(state)
-    if state.skipped == 0 then
-        state.saved = commit(state.prices, state.stamp, state.market, true, state.serial)
-        finishScan(L.AUCTION_SCAN_DONE:format(state.saved), "complete")
-        return
-    end
-    -- Missing names can conceal cheaper listings of the same item. Retain all
-    -- old variants for affected IDs instead of publishing a partial minimum.
     if state.unidentified then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
-    state.excludedItems = 0
-    for _ in pairs(state.excluded) do state.excludedItems = state.excludedItems + 1 end
+    state.excludedItems, state.missingVariants = 0, 0
+    for _ in pairs(state.invalidPrices) do state.excludedItems = state.excludedItems + 1 end
+    for _ in pairs(state.excluded) do state.missingVariants = state.missingVariants + 1 end
+    -- An unnamed gear listing cannot establish an exact suffix minimum, but
+    -- its itemID/quantity/buyout still contributes to the base-item minimum.
     for key in pairs(state.prices) do
-        local id = tonumber(key:match("^(%d+):"))
-        if state.excluded[id] then state.prices[key] = nil end
+        local id = tonumber(key:match("^(%d+)"))
+        if state.invalidPrices[id] or (key:find(":", 1, true) and state.excluded[id]) then state.prices[key] = nil end
     end
-    if not next(state.prices) then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
-    state.saved = commit(state.prices, state.stamp, state.market, false, state.serial)
-    finishScan(L.AUCTION_SCAN_PARTIAL:format(state.saved, state.excludedItems), "partial")
+    if state.skipped > 0 and not next(state.prices) then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
+    state.baseItems = 0
+    for key in pairs(state.prices) do if not key:find(":", 1, true) then state.baseItems = state.baseItems + 1 end end
+    local complete = state.skipped == 0
+    state.saved = commit(state.prices, state.stamp, state.market, complete, state.serial)
+    finishScan(complete and L.AUCTION_SCAN_DONE:format(state.saved) or L.AUCTION_SCAN_PARTIAL:format(state.saved, state.skipped),
+        complete and "complete" or "partial")
 end
 
 local function processScan(state)
@@ -248,7 +274,9 @@ local function processScan(state)
             if readAuction(state, index) then state.done = state.done + 1
             elseif state.finalPass then
                 state.skipped = state.skipped + 1
-                if state.problemID and state.problemID > 0 then state.excluded[state.problemID] = true
+                if state.problemID and state.problemID > 0 then
+                    if state.problem == "quote_fields" then state.invalidPrices[state.problemID] = true
+                    else state.excluded[state.problemID] = true end
                 else state.unidentified = true end
             else
                 state.pendingTail = state.pendingTail + 1
@@ -273,7 +301,7 @@ local function startScan()
         or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
     local state = { market = marketKey, stamp = time(), serial = nextObservation(), cursor = 0, done = 0,
         lastProgress = GetTime(), prices = {}, pending = {}, pendingHead = 1, pendingTail = 0, requested = {} }
-    state.skipped, state.excluded = 0, {}
+    state.skipped, state.excluded, state.invalidPrices = 0, {}, {}
     scan = state
     state.timeout = C_Timer.NewTimer(STALL_TIMEOUT, function() checkScanTimeout(state) end)
     C_AuctionHouse.ReplicateItems()
@@ -290,7 +318,7 @@ local function showButtonTip()
     end
     local attempt = db.lastScanAttempt
     if attempt and attempt.market == marketKey and attempt.status ~= "complete" then
-        local message = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.excludedItems) or L.AUCTION_SCAN_FAILED
+        local message = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) or L.AUCTION_SCAN_FAILED
         GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
         if attempt.total then
             GameTooltip:AddLine(L.AUCTION_SCAN_PROGRESS:format(attempt.read, attempt.total), 0.75, 0.75, 0.75)
@@ -325,22 +353,34 @@ local function setupButton()
 end
 
 local function resolveObservation(batch)
-    local prices, missing = {}, {}
+    local prices, groups = {}, {}
     for _, quote in ipairs(batch.quotes) do
-        local info = C_AuctionHouse.GetItemKeyInfo(quote.itemKey)
-        local key = readable(info) and priceKey(quote.itemKey.itemID, info.itemName)
-        if key then
-            lowest(prices, key, quote.price)
-        else
-            local id = quote.itemKey.itemID
-            missing[id] = missing[id] or {}
-            missing[id][#missing[id] + 1] = quote
+        local id = quote.itemKey.itemID
+        lowest(prices, priceKey(id), quote.price)
+        if isEquipment(id) ~= false then
+            local group = groups[id]
+            if not group then group = { quotes = {}, prices = {} }; groups[id] = group end
+            group.quotes[#group.quotes + 1] = quote
+            local info = C_AuctionHouse.GetItemKeyInfo(quote.itemKey)
+            local key = readable(info) and variantKey(id, info.itemName)
+            if key then
+                lowest(group.prices, key, quote.price)
+            else
+                group.missing = true
+            end
         end
     end
-    for id, quotes in pairs(missing) do
-        local pending = pendingObservations[id] or {}
-        pendingObservations[id] = pending
-        pending[#pending + 1] = { quotes = quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
+    -- Different item keys can resolve to the same suffix name. Publish exact
+    -- minima only when this response's entire itemID group is resolved, keeping
+    -- its already-readable quotes for the eventual merge. Base prices stay immediate.
+    for id, group in pairs(groups) do
+        if group.missing then
+            local pending = pendingObservations[id] or {}
+            pendingObservations[id] = pending
+            pending[#pending + 1] = { quotes = group.quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
+        else
+            for key, value in pairs(group.prices) do prices[key] = value end
+        end
     end
     if next(prices) then commit(prices, batch.stamp, batch.market, false, batch.serial) end
 end
@@ -390,9 +430,11 @@ local function observeCommodity(id, continuing)
             best = best and math.min(best, result.unitPrice) or result.unitPrice
         end
     end
-    batch.quotes = {}
-    addQuote(batch.quotes, { itemID = id }, best)
-    resolveObservation(batch)
+    if best then
+        local prices = {}
+        lowest(prices, priceKey(id), best)
+        commit(prices, batch.stamp, batch.market, false, batch.serial)
+    end
 end
 
 local function observeItem(itemKey)
