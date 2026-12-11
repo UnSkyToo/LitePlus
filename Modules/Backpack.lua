@@ -4,21 +4,74 @@ local L = ns.L
 local module = { defaultEnabled = false }
 ns.Backpack = module
 
-local COLUMNS, BUTTON_SIZE, SPACING = 12, 37, 3
+local COLUMNS, BUTTON_SIZE, SPACING = 12, 37, 4
 local STRIDE = BUTTON_SIZE + SPACING
-local WIDTH = 24 + COLUMNS * STRIDE - SPACING
-local events = CreateFrame("Frame")
-local options, window, templatesReady
-local bags, buttons, visibleButtons = {}, {}, {}
-local sizes, layoutReady = {}, false
+local GRID_WIDTH = COLUMNS * STRIDE - SPACING
+local WIDTH, FOOTER_HEIGHT = GRID_WIDTH + 30, 81
+local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
+local options, window, templatesReady, active, hooked, hiddenParent
+local moving, forwarding, pendingAction, layoutReady
+local buttons, visibleButtons, snapshot, requestedItems, nativeParents = {}, {}, {}, {}, {}
+local refresh, applyState
 
-for _, id in ipairs({ Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
-    Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.Keyring, Enum.BagIndex.ReagentBag }) do
-    bags[#bags + 1] = id
+local bags = { Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
+    Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }
+local carried = {}
+for _, bag in ipairs(bags) do carried[bag] = true end
+
+-- Container subclasses, with the dedicated reagent slot as the generic fallback.
+local special = {
+    [1] = { name = L.BACKPACK_SOUL },
+    [2] = { name = L.BACKPACK_HERBALISM, atlas = "Mobile-Herbalism", size = 50 / 64 * 17 },
+    [3] = { name = L.BACKPACK_ENCHANTING, atlas = "Mobile-Enchanting", size = 50 / 64 * 17 },
+    [4] = { name = L.BACKPACK_ENGINEERING, atlas = "Mobile-Enginnering", size = 50 / 64 * 17 },
+    [5] = { name = L.BACKPACK_GEMS, atlas = "Mobile-Jewelcrafting", size = 50 / 64 * 17 },
+    [6] = { name = L.BACKPACK_MINING, atlas = "Mobile-Mining", size = 50 / 64 * 17 },
+    [7] = { name = L.BACKPACK_LEATHERWORKING, atlas = "Mobile-Leatherworking", size = 50 / 64 * 17 },
+    [8] = { name = L.BACKPACK_INSCRIPTION, atlas = "Mobile-Inscription", size = 50 / 64 * 17 },
+    [9] = { name = L.BACKPACK_FISHING, atlas = "Mobile-Fishing", size = 50 / 64 * 17 },
+    [10] = { name = L.BACKPACK_COOKING, atlas = "Mobile-Cooking", size = 50 / 64 * 17 },
+    quiver = { name = L.BACKPACK_AMMUNITION, atlas = "Ammunition" },
+    reagentBag = { name = L.BACKPACK_REAGENTS, atlas = "Professions_Tracking_Herb" },
+    keyring = { name = L.BACKPACK_KEYRING, texture = "Interface\\Icons\\ui-hud-actionbar-keyring" },
+}
+
+local function queueRefresh()
+    if active and window then events:SetScript("OnUpdate", refresh) end
+end
+
+local function applyPosition()
+    if not window or InCombatLockdown() then return end
+    local position = options.position
+    local x, y = -30, 85
+    if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
+        x, y = position.x, position.y
+    end
+    window:ClearAllPoints()
+    window:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", x, y)
 end
 
 local function stopMoving()
-    if window then window:StopMovingOrSizing() end
+    if not window or not moving then return end
+    window:StopMovingOrSizing()
+    window:SetUserPlaced(false)
+    moving = false
+    if not InCombatLockdown() then
+        local right, bottom = window:GetRight(), window:GetBottom()
+        if right and bottom then
+            options.position = { x = right - UIParent:GetRight(), y = bottom - UIParent:GetBottom() }
+            applyPosition()
+        end
+    end
+end
+
+local function updateTitle()
+    local name, surname = UnitName("player")
+    if issecretvalue(name) or not name or name == "" then return end
+    if RegionalUniqueNamesEnabled() and not issecretvalue(surname) and surname and surname ~= "" then
+        name = name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
+    end
+    window:SetTitle(L.BACKPACK_TITLE:format(name))
 end
 
 local function updateMoney()
@@ -28,79 +81,207 @@ local function updateMoney()
     end
 end
 
-local function readSizes()
-    local result = {}
+local function bagKind(bag)
+    if bag == Enum.BagIndex.Backpack then return 0 end
+    if bag == Enum.BagIndex.Keyring then return "keyring" end
+    local slot = C_Container.ContainerIDToInventoryID(bag)
+    if issecretvalue(slot) or not slot then return end
+    local id = GetInventoryItemID("player", slot)
+    if issecretvalue(id) or not id then return end
+    local _, _, _, _, icon, class, subclass = C_Item.GetItemInfoInstant(id)
+    if issecretvalue(class) or issecretvalue(subclass) or issecretvalue(icon) then return end
+    if not class or not subclass then
+        -- A newly equipped bag can have slots before its type has loaded.
+        if not requestedItems[id] then
+            requestedItems[id] = true
+            events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            C_Item.RequestLoadItemDataByID(id)
+        end
+        return
+    end
+    if class == Enum.ItemClass.Quiver then return "quiver", icon end
+    if class == Enum.ItemClass.Container and special[subclass] then return subclass, icon end
+    return bag == Enum.BagIndex.ReagentBag and "reagentBag" or 0, icon
+end
+
+local function readLayout()
+    local state, groups, byKind = {}, {}, {}
     for _, bag in ipairs(bags) do
         local count
         if bag == Enum.BagIndex.Keyring then count = GetKeyRingSize()
         else count = C_Container.GetContainerNumSlots(bag) end
-        if issecretvalue(count) or type(count) ~= "number" then return end
-        if bag == Enum.BagIndex.Backpack and count == 0 then return end
-        result[bag] = count
+        if issecretvalue(count) or type(count) ~= "number" or (bag == Enum.BagIndex.Backpack and count == 0) then return end
+        local kind, icon = 0
+        if count > 0 then kind, icon = bagKind(bag) end
+        if kind == nil then return end
+        state[bag] = { count = count, kind = kind }
+        if count > 0 then
+            local group = byKind[kind]
+            if not group then
+                group = { key = kind, bags = {}, icon = icon, count = 0 }
+                byKind[kind], groups[#groups + 1] = group, group
+            end
+            group.bags[#group.bags + 1] = bag
+            group.count = group.count + count
+            if bag == Enum.BagIndex.ReagentBag and options.collapsed[kind] == nil then
+                -- Keep the old reagent preference for characters using different bag types.
+                options.collapsed[kind] = options.showReagents == false
+            end
+        end
     end
-    return result
+    return state, groups
 end
 
-local function layout(counts)
+local function hideTooltip(button)
+    if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+end
+
+local function showButtonTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
+    GameTooltip:SetText(button.tooltipText)
+    GameTooltip:Show()
+end
+
+local function iconButton(title, atlas, texture)
+    local button = CreateFrame("Button", nil, window, "UIPanelButtonTemplate")
+    button:SetSize(32, 22)
+    button:SetFrameLevel(window.CloseButton:GetFrameLevel())
+    button.tooltipText = title
+    button.Icon = button:CreateTexture(nil, "ARTWORK")
+    button.Icon:SetSize(17, 17)
+    button.Icon:SetPoint("CENTER")
+    if atlas then button.Icon:SetAtlas(atlas) else button.Icon:SetTexture(texture) end
+    button:SetScript("OnEnter", showButtonTooltip)
+    button:SetScript("OnLeave", hideTooltip)
+    button:SetScript("OnHide", hideTooltip)
+    return button
+end
+
+local function getSection(group)
+    local key = group.key
+    local section = window.Sections[key]
+    if section then
+        if key == 1 then section.button.Icon:SetTexture(group.icon or QUESTION_MARK_ICON) end
+        return section
+    end
+    section = { frame = CreateFrame("Frame", nil, window.Content) }
+    section.frame:Hide()
+    window.Sections[key] = section
+    if key ~= 0 then
+        local appearance = special[key]
+        section.divider = window.Content:CreateTexture(nil, "BACKGROUND")
+        section.divider:SetAtlas("battlefieldminimap-border-top")
+        section.divider:SetSize(GRID_WIDTH, 15)
+        section.divider:Hide()
+        section.button = iconButton(appearance.name, appearance.atlas, appearance.texture or group.icon or QUESTION_MARK_ICON)
+        section.button.Icon:SetSize(appearance.size or 17, appearance.size or 17)
+        section.button:SetScript("OnClick", function()
+            if InCombatLockdown() then return end
+            options.collapsed[key] = not options.collapsed[key]
+            layoutReady = false
+            refresh()
+        end)
+    end
+    return section
+end
+
+local function layout(state, groups)
     wipe(visibleButtons)
-    local y, index = 64, 0
+    for _, section in pairs(window.Sections) do
+        section.frame:Hide()
+        if section.button then section.button:Hide(); section.divider:Hide() end
+    end
     for _, bag in ipairs(bags) do
-        if bag == Enum.BagIndex.ReagentBag then
-            y = y + math.ceil(index / COLUMNS) * STRIDE + 8
-            window.Divider:SetPoint("TOPLEFT", 12, -y)
-            window.ReagentLabel:SetPoint("TOPLEFT", 12, -y - 5)
-            window.Divider:SetShown(counts[bag] > 0)
-            window.ReagentLabel:SetShown(counts[bag] > 0)
-            if counts[bag] > 0 then y = y + 25 end
-            index = 0
-        end
         local group = buttons[bag]
         if not group then
-            local parent = CreateFrame("Frame", nil, window)
+            local parent = CreateFrame("Frame", nil, window.Content)
             parent:SetAllPoints()
             parent:SetID(bag)
             group = { parent = parent }
             buttons[bag] = group
         end
-        -- Prepare current slots before combat; keep each button bound to the same bag and slot.
-        for slot = #group + 1, counts[bag] do
+        -- Each native item button stays bound to one real bag/slot, including after regrouping.
+        for slot = #group + 1, state[bag].count do
             local button = CreateFrame("ItemButton", nil, group.parent, "ContainerFrameItemButtonTemplate")
             button:SetID(slot)
             button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
             group[slot] = button
         end
-        for slot, button in ipairs(group) do
-            button:SetShown(slot <= counts[bag])
-            if slot <= counts[bag] then
-                button:ClearAllPoints()
-                button:SetPoint("TOPLEFT", window, "TOPLEFT", 12 + (index % COLUMNS) * STRIDE,
-                    -y - math.floor(index / COLUMNS) * STRIDE)
-                visibleButtons[#visibleButtons + 1] = button
-                index = index + 1
+        for _, button in ipairs(group) do button:Hide() end
+    end
+
+    local y, buttonX = 0, 52
+    for _, group in ipairs(groups) do
+        local section = getSection(group)
+        local shown = group.key == 0 or not options.collapsed[group.key]
+        if section.button then
+            section.button:ClearAllPoints()
+            section.button:SetPoint("BOTTOMLEFT", buttonX, 6)
+            section.button:Show()
+            buttonX = buttonX + 37
+        end
+        if shown then
+            if group.key ~= 0 then y = y + 14 end
+            section.frame:ClearAllPoints()
+            section.frame:SetPoint("TOPLEFT", window.Content, "TOPLEFT", 0, -y)
+            section.frame:SetSize(GRID_WIDTH, math.ceil(group.count / COLUMNS) * STRIDE)
+            section.frame:Show()
+            if section.divider then
+                section.divider:ClearAllPoints()
+                section.divider:SetPoint("TOPLEFT", section.frame, "TOPLEFT", 0, 15)
+                section.divider:Show()
             end
+            local index = 0
+            for _, bag in ipairs(group.bags) do
+                for slot = 1, state[bag].count do
+                    local button = buttons[bag][slot]
+                    button:ClearAllPoints()
+                    button:SetPoint("TOPLEFT", section.frame, "TOPLEFT",
+                        (index % COLUMNS) * STRIDE, -math.floor(index / COLUMNS) * STRIDE)
+                    button:Show()
+                    visibleButtons[#visibleButtons + 1] = button
+                    index = index + 1
+                end
+            end
+            y = y + section.frame:GetHeight()
         end
     end
-    local height = y + math.ceil(index / COLUMNS) * STRIDE + 34
-    window:SetSize(WIDTH, height)
-    window:SetScale(math.min(1, (UIParent:GetHeight() - 40) / height))
-    sizes, layoutReady = counts, true
+
+    local maxHeight = math.max(1, UIParent:GetHeight() - FOOTER_HEIGHT)
+    local overflow = y + 4 > maxHeight
+    window.Content:SetSize(GRID_WIDTH, y)
+    window.ScrollChild:SetSize(GRID_WIDTH + 4, y + 4)
+    window.ScrollBox:SetSize(GRID_WIDTH + 4, math.min(y + 5, maxHeight))
+    window:SetSize(WIDTH + (overflow and 16.5 or 0), math.min(y + FOOTER_HEIGHT, UIParent:GetHeight()))
+    window.ScrollBox:FullUpdate(ScrollBoxConstants.UpdateImmediately)
+    snapshot, layoutReady = state, true
+    applyPosition()
 end
 
-local function refresh()
+local function updateControls()
+    if not window then return end
+    local enabled = not InCombatLockdown()
+    for _, section in pairs(window.Sections) do
+        if section.button then section.button:SetEnabled(enabled) end
+    end
+    window.SortButton:SetEnabled(enabled)
+    window.CurrencyButton:SetEnabled(enabled)
+end
+
+refresh = function()
     events:SetScript("OnUpdate", nil)
-    if not options.enabled or not window then return false end
+    if not active or not window then return false end
+    updateControls()
     window:CancelRefresh()
-    local counts = readSizes()
-    if not counts then return false end
+    local state, groups = readLayout()
+    if not state then window:Hide(); return false end
     for _, bag in ipairs(bags) do
-        if counts[bag] ~= sizes[bag] then layoutReady = false end
+        local old = snapshot[bag]
+        if not old or state[bag].count ~= old.count or state[bag].kind ~= old.kind then layoutReady = false end
     end
     if not layoutReady then
-        if InCombatLockdown() then
-            window:Hide()
-            return false
-        end
-        layout(counts)
+        if InCombatLockdown() then window:Hide(); return false end
+        layout(state, groups)
     end
     if window:IsShown() then
         ContainerFrameMixin.AddItemsForRefresh(window)
@@ -109,27 +290,80 @@ local function refresh()
     return true
 end
 
-local function queueRefresh()
-    if options.enabled and window then events:SetScript("OnUpdate", refresh) end
+local function closeNativeBags()
+    forwarding = true
+    CloseAllBags()
+    forwarding = false
+end
+
+local function updateBagHighlights()
+    if not MainMenuBarBagManager then return end
+    local shown = window:IsVisible()
+    for _, button in MainMenuBarBagManager:EnumerateBagButtons() do
+        if button.SlotHighlightTexture then button.SlotHighlightTexture:SetShown(shown) end
+    end
+end
+
+local function showCurrencies(button)
+    if InCombatLockdown() then return end
+    MenuUtil.CreateContextMenu(button, function(_, root)
+        root:CreateTitle(L.BACKPACK_CURRENCIES)
+        local count = C_CurrencyInfo.GetCurrencyListSize()
+        if issecretvalue(count) or type(count) ~= "number" then return end
+        if count == 0 then root:CreateTitle(L.BACKPACK_NO_CURRENCIES); return end
+        for index = 1, count do
+            local info = C_CurrencyInfo.GetCurrencyListInfo(index)
+            if not issecretvalue(info) and type(info) == "table" and canaccesstable(info)
+                and not issecretvalue(info.name) and type(info.name) == "string" and not issecretvalue(info.isHeader) then
+                if info.isHeader and not issecretvalue(info.isHeaderExpanded) then
+                    root:CreateButton((info.isHeaderExpanded and "- " or "+ ") .. info.name, function()
+                        C_CurrencyInfo.ExpandCurrencyList(index, not info.isHeaderExpanded)
+                    end)
+                elseif not info.isHeader and not issecretvalue(info.quantity) and type(info.quantity) == "number" then
+                    root:CreateButton(info.name .. ": " .. info.quantity):SetEnabled(false)
+                end
+            end
+        end
+    end)
 end
 
 local function createWindow()
-    if window or not templatesReady or InCombatLockdown() then return end
-    window = CreateFrame("Frame", "LitePlusBackpack", UIParent, "BasicFrameTemplateWithInset")
+    if window then return end
+    window = CreateFrame("Frame", "LitePlusBackpack", UIParent, "ButtonFrameTemplate")
     window:Hide()
-    window:SetPoint("CENTER")
-    window:SetFrameStrata("DIALOG")
+    ButtonFrameTemplate_HidePortrait(window)
+    ButtonFrameTemplate_HideButtonBar(window)
+    window.Inset:Hide()
+    window.Bg:SetPoint("TOPLEFT", 6, -21)
+    window:SetFrameStrata("MEDIUM")
     window:SetToplevel(true)
     window:EnableMouse(true)
     window:SetMovable(true)
     window:SetClampedToScreen(true)
-    window.TitleText:SetText(L.BACKPACK_PREVIEW)
+    window:SetTitle(L.BACKPACK_PREVIEW)
+    updateTitle()
+    applyPosition()
     table.insert(UISpecialFrames, "LitePlusBackpack")
 
-    -- The native renderer iterates these buttons; click, drag, split and tooltip scripts stay native.
     window.EnumerateValidItems = function() return ipairs(visibleButtons) end
     window.CancelRefresh = ContainerFrameMixin.CancelRefresh
     window.UpdateItems = ContainerFrameMixin.UpdateItems
+    window.Sections = {}
+    window.ScrollBox = CreateFrame("Frame", nil, window, "WowScrollBox")
+    window.ScrollBar = CreateFrame("EventFrame", nil, window, "MinimalScrollBar")
+    window.ScrollChild = CreateFrame("Frame", nil, window.ScrollBox)
+    window.ScrollChild.scrollable = true
+    window.Content = CreateFrame("Frame", nil, window.ScrollChild)
+    window.Content:SetPoint("TOPLEFT", 2, -2)
+    ScrollUtil.InitScrollBoxWithScrollBar(window.ScrollBox, window.ScrollBar, CreateScrollBoxLinearView())
+    ScrollUtil.AddManagedScrollBarVisibilityBehavior(window.ScrollBox, window.ScrollBar)
+    window.ScrollChild:SetScript("OnSizeChanged", nil)
+    window.ScrollBox:SetScript("OnSizeChanged", nil)
+    window.ScrollBox:SetPanExtent(100)
+    window.ScrollBox:SetPoint("TOPLEFT", 15, -51.5)
+    window.ScrollBar:SetPoint("TOPLEFT", window.ScrollBox, "TOPRIGHT", 11.5, -2)
+    window.ScrollBar:SetPoint("BOTTOMLEFT", window.ScrollBox, "BOTTOMRIGHT", 11.5, 2)
+
     local handle = CreateFrame("Frame", nil, window)
     handle:SetPoint("TOPLEFT", 8, -2)
     handle:SetPoint("TOPRIGHT", -32, -2)
@@ -137,13 +371,20 @@ local function createWindow()
     handle:EnableMouse(true)
     handle:RegisterForDrag("LeftButton")
     handle:SetScript("OnDragStart", function()
-        if not InCombatLockdown() then window:StartMoving() end
+        if not InCombatLockdown() then moving = true; window:StartMoving() end
     end)
     handle:SetScript("OnDragStop", stopMoving)
 
+    window.SortButton = iconButton(L.BACKPACK_SORT, "bags-button-autosort-up")
+    window.SortButton:SetPoint("TOPRIGHT", window, "TOPRIGHT", -13, -28)
+    window.SortButton:SetScript("OnClick", function() if not InCombatLockdown() then C_Container.SortBags() end end)
+    window.CurrencyButton = iconButton(L.BACKPACK_CURRENCIES, nil, "Interface\\MoneyFrame\\UI-GoldIcon")
+    window.CurrencyButton:SetPoint("BOTTOMLEFT", 15, 6)
+    window.CurrencyButton:SetScript("OnClick", showCurrencies)
+
     window.Search = CreateFrame("EditBox", nil, window, "SearchBoxTemplate")
-    window.Search:SetPoint("TOPLEFT", 18, -31)
-    window.Search:SetPoint("TOPRIGHT", -12, -31)
+    window.Search:SetPoint("TOPLEFT", 24, -28)
+    window.Search:SetPoint("RIGHT", window.SortButton, "LEFT", -3, 0)
     window.Search:SetHeight(22)
     window.Search:SetAutoFocus(false)
     window.Search:HookScript("OnTextChanged", function(self)
@@ -153,59 +394,132 @@ local function createWindow()
         end
     end)
     window.Search:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    window.Divider = window:CreateTexture(nil, "ARTWORK")
-    window.Divider:SetSize(WIDTH - 24, 1)
-    window.Divider:SetColorTexture(0.5, 0.5, 0.5, 0.7)
-    window.ReagentLabel = window:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
-    window.ReagentLabel:SetText(L.BACKPACK_REAGENTS)
     window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    window.Money:SetPoint("BOTTOMRIGHT", -12, 11)
+    window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
+    local moneyButton = CreateFrame("Button", nil, window)
+    moneyButton:SetAllPoints(window.Money)
+    moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
+    moneyButton:SetScript("OnLeave", function(self) ns.Inventory.HideGoldTooltip(self) end)
+    moneyButton:SetScript("OnHide", function(self) ns.Inventory.HideGoldTooltip(self) end)
     window:SetScript("OnEvent", function(_, event)
         if event == "PLAYER_MONEY" then updateMoney() else queueRefresh() end
     end)
     window:SetScript("OnShow", function()
+        PlaySound(SOUNDKIT.IG_BACKPACK_OPEN)
         for _, event in ipairs({ "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "INVENTORY_SEARCH_UPDATE",
-            "QUEST_LOG_UPDATE", "PLAYER_MONEY" }) do
-            window:RegisterEvent(event)
-        end
+            "QUEST_LOG_UPDATE", "PLAYER_MONEY" }) do window:RegisterEvent(event) end
         C_Container.SetItemSearch(window.Search:GetText())
         refresh()
+        updateBagHighlights()
     end)
     window:SetScript("OnHide", function()
+        PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
         window:UnregisterAllEvents()
         window:CancelRefresh()
         stopMoving()
         window.Search:ClearFocus()
         window.Search:SetText("")
-        -- Container search is shared with Blizzard's bag and bank UI.
         C_Container.SetItemSearch(BagItemSearchBox:GetText())
+        if active then closeNativeBags() end
+        updateBagHighlights()
     end)
 end
 
-function module.Toggle()
-    if not options.enabled then
-        print(L.BACKPACK_PREVIEW_DISABLED)
-        return
-    end
-    if window and window:IsShown() then window:Hide(); return end
-    createWindow()
-    if not window or not refresh() then
-        print(L.BACKPACK_PREVIEW_WAIT)
-        return
-    end
-    window:Show()
+local function queueNativeAction(action)
+    if not active or forwarding then return end
+    ContainerFrameSettingsManager:MarkBagsShownDirty()
+    pendingAction = action
+    -- Open/close/toggle entry points call one another; the outermost action wins.
+    routing:SetScript("OnUpdate", function(self)
+        self:SetScript("OnUpdate", nil)
+        local action = pendingAction
+        pendingAction = nil
+        if not active then return end
+        if action == "close" or (action == "toggle" and window:IsShown()) then
+            window:Hide()
+            closeNativeBags()
+        elseif ContainerFrame_AllowedToOpenBags() then
+            if refresh() then window:Show() else closeNativeBags(); print(L.BACKPACK_PREVIEW_WAIT) end
+        end
+    end)
 end
 
-events:SetScript("OnEvent", function(_, event)
+local function installHooks()
+    if hooked then return end
+    for _, name in ipairs({ "ToggleBackpack", "ToggleAllBags" }) do
+        hooksecurefunc(name, function() queueNativeAction("toggle") end)
+    end
+    hooksecurefunc("ToggleBag", function(bag) if carried[bag] then queueNativeAction("toggle") end end)
+    for _, name in ipairs({ "OpenBackpack", "OpenAllBags" }) do
+        hooksecurefunc(name, function() queueNativeAction("open") end)
+    end
+    hooksecurefunc("OpenAllBagsMatchingContext", function() if IsAnyBagOpen() then queueNativeAction("open") end end)
+    hooksecurefunc("OpenBag", function(bag) if carried[bag] then queueNativeAction("open") end end)
+    hooksecurefunc("CloseBackpack", function() queueNativeAction("close") end)
+    hooksecurefunc("CloseBag", function(bag) if carried[bag] then queueNativeAction("close") end end)
+    EventRegistry:RegisterCallback("ContainerFrame.CloseAllBags", function() queueNativeAction("close") end, module)
+    hooked = true
+end
+
+applyState = function()
+    if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
+    if not templatesReady then return end
+    events:UnregisterAllEvents()
+    if options.enabled and not active then
+        createWindow()
+        installHooks()
+        local wasOpen = IsAnyBagOpen()
+        -- Keep native shown flags and NPC ownership while replacing only their visibility.
+        if not hiddenParent then hiddenParent = CreateFrame("Frame"); hiddenParent:Hide() end
+        for i = 0, NUM_CONTAINER_FRAMES do
+            local frame = i == 0 and ContainerFrameCombinedBags or _G["ContainerFrame" .. i]
+            if frame then nativeParents[frame] = frame:GetParent(); frame:SetParent(hiddenParent) end
+        end
+        active, layoutReady = true, false
+        if wasOpen then queueNativeAction("open") end
+    elseif not options.enabled and active then
+        active = false
+        routing:SetScript("OnUpdate", nil)
+        pendingAction = nil
+        window:Hide()
+        closeNativeBags()
+        for frame, parent in pairs(nativeParents) do
+            if frame:GetParent() == hiddenParent then frame:SetParent(parent) end
+        end
+        wipe(nativeParents)
+        wipe(requestedItems)
+        events:SetScript("OnUpdate", nil)
+    end
+    if active then
+        for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
+            "BAG_UPDATE_DELAYED", "BAG_CONTAINER_UPDATE", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
+            events:RegisterEvent(event)
+        end
+        if next(requestedItems) then events:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
+        queueRefresh()
+    end
+end
+
+function module.Toggle()
+    if not options.enabled then print(L.BACKPACK_PREVIEW_DISABLED); return end
+    if not active then print(L.BACKPACK_PREVIEW_WAIT); return end
+    ToggleBackpack()
+end
+
+events:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_REGEN_DISABLED" then
         stopMoving()
-    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_ENTERING_WORLD" then
-        createWindow()
-        queueRefresh()
-    elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
-        layoutReady = false
-        queueRefresh()
+        updateControls()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        applyState()
+    elseif event == "ITEM_DATA_LOAD_RESULT" then
+        if issecretvalue(id) or not requestedItems[id] then return end
+        requestedItems[id] = nil
+        if not next(requestedItems) then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
+        if not issecretvalue(success) and success then queueRefresh() end
     else
+        if event == "BAG_CONTAINER_UPDATE" or event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then layoutReady = false end
+        if event == "PLAYER_ENTERING_WORLD" and window then updateTitle() end
         queueRefresh()
     end
 end)
@@ -216,29 +530,20 @@ end
 
 function module.SetEnabled(enabled)
     options.enabled = enabled
-    events:UnregisterAllEvents()
-    events:SetScript("OnUpdate", nil)
-    if not enabled then
-        if window then window:Hide() end
-        return
-    end
-    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
-        "BAG_UPDATE_DELAYED", "BAG_CONTAINER_UPDATE", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED" }) do
-        events:RegisterEvent(event)
-    end
-    createWindow()
-    queueRefresh()
+    applyState()
 end
 
 function module.Initialize(saved)
     if type(saved.backpackPreview) ~= "table" then saved.backpackPreview = {} end
     options = saved.backpackPreview
     if type(options.enabled) ~= "boolean" then options.enabled = module.defaultEnabled end
+    if type(options.collapsed) ~= "table" then options.collapsed = {} end
+    if options.collapsed.keyring == nil then options.collapsed.keyring = options.showKeyring ~= true end
     SLASH_LITEPLUSBACKPACK1 = "/lpbags"
     SlashCmdList.LITEPLUSBACKPACK = module.Toggle
     EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", function()
         templatesReady = true
-        if options.enabled then createWindow(); queueRefresh() end
+        applyState()
     end)
     module.SetEnabled(options.enabled)
 end

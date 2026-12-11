@@ -16,7 +16,7 @@ end
 local pendingBags, requestedItems = {}, {}
 local fullBagScan, bagBatchPending, tooltipHooked
 local bankOpen, bankDirty, bankRetry
-local goldTooltip, hoveredCoin
+local goldTooltip, hoveredCoin, goldAnchor
 
 local function markCarriedBags()
     fullBagScan = true
@@ -136,7 +136,7 @@ local function formatCoins(amount)
     return MoneyFormatterUtil.FormatMoney(amount, MoneyFormatterPresets.CompactWithZero)
 end
 
-local function showBagGold(button)
+local function showBagGold(button, anchor)
     if not db.enabled then return end
     if not goldTooltip then
         goldTooltip = CreateFrame("GameTooltip", "LitePlusGoldTooltip", UIParent, "SharedTooltipTemplate")
@@ -146,9 +146,10 @@ local function showBagGold(button)
         goldTooltip.TextRight1:SetJustifyH("RIGHT")
     end
     hoveredCoin = button
-    local moneyBar = button:GetParent()
+    local moneyBar = anchor or button:GetParent()
+    goldAnchor = moneyBar
     -- Blizzard shows the full native balance on the copper button when the bar is too narrow.
-    if GameTooltip:IsOwned(moneyBar.CopperButton) then GameTooltip:Hide() end
+    if moneyBar.CopperButton and GameTooltip:IsOwned(moneyBar.CopperButton) then GameTooltip:Hide() end
     goldTooltip:SetOwner(moneyBar, "ANCHOR_TOPRIGHT")
     goldTooltip:ClearLines()
     local showAll = IsShiftKeyDown()
@@ -186,14 +187,16 @@ local function hideBagGold(button)
 end
 
 local function refreshBagGold()
-    if hoveredCoin and goldTooltip:IsShown() then showBagGold(hoveredCoin) end
+    if hoveredCoin and goldTooltip:IsShown() then showBagGold(hoveredCoin, goldAnchor) end
 end
+
+module.ShowGoldTooltip, module.HideGoldTooltip = showBagGold, hideBagGold
 
 local function hookBagMoneyButtons()
     for _, bag in ipairs({ ContainerFrame1, ContainerFrameCombinedBags }) do
         local money = bag.MoneyFrame
         for _, button in ipairs({ money.GoldButton, money.SilverButton, money.CopperButton }) do
-            button:HookScript("OnEnter", showBagGold)
+            button:HookScript("OnEnter", function(self) showBagGold(self) end)
             button:HookScript("OnLeave", hideBagGold)
             button:HookScript("OnHide", hideBagGold)
         end

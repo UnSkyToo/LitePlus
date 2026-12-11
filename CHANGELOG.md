@@ -3,15 +3,19 @@
 ## Unreleased
 
 - Equipment without a name suffix now prefers its current item-ID quote over older name-keyed prices. Exact attribute prices from daily searches are saved only after the same item's full name group resolves, while base quotes and other ready items still update immediately. Interrupted groups keep previous exact prices.
+- Backpack gold tooltips now default to the current faction and ruleset. Hold Shift to show all recorded characters and the account total; the tooltip updates while hovered. Existing records are preserved, and each character's faction is filled in on login. Older records with unknown faction or ruleset remain visible in the Shift view.
+
+- Removed the LitePlus settings shortcut from the unified backpack title bar.
+- Auction scans collect item-ID prices even when names are not loaded. Equipment prefers exact variant prices and falls back to base-item reference prices under the same **Auction** label. Missing names no longer discard an item's base quote; old name-keyed prices remain compatible.
 - Recipe chat links now use the original recipe link for prices, supplemental item levels and equipment eligibility when native tooltip data points to the crafted item.
 - Holding Shift over outgoing mail attachments now uses the attachment quantity for both vendor and auction estimates, matching received mail.
 
-- Auction scans collect item-ID prices even when names are not loaded. Equipment prefers exact variant prices and falls back to base-item reference prices under the same **Auction** label. Missing names no longer discard an item's base quote; old name-keyed prices remain compatible.
-- Backpack gold tooltips now default to the current faction and ruleset. Hold Shift to show all recorded characters and the account total; the tooltip updates while hovered. Existing records are preserved, and each character's faction is filled in on login. Older records with unknown faction or ruleset remain visible in the Shift view.
+- The unified backpack groups general-purpose bags above profession and ammunition bags, merging each special type and keeping keys last. It follows Baganator's single-view spacing, Blizzard frame style and unlabeled dividers, with named bottom icons and scrolling for tall inventories. Existing reagent/keyring choices carry over to the per-type preferences.
+- Enabling the unified backpack preserves the existing manual or NPC-opened state. Native bag-bar highlights now follow the unified window and clear when it closes or the replacement is disabled.
 
 - Completed commodity searches now update cached prices when Forever sends its item-less completion notification. Pending searches retain their item IDs and observation order, and clear when the auction house closes or price tracking is disabled.
 
-- Added an opt-in standalone backpack preview with a compact native search field and a separate reagent section below ordinary bags. Its background receives clicks. It prepares buttons for actual bag capacity before combat and refreshes after item data loads, cancelling pending work and stopping visual event updates when closed. Use `/lpbags` to validate native item use, drag/drop, stack splitting and combat opening.
+- The opt-in backpack now opens through normal bag keys and buttons, saves its dragged position, and restores native windows when disabled. It includes a sorting button beside the search field, a currency menu and the existing account-gold tooltip. Combat changes to the main toggle are deferred. Native item buttons retain use, drag/drop and stack splitting; closing cancels pending item refreshes and stops visual event updates.
 
 - Large auction scans read all listings, retry missing gear data by item ID independently of the listing queue, then make one final pass after a short wait. They retain usable base quotes and report incomplete variant coverage. A slow trickle of names no longer keeps the scan running for minutes. Scan diagnostics distinguish server waiting, initial reading, base-price coverage and skipped variant data.
 - Full scans no longer wait for an optional metadata-completeness flag after all required price fields are readable. Missing names can be resolved through the listing's item link. Failed scans are distinguished from successful cooldowns and retain a small outcome record for diagnosis.
