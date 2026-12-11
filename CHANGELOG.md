@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Backpack gold tooltips now default to the current faction and ruleset. Hold Shift to show all recorded characters and the account total; the tooltip updates while hovered. Existing records are preserved, and each character's faction is filled in on login. Older records with unknown faction or ruleset remain visible in the Shift view.
+
 - Completed commodity searches now update cached prices when Forever sends its item-less completion notification. Pending searches retain their item IDs and observation order, and clear when the auction house closes or price tracking is disabled.
 
 - Added an opt-in standalone backpack preview with a compact native search field and a separate reagent section below ordinary bags. Its background receives clicks. It prepares buttons for actual bag capacity before combat and refreshes after item data loads, cancelling pending work and stopping visual event updates when closed. Use `/lpbags` to validate native item use, drag/drop, stack splitting and combat opening.

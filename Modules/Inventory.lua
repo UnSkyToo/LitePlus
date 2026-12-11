@@ -151,28 +151,36 @@ local function showBagGold(button)
     if GameTooltip:IsOwned(moneyBar.CopperButton) then GameTooltip:Hide() end
     goldTooltip:SetOwner(moneyBar, "ANCHOR_TOPRIGHT")
     goldTooltip:ClearLines()
+    local showAll = IsShiftKeyDown()
     local total = current and current.money
     if total then addCharacterLine(goldTooltip, current, formatCoins(total)) end
     for _, guid in ipairs(characterGUIDs) do
         local record = db.characters[guid]
-        if record ~= current and record.money then
+        if record ~= current and record.money and (showAll or (current and current.faction and current.realm
+            and record.faction == current.faction and record.realm == current.realm)) then
             addCharacterLine(goldTooltip, record, formatCoins(record.money))
             total = (total or 0) + record.money
         end
     end
     if total then
         goldTooltip:AddLine(" ")
-        goldTooltip:AddDoubleLine(L.TOTAL, formatCoins(total), nil, nil, nil, 1, 1, 1)
+        goldTooltip:AddDoubleLine(showAll and L.GOLD_ACCOUNT_TOTAL or L.GOLD_FACTION_TOTAL, formatCoins(total), nil, nil, nil, 1, 1, 1)
     else
         goldTooltip:SetText(L.CHARACTER_GOLD)
         goldTooltip:AddLine(L.NO_INVENTORY_DATA)
     end
+    if not showAll then
+        goldTooltip:AddLine(" ")
+        goldTooltip:AddLine(L.GOLD_SHIFT_HINT, 0, 1, 0)
+    end
+    events:RegisterEvent("MODIFIER_STATE_CHANGED")
     goldTooltip:Show()
 end
 
 local function hideBagGold(button)
     if button == hoveredCoin then
         hoveredCoin = nil
+        events:UnregisterEvent("MODIFIER_STATE_CHANGED")
         goldTooltip:Hide()
     end
 end
@@ -266,6 +274,8 @@ local function refreshCharacter()
     db.characters[guid] = current
     local _, classFile = UnitClass("player")
     if not issecretvalue(classFile) and classFile then current.classFile = classFile end
+    local faction = UnitFactionGroup("player")
+    if not issecretvalue(faction) and type(faction) == "string" and faction ~= "" then current.faction = faction end
     if issecretvalue(realm) or not realm or realm == "" then realm = current.realm end
     if current.name ~= name or current.realm ~= realm then
         current.name, current.realm = name, realm
@@ -282,6 +292,10 @@ local function refreshCharacter()
 end
 
 events:SetScript("OnEvent", function(_, event, arg, success)
+    if event == "MODIFIER_STATE_CHANGED" then
+        if arg == "LSHIFT" or arg == "RSHIFT" then refreshBagGold() end
+        return
+    end
     if event == "PLAYER_ENTERING_WORLD" or (event == "PLAYER_REGEN_ENABLED" and not current) then
         refreshCharacter()
         return
