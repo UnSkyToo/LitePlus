@@ -1,15 +1,20 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.3.0
 
-- Backpack gold tooltips align character names on the left and use the same right-aligned body text for every balance and the total. Zero denominations are omitted, with an empty purse shown as 0 copper.
+### Leveling zones and quest maps
 
-- Inventory settings now show recorded characters in a scrollable list with class-colored names. Click the delete icon beside an offline character and confirm to remove its bag, personal bank, and gold records. When all rows fit, the mouse wheel scrolls the settings page.
+- The new movable leveling button shows how many suitable quests remain in your current zone. Hover for the top two destinations, or click to compare up to four based on your level, quest history, and prerequisites. **Preview level** shows how the ranking changes one level ahead.
+- Select a zone to see its quests, known pickup and turn-in regions, and how much known XP comes from unfinished quests and ready turn-ins. Quest levels and names use the game's difficulty colors. The button and list stay behind the world map while it is open and return to their normal layers when it closes.
+- Yellow exclamation marks on Blizzard's zone maps show known NPC pickup locations for one-time quests your character can accept. Hover over overlapping markers to see each quest once, with its suggested level. Map markers can be toggled independently of the leveling button and hide during combat.
+- LitePlus includes an offline Forever quest database based on QuestieDB, with zone and eligibility data from All The Things. Both features work with LitePlus alone.
 
-- Added yellow quest-start markers to Blizzard's zone maps. Hover to see right-aligned bracketed levels and left-aligned quest names with a space between the columns. Each row uses its difficulty color.
+### Character inventory
 
-- Added a movable leveling zone button with a current-zone quest count, ranked destinations, quest and turn-in details, and a next-level preview.
-- The leveling window aligns quest levels and names in both the hover preview and the full list, and colors both columns by quest difficulty.
+- Open **Settings → AddOns → LitePlus → Character inventory** to remove an offline character's saved bag, bank, and gold records. Deletion requires confirmation and works while tracking is paused. When every character fits in the list, the mouse wheel scrolls the settings page.
+- Backpack coin tooltips now align balances and the total in one column. Zero denominations are omitted, and an empty purse displays as 0 copper.
+
+The complete addon and its combined quest database are distributed under GPLv3. Original LitePlus code is also available under MIT. See `LICENSE` and `NOTICES.txt` in the installation ZIP.
 
 ## 0.2.1
 
