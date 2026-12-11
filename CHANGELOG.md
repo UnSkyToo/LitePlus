@@ -1,31 +1,34 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.4.0
 
-- Equipment without a name suffix now prefers its current item-ID quote over older name-keyed prices. Exact attribute prices from daily searches are saved only after the same item's full name group resolves, while base quotes and other ready items still update immediately. Interrupted groups keep previous exact prices.
-- Backpack gold tooltips now default to the current faction and ruleset. Hold Shift to show all recorded characters and the account total; the tooltip updates while hovered. Existing records are preserved, and each character's faction is filled in on login. Older records with unknown faction or ruleset remain visible in the Shift view.
+### Unified backpack
 
-- Removed the LitePlus settings shortcut from the unified backpack title bar.
-- Auction scans collect item-ID prices even when names are not loaded. Equipment prefers exact variant prices and falls back to base-item reference prices under the same **Auction** label. Missing names no longer discard an item's base quote; old name-keyed prices remain compatible.
-- Recipe chat links now use the original recipe link for prices, supplemental item levels and equipment eligibility when native tooltip data points to the crafted item.
-- Holding Shift over outgoing mail attachments now uses the attachment quantity for both vendor and auction estimates, matching received mail.
+- Enable **Unified backpack** under **Settings → AddOns → LitePlus → Default windows** to use the new window with your usual bag keys and buttons, or open it with `/lpbags`. It is off by default. Drag the title to save its position across characters and reloads.
+- General-purpose bags share one grid, with profession and ammunition bags grouped by type below it. Bottom icons expand or collapse special sections, and tall inventories scroll. Search, sorting, currencies, item use, drag-and-drop and stack splitting are available in the same window.
+- Bag-button highlights follow the unified window. Enabling it respects bags already opened manually or by an NPC. Turning it off restores Blizzard's backpack, and changes to the toggle during combat take effect afterward.
 
-- The unified backpack groups general-purpose bags above profession and ammunition bags, merging each special type and keeping keys last. It follows Baganator's single-view spacing, Blizzard frame style and unlabeled dividers, with named bottom icons and scrolling for tall inventories. Existing reagent/keyring choices carry over to the per-type preferences.
-- Enabling the unified backpack preserves the existing manual or NPC-opened state. Native bag-bar highlights now follow the unified window and clear when it closes or the replacement is disabled.
+### Item tooltips and equipment scores
 
-- Completed commodity searches now update cached prices when Forever sends its item-less completion notification. Pending searches retain their item IDs and observation order, and clear when the auction house closes or price tracking is disabled.
+- **Enhanced item tooltips**, enabled by default, adds missing item levels and a stat-score comparison for each of your class's three talent trees. Scores use bundled wow-mcp leveling weights through level 59 and PvE weights at level 60. Gains are green, losses red and equal scores gray.
+- Scores estimate static attributes and weapon DPS. Set bonuses and triggered or on-use effects are outside the estimate.
+- Tooltip additions appear in a consistent order, with vendor and auction prices followed by equipment scores and character inventory. Recipe links use the recipe's own prices and item level.
 
-- The opt-in backpack now opens through normal bag keys and buttons, saves its dragged position, and restores native windows when disabled. It includes a sorting button beside the search field, a currency menu and the existing account-gold tooltip. Combat changes to the main toggle are deferred. Native item buttons retain use, drag/drop and stack splitting; closing cancels pending item refreshes and stops visual event updates.
+### Auction prices
 
-- Large auction scans read all listings, retry missing gear data by item ID independently of the listing queue, then make one final pass after a short wait. They retain usable base quotes and report incomplete variant coverage. A slow trickle of names no longer keeps the scan running for minutes. Scan diagnostics distinguish server waiting, initial reading, base-price coverage and skipped variant data.
-- Full scans no longer wait for an optional metadata-completeness flag after all required price fields are readable. Missing names can be resolved through the listing's item link. Failed scans are distinguished from successful cooldowns and retain a small outcome record for diagnosis.
-- Inventory tooltips list only positive recorded bag and bank quantities, combining them on one compact row when both contain the item.
-- Daily auction updates save ready items immediately while waiting only for unnamed items. Commodity prices update when initial or appended results complete a search.
-- **Show auction prices** adds Vendor and Auction rows to item tooltips, with Shift showing stack estimates and record times. Manually run a full `ReplicateItems` scan from the default auction house's title bar; its button displays the saved cooldown. Normal browsing and searches also update observed prices. Interrupted scans keep previous records, and random-suffix items keep separate prices.
-- Auction prices survive closing the auction house immediately after a response. Delayed item names preserve the original quote time, and same-second scans and searches follow their actual order. Repeated scan attempts no longer extend an existing cooldown. Recipe browse tips use the recipe's prices and level without showing its crafted item's equipment scores; native vendor price ranges remain intact.
-- Quest recommendations and map pins support quests that require a spell to remain unlearned, including the Camping 101 series. Learning the spell refreshes their availability.
-- Item tooltip additions use a fixed order: vendor and auction prices, equipment scores, then character inventory. Nonempty sections are separated by one blank line. Native item levels keep their original position; missing levels are added below the item name, above prices. Gain and loss percentages use green and red. One setting controls added item levels and the bundled wow-mcp scores.
-  Scores read the game's structured item stats, including mana regeneration aliases and combined spell power, damage and healing bonuses. Equivalent stat totals display a gray 0%.
+- **Show auction prices** is enabled by default. Tooltips show the last recorded reference price per item. Hold Shift over a known stack, including received and outgoing mail attachments, to see its estimated value and the quote time. Items without a recorded quote show **Unknown**.
+- Click **Scan prices** in the default auction house's title bar to start a manual full scan. Keep the auction house open until it finishes. The button displays progress, partial or failed results, and the approximately 15-minute account-wide cooldown. Normal browsing and searches also update observed prices.
+- Attribute-suffix equipment prefers its exact variant quote and can fall back to a base-item reference price. Ordinary equipment uses its current base-item quote first. Delayed names still allow base prices to update, while interrupted scans and unresolved variant groups preserve their previous records.
+
+### Character inventory
+
+- Backpack money tooltips now show characters from your current faction and ruleset by default. Hold Shift to include all recorded characters and the account total. Log in to each character to fill in faction information. Older records with unknown faction or ruleset remain visible in the Shift view.
+- Item tooltips show positive recorded bag and bank quantities together on each character's row. Bank counts continue to use the last complete snapshot from a bank visit.
+
+### Leveling zones and quest maps
+
+- Updated the Forever quest database, giving priority to QuestieDB's explicit values and using All The Things to fill missing information. Recommendations and map markers now handle quests that require a spell to remain unlearned, including the Camping 101 series.
+- Reduced repeated quest queries when browsing maps with collapsed quest-log headers, and reduced leveling-window refreshes when gaining XP.
 
 ## 0.3.0
 
