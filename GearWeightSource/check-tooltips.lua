@@ -1,0 +1,228 @@
+-- Run from the repository root with Lua 5.1. Exercise the actual tooltip callbacks.
+-- Raw-field fixtures follow Forever++ ItemStats.KEYS/Normalize at the commit in
+-- docs/forever-gear-weights.md; synthetic combinations check accumulation and units.
+local ns, items = {}, {}
+local locale, class, level, shown, worn, rows, onItem, onLevel
+local compareMethod, paired = 0, nil
+local secret, restricted = {}, {}
+local cached, loaded, rebuilds, usable = true, nil, 0, true
+function GetLocale() return locale end
+function UnitClass() return class, class end
+function UnitLevel() return level end
+function issecretvalue(value) return value == secret end
+function canaccesstable(value) return value ~= restricted end
+function wipe(value) for key in pairs(value) do value[key] = nil end end
+function CreateFrame()
+    return { SetScript = function() end, RegisterUnitEvent = function() end,
+        RegisterEvent = function() end, UnregisterAllEvents = function() end }
+end
+Enum = { ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
+    TooltipDataType = { Item = 0 }, TooltipDataLineType = { ItemLevel = 31 },
+    TooltipComparisonMethod = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 } }
+local function color(r, g, b) return { r = r, g = g, b = b, GetRGB = function() return r, g, b end } end
+NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR = color(1, 0.82, 0), color(1, 1, 1)
+LIGHTGRAY_FONT_COLOR, GREEN_FONT_COLOR, RED_FONT_COLOR = color(0.75, 0.75, 0.75), color(0, 1, 0), color(1, 0, 0)
+RAID_CLASS_COLORS = {}
+TooltipDataProcessor = {
+    AddTooltipPostCall = function(_, callback) onItem = callback end,
+    AddLinePostCall = function(_, callback) onLevel = callback end,
+}
+GameTooltip = {
+    IsForbidden = function() return false end, IsShown = function() return true end,
+    GetPrimaryTooltipData = function() return shown end,
+    GetProcessingTooltipInfo = function() return { tooltipData = shown } end,
+    RebuildFromTooltipInfo = function() rebuilds = rebuilds + 1 end,
+    AddLine = function(_, text) rows[#rows + 1] = { text } end,
+    AddDoubleLine = function(_, left, right, _, _, _, r, g, b) rows[#rows + 1] = { left, right, r, g, b } end,
+}
+ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
+C_Item = {
+    IsItemDataCachedByID = function() return cached end,
+    GetDetailedItemLevelInfo = function() return 60 end,
+    GetItemInfoInstant = function(link)
+        local item = items[link]
+        return 1, nil, nil, item.slot, nil, item.classID or 4, item.subclassID or 0
+    end,
+    GetItemStats = function(link) return items[link].stats end,
+}
+Item = { CreateFromItemLink = function() return { ContinueOnItemLoad = function(_, fn) loaded = fn end } end }
+C_PlayerInfo = { CanUseItem = function() return usable end }
+C_TooltipInfo = { GetHyperlink = function() error("Structured stats must not request tooltip text") end }
+C_TooltipComparison = { GetItemComparisonInfo = function()
+    return { item = worn, method = compareMethod, additionalItems = paired and { paired } or {} }
+end }
+
+local function item(link, stats, slot, classID, subclassID)
+    local data = { type = 0, hyperlink = link, slot = slot or "INVTYPE_HEAD",
+        classID = classID, subclassID = subclassID, stats = stats,
+        lines = { { leftText = "Unrecognized wording and punctuation / 未识别的描述" } } }
+    items[link] = data
+    return data
+end
+
+local function show(native)
+    rows = {}
+    if native then
+        GameTooltip:AddLine(ITEM_LEVEL:format(60))
+        onLevel(GameTooltip)
+    end
+    onItem(GameTooltip, shown)
+end
+
+local function result(tree, text, native)
+    local levelRow = native and 1 or 2
+    assert(#rows == levelRow + 4 and rows[levelRow][1] == ITEM_LEVEL:format(60), "item level and spec layout")
+    assert(rows[levelRow + 1][1] == " ", "one spacer before the compact spec rows")
+    local row = rows[levelRow + tree + 1]
+    assert(row[1] == ns.L.GEAR_SPECS[ns.GearWeights[class][tree].name], "spec order")
+    assert(row[2] == text, tostring(row[2]) .. " != " .. text)
+    return row
+end
+
+local function equivalent(label, raw, expected, weights, slot, classID, subclassID)
+    local profile = ns.GearWeights[class][1]
+    local original = profile[7]
+    profile[7] = weights
+    shown = item("candidate", raw, slot, classID, subclassID)
+    worn = item("equipped", expected, slot, classID, subclassID)
+    for _, native in ipairs({ false, true }) do
+        show(native)
+        local row = result(1, "0%", native)
+        assert(row[3] == row[4] and row[4] == row[5], label .. " equal color")
+    end
+    profile[7] = original
+end
+
+assert(loadfile("Data/GearWeights.lua"))("LitePlus", ns)
+for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
+    locale, level, class = client, 60, "PRIEST"
+    ITEM_LEVEL = locale == "enUS" and "Item Level %d" or "物品等级 %d"
+    assert(loadfile("Locales.lua"))("LitePlus", ns)
+    assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
+    ns.ItemTips.Initialize({})
+    equivalent("spell power adds damage and healing", {
+        ITEM_MOD_SPELL_POWER_SHORT = 2, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 3, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 4,
+    }, { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 5, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 6 }, { sp = 1, heal = 2, dmgheal = 3 })
+    equivalent("equal damage and healing", { ITEM_MOD_SPELL_POWER_SHORT = 7 },
+        { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 7, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 7 }, { dmgheal = 1 })
+    equivalent("healing and damage differ", {
+        ITEM_MOD_SPELL_HEALING_DONE_SHORT = 42, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 14,
+    }, { ITEM_MOD_INTELLECT_SHORT = 98 }, { sp = 1, heal = 2, int = 1 })
+    equivalent("mana regeneration alias", { ITEM_MOD_POWER_REGEN0_SHORT = 5 },
+        { ITEM_MOD_MANA_REGENERATION_SHORT = 5 }, { mp5 = 1 })
+    equivalent("mana regeneration contributions", { ITEM_MOD_POWER_REGEN0_SHORT = 2, ITEM_MOD_MANA_REGENERATION_SHORT = 3 },
+        { ITEM_MOD_MANA_REGENERATION_SHORT = 5 }, { mp5 = 1 })
+    equivalent("armor contributions", { RESISTANCE0_NAME = 34, ITEM_MOD_EXTRA_ARMOR_SHORT = 6 },
+        { RESISTANCE0_NAME = 40 }, { armor = 1 })
+    equivalent("zero base armor", { RESISTANCE0_NAME = 0, ITEM_MOD_EXTRA_ARMOR_SHORT = 6 },
+        { RESISTANCE0_NAME = 6 }, { armor = 1 })
+    equivalent("API shield block", { ITEM_MOD_BLOCK_VALUE_SHORT = 66 },
+        { ITEM_MOD_BLOCK_VALUE_SHORT = 66 }, { blockValue = 1 }, "INVTYPE_SHIELD")
+    equivalent("rating points stay points", {
+        ITEM_MOD_HIT_RATING_SHORT = 10, ITEM_MOD_CRIT_RATING_SHORT = 14, ITEM_MOD_EXPERTISE_RATING_SHORT = 10,
+        ITEM_MOD_HASTE_RATING_SHORT = 10, ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 7,
+        ITEM_MOD_DODGE_RATING_SHORT = 12, ITEM_MOD_PARRY_RATING_SHORT = 15, ITEM_MOD_BLOCK_RATING_SHORT = 5,
+    }, { ITEM_MOD_STRENGTH_SHORT = 83 },
+        { hitRating = 1, critRating = 1, expertise = 1, haste = 1, defense = 1, dodgeRating = 1,
+            parryRating = 1, blockRating = 1, str = 1 })
+    equivalent("independent school damage", {
+        ITEM_MOD_SPELL_POWER_SHORT = 3, ITEM_MOD_FIRE_DAMAGE_DONE_SHORT = 5, ITEM_MOD_FROST_DAMAGE_DONE_SHORT = 9,
+    }, { ITEM_MOD_INTELLECT_SHORT = 22 }, { dmgheal = 1, spFire = 2, spFrost = 1, int = 1 })
+    for _, weapon in ipairs({ { "INVTYPE_WEAPONMAINHAND", 0, "dps" }, { "INVTYPE_RANGED", 2, "rdps" },
+        { "INVTYPE_RANGEDRIGHT", 19, "wand" } }) do
+        equivalent("API weapon DPS", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 },
+            { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5, ITEM_MOD_STRENGTH_SHORT = 4 },
+            { [weapon[3]] = 1, str = 1 }, weapon[1], 2, weapon[2])
+    end
+    -- All weapon coefficients are nonzero to catch adding DPS through two paths.
+    equivalent("ranged DPS is counted once", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 },
+        { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5, ITEM_MOD_STRENGTH_SHORT = 36 },
+        { dps = 2, ohdps = 0.5, rdps = 9, wand = 13, str = 1 }, "INVTYPE_RANGED", 2, 2)
+    equivalent("wand DPS is counted once", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 9 },
+        { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 5, ITEM_MOD_STRENGTH_SHORT = 52 },
+        { dps = 2, ohdps = 0.5, rdps = 9, wand = 13, str = 1 }, "INVTYPE_RANGEDRIGHT", 2, 19)
+
+    local profile = ns.GearWeights.PRIEST[1]
+    local original = profile[7]
+    profile[7] = { str = 1, dps = 2, ohdps = 0.5 }
+    local main = item("main", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 10, ITEM_MOD_STRENGTH_SHORT = 4 },
+        "INVTYPE_WEAPONMAINHAND", 2)
+    local off = item("off", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 8, ITEM_MOD_STRENGTH_SHORT = 2 },
+        "INVTYPE_WEAPONOFFHAND", 2)
+    local two = item("two", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 12, ITEM_MOD_STRENGTH_SHORT = 6 },
+        "INVTYPE_2HWEAPON", 2)
+    -- Main 24 + off 6 = two-handed 30; each hand contributes once.
+    shown, worn, paired, compareMethod = two, main, off, 1
+    show(false)
+    result(1, "0%")
+    worn, paired = off, main
+    show(false)
+    result(1, "0%")
+    shown, worn, paired, compareMethod = off, two, main, 2
+    show(false)
+    result(1, "0%")
+    shown, worn, paired, compareMethod = main, two, off, 3
+    show(false)
+    result(1, "0%")
+    shown = off
+    worn = item("old-off", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 4 }, "INVTYPE_WEAPONOFFHAND", 2)
+    paired, compareMethod = nil, 0
+    show(false)
+    result(1, "+200%")
+    -- A zero off-hand coefficient must remain zero.
+    profile[7].ohdps = 0
+    worn.stats.ITEM_MOD_STRENGTH_SHORT = 1
+    show(false)
+    result(1, "+100%")
+    profile[7] = original
+
+    class = "WARRIOR"
+    shown = item("candidate", { ITEM_MOD_STRENGTH_SHORT = 15 })
+    worn = item("equipped", { ITEM_MOD_STRENGTH_SHORT = 10 })
+    shown.lines = restricted
+    show(false)
+    local positive = result(1, "+50%")
+    assert(positive[4] > positive[3], "gain is green")
+    shown.stats.ITEM_MOD_STRENGTH_SHORT = 5
+    show(false)
+    local negative = result(1, "-50%")
+    assert(negative[3] > negative[4], "loss is red")
+    local fury = ns.GearWeights.WARRIOR[2]
+    local previous = fury[7]
+    fury[7] = { str = 2.2, ap = 1 }
+    shown.stats, worn.stats = { ITEM_MOD_STRENGTH_SHORT = 25 }, { ITEM_MOD_ATTACK_POWER_SHORT = 55 }
+    show(false)
+    result(2, "0%")
+    fury[7] = previous
+
+    for _, bad in ipairs({ secret, restricted, { ITEM_MOD_STRENGTH_SHORT = secret } }) do
+        shown.stats = bad
+        show(false)
+        assert(#rows == 2, "unreadable stats must not produce a score")
+    end
+    shown.stats = nil
+    show(false)
+    assert(#rows == 2, "missing API table must not use text instead")
+    shown = item("missing-dps", {}, "INVTYPE_WEAPONMAINHAND", 2)
+    shown.lines = { { leftText = "装备：+20 攻击强度。" }, { leftText = "(100 damage per second)" } }
+    show(false)
+    assert(#rows == 2, "missing weapon DPS must not fall back to text")
+
+    shown = item("candidate", { ITEM_MOD_STRENGTH_SHORT = 15 })
+    worn = item("equipped", { ITEM_MOD_STRENGTH_SHORT = 10 })
+    cached = false
+    show(false)
+    assert(#rows == 0 and loaded, "pending item data")
+    cached = true
+    local before = rebuilds
+    loaded()
+    assert(rebuilds == before + 1, "ready data rebuilds the same tooltip")
+    show(false)
+    result(1, "+50%")
+    ns.ItemTips.SetEnabled(false)
+    show(false)
+    assert(#rows == 0, "disabled hook")
+    ns.ItemTips.Initialize({ showGearScore = false })
+    assert(ns.ItemTips.IsEnabled() == false, "saved false")
+end
+print("Passed API fields, native units, accumulation, weapon slots, restricted/loading data and tooltip layout in three locales.")

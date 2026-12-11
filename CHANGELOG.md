@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Quest recommendations and map pins support quests that require a spell to remain unlearned, including the Camping 101 series. Learning the spell refreshes their availability.
+- **Enhanced item tooltips** shows item level, a blank line, then consecutive comparison rows for the talent trees on usable equipment. Gain and loss percentages use green and red. One setting controls item levels and the bundled wow-mcp scores.
+  Scores read the game's structured item stats, including mana regeneration aliases and combined spell power, damage and healing bonuses. Equivalent stat totals display a gray 0%.
 
 ## 0.3.0
 

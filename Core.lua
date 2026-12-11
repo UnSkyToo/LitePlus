@@ -15,6 +15,7 @@ events:SetScript("OnEvent", function(self, _, loadedAddon)
     end
     ns.MovableBags.Initialize(LitePlusDB)
     ns.Inventory.Initialize(LitePlusDB)
+    ns.ItemTips.Initialize(LitePlusDB)
     ns.MinimapButton.Initialize(LitePlusDB)
     ns.LevelingWindow.Initialize(LitePlusDB)
     ns.QuestPins.Initialize(LitePlusDB)

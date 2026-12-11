@@ -19,6 +19,19 @@ local L = {
     TRACK_INVENTORY = "记录金币和物品数量",
     TRACK_INVENTORY_TOOLTIP = "在物品提示中查看背包和个人银行数量。打开银行时更新银行记录。鼠标移到背包底部的钱币上可查看各角色的金币。",
     QUANTITY = "数量",
+    ITEM_TIPS = "物品Tips增强",
+    ITEM_TIPS_HINT = "显示物品等级，并在可用装备下逐行显示本职业各专精的属性评分变化。1–59 级使用练级权重，60 级使用 PvE 权重。",
+    GEAR_NO_COMPARISON = "暂无可比较的装备",
+    GEAR_NO_BASE = "无基准分",
+    GEAR_SMALL_GAIN = "提升 <0.1%",
+    GEAR_SMALL_LOSS = "降低 <0.1%",
+    GEAR_SPECS = {
+        arms = "武器", fury = "狂暴", protection = "防护", holy = "神圣", retribution = "惩戒",
+        beastmastery = "野兽控制", marksmanship = "射击", survival = "生存", assassination = "刺杀",
+        combat = "战斗", subtlety = "敏锐", discipline = "戒律", shadow = "暗影", elemental = "元素",
+        enhancement = "增强", restoration = "恢复", arcane = "奥术", fire = "火焰", frost = "冰霜",
+        affliction = "痛苦", demonology = "恶魔学识", destruction = "毁灭", balance = "平衡", feral = "野性",
+    },
     BAGS_LABEL = "背包：",
     BANK_LABEL = "银行：",
     NOT_RECORDED = "未记录",
@@ -80,6 +93,20 @@ if locale == "enUS" or locale == "enGB" then
     L.TRACK_INVENTORY = "Track gold and item counts"
     L.TRACK_INVENTORY_TOOLTIP = "Show bag and personal bank counts in item tooltips. Visit the bank to update its record. Hover over the coins in your backpack to see each character's gold."
     L.QUANTITY = "Quantity"
+    L.ITEM_TIPS = "Enhanced item tooltips"
+    L.ITEM_TIPS_HINT = "Show item level and a stat-score change for each talent tree on usable equipment. Scores use leveling weights at levels 1–59 and PvE weights at level 60."
+    L.GEAR_NO_COMPARISON = "No equipment to compare"
+    L.GEAR_NO_BASE = "No baseline"
+    L.GEAR_SMALL_GAIN = "Gain <0.1%"
+    L.GEAR_SMALL_LOSS = "Loss <0.1%"
+    L.GEAR_SPECS = {
+        arms = "Arms", fury = "Fury", protection = "Protection", holy = "Holy", retribution = "Retribution",
+        beastmastery = "Beast Mastery", marksmanship = "Marksmanship", survival = "Survival",
+        assassination = "Assassination", combat = "Combat", subtlety = "Subtlety", discipline = "Discipline",
+        shadow = "Shadow", elemental = "Elemental", enhancement = "Enhancement", restoration = "Restoration",
+        arcane = "Arcane", fire = "Fire", frost = "Frost", affliction = "Affliction",
+        demonology = "Demonology", destruction = "Destruction", balance = "Balance", feral = "Feral",
+    }
     L.BAGS_LABEL = "Bags: "
     L.BANK_LABEL = "Bank: "
     L.NOT_RECORDED = "Not recorded"

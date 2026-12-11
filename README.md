@@ -43,6 +43,12 @@ The list counts each available or in-progress quest once, from three levels belo
 
 Enable **Move backpack and bank** under **Settings → AddOns → LitePlus**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears both. Individual bags keep their default layout.
 
+## Enhanced item tooltips
+
+Hover over an item to see its item level when available. On usable equipment, one blank line separates the item level from three consecutive rows showing your class's talent trees on the left and their estimated stat-score changes on the right. Gains are green, losses are red and equal scores are gray. When Blizzard already displays the item level, LitePlus places the blank line and scores below it.
+
+LitePlus reads static stats and weapon DPS from the game's item API and compares them with the game's primary comparison item, including the paired item for hand combinations. A missing comparison or zero baseline is shown as text. Set bonuses, triggered or on-use effects and attributes without a supported API mapping are outside the estimate. Scores use bundled wow-mcp weights for six leveling brackets through 59 and the PvE profile at 60. **Enhanced item tooltips** controls the whole feature under **Settings → AddOns → LitePlus → Default windows** and is enabled by default. [Weight source and update guide](docs/forever-gear-weights.md)
+
 ## Character inventory
 
 Log in to each character on the same WoW account to record their gold and carried items. Hover over an item to see who has it. Character names use their class colors once you have logged in with that character. The **Quantity** column uses the game's link color for the bag and bank labels and white for the numbers. Offline characters and bags that are still loading show their last recorded bag count when available.

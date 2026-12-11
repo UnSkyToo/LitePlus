@@ -22,6 +22,11 @@ directory run python -B QuestDBSource/build.py to regenerate Data/Quests.lua
 offline. See QuestDBSource/README.md in that archive for verification and
 refresh instructions.
 
+Section 5 describes the bundled equipment weights. In the same source archive,
+GearWeightSource/ contains the pinned JSON input, its checksum and the
+converter. Run python -B GearWeightSource/build.py --check from the source
+root to verify the offline build of Data/GearWeights.lua.
+
 World of Warcraft and related names are trademarks of Blizzard Entertainment.
 LitePlus is an independent addon.
 
@@ -193,6 +198,57 @@ The underlying World of Warcraft game data belongs to Blizzard Entertainment.
 MIT License
 
 Copyright (c) 2026 AllTheThings WoW Addon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+5. Forever equipment weights
+===========================
+
+Source: https://github.com/sam-dumont/wow-mcp/tree/ee81dfb0af9d86c3e19be5eefc4f279691b1ab38
+Upstream file: data/level-weights.json
+The wow-mcp authors distribute their work under GPLv3. See LICENSE.
+On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
+profiles and converted their weights and weapon-slot conventions to Lua.
+
+The pinned project's THIRD_PARTY.md credits the following inputs:
+- WoWSims Forever, Copyright (c) 2022 wowsims team, and WoWSims SoD,
+  Copyright (c) 2024 wowsims team. Both use the MIT permission notice
+  and warranty disclaimer reproduced in section 1 above.
+- The upstream authors measured healing and shield-tank performance using
+  the MIT-licensed Ltz-lab/forever-engine at commit
+  2b9a52954044456861edb12eb584e296fd44e40b.
+- cMaNGOS classic-db contributors (GPLv3) supplied reference creature and
+  character data. Forever client tables are game facts from Blizzard
+  Entertainment, accessed upstream via wago.tools.
+
+6. Forever++ item attribute mapping
+===================================
+
+Source: https://github.com/xIGBClutchIx/ForeverPlusPlus/tree/025753faff864311ff778539a12a42bf5ddf5f1c
+Reference files: ForeverPlusPlus/Lib/ItemStats.lua and tests/spec/items.lua
+On 2026-12-11 UnSkyToo adapted the API field mapping and accumulation rules
+for Modules/ItemTips.lua. LitePlus retains rating points for its wow-mcp
+weights and uses its own tooltip and comparison handling.
+
+MIT License
+
+Copyright (c) 2026 Cameron Weaver
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

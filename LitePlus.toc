@@ -9,8 +9,10 @@
 Core.lua
 Locales.lua
 Data\Quests.lua
+Data\GearWeights.lua
 Modules\MovableBags.lua
 Modules\Inventory.lua
+Modules\ItemTips.lua
 Modules\MinimapButton.lua
 Modules\LevelingZones.lua
 Modules\QuestRows.lua

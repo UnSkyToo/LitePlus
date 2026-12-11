@@ -6,6 +6,9 @@
 /Icon.png export-ignore
 /LitePlus-*.zip export-ignore
 /Data/Quests.lua text eol=lf
+/Data/GearWeights.lua text eol=lf
+/GearWeightSource/level-weights.json -text
+/GearWeightSource/snapshot.json text eol=lf
 /QuestDBSource/records.jsonl text eol=lf
 /LICENSE text eol=lf
 /NOTICES.txt text eol=lf export-subst
