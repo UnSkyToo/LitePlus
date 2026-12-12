@@ -21,6 +21,14 @@ function ns.GetPlayerName()
     return name
 end
 
+function ns.GetRealmKey()
+    if not RegionalUniqueNamesEnabled() then return GetRealmName() end
+    local pvp = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
+    if C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then return pvp and "RPPvP" or "RP" end
+    if pvp then return "PvP" end
+    return C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) and "HC" or "PvE"
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, _, loadedAddon)

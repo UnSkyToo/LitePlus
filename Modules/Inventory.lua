@@ -7,15 +7,11 @@ ns.Inventory = module
 local events = CreateFrame("Frame")
 local db, current
 local characterGUIDs, nameCounts = {}, {}
-local carried = {}
-for _, id in ipairs({ Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
-    Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }) do
-    carried[id] = true
-end
+local carried = ns.CarriedBags
 
 local pendingBags, requestedItems = {}, {}
 local fullBagScan, bagBatchPending, tooltipHooked
-local bankOpen, bankDirty, bankRetry
+local bankOpen, bankDirty, bankItemReady, bankRetry
 local goldTooltip, hoveredCoin, goldAnchor
 
 local function markCarriedBags()
@@ -70,8 +66,12 @@ local function readSlot(location, counts)
     if issecretvalue(exists) or exists == nil then return false end
     if not exists then return true end
     local id = C_Item.GetItemID(location)
-    if not issecretvalue(id) and id and not requestedItems[id] and not C_Item.IsItemDataCachedByID(id) then
-        requestedItems[id] = true
+    if issecretvalue(id) or not id then return false end
+    -- An ID requested for a carried bag can also block the bank snapshot.
+    if requestedItems[id] then
+        if not carried[location.bagID] then requestedItems[id] = "bank" end
+    elseif not C_Item.IsItemDataCachedByID(id) then
+        requestedItems[id] = carried[location.bagID] and "bags" or "bank"
         events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         C_Item.RequestLoadItemDataByID(id)
     end
@@ -79,12 +79,7 @@ local function readSlot(location, counts)
 end
 
 local function readContainer(bag)
-    local slots
-    if bag == Enum.BagIndex.Keyring then
-        slots = GetKeyRingSize()
-    else
-        slots = C_Container.GetContainerNumSlots(bag)
-    end
+    local slots = ns.GetBagSize(bag)
     if issecretvalue(slots) or not slots or (slots == 0 and not isEmptyBagSlot(bag)) then return end
     local counts, location, complete = {}, { bagID = bag }, true
     for slot = 1, slots do
@@ -116,10 +111,27 @@ local function readContainers(ids)
     return complete and updates or nil
 end
 
-local function countItem(containers, id)
+local function countItem(containers, id, subset)
     local count = 0
-    for _, counts in pairs(containers) do count = count + (counts[id] or 0) end
+    for bag in pairs(subset or containers) do
+        local counts = containers[bag]
+        if counts then count = count + (counts[id] or 0) end
+    end
     return count
+end
+
+local function bankCount(record, id)
+    -- Preserve older bank totals until this character's next successful bank scan.
+    if record.bankTabs then return countItem(record.bankTabs, id) end
+    return record.bank and record.bank[id] or 0
+end
+
+local function refreshQuantity(tooltip, updates, bank)
+    local id = ns.ItemTips.GetShownItemID(tooltip)
+    if type(id) ~= "number" then return end
+    -- Compare just the replaced bags. Blizzard coalesces requests until the tooltip's next update.
+    local previous = bank and bankCount(current, id) or countItem(current.bags, id, updates)
+    if countItem(updates, id) ~= previous then tooltip:RefreshDataNextUpdate() end
 end
 
 local function characterName(record)
@@ -217,62 +229,59 @@ local function stopBankRetry()
     end
 end
 
-local function scanBank()
-    if not bankOpen or not bankDirty then return end
+local function scanBank(startRetry)
+    if not bankOpen then return end
+    if startRetry then stopBankRetry() end
     local tabs = C_Bank.CanViewBank(Enum.BankType.Character) and purchasedTabs()
     local bank = tabs and readContainers(tabs)
     if bank then
+        refreshQuantity(GameTooltip, bank, true)
+        refreshQuantity(ItemRefTooltip, bank, true)
         current.bankTabs, current.bank = bank, nil
-        bankDirty = false
         stopBankRetry()
-    elseif not bankRetry then
+    elseif startRetry then
         -- Purchased pages can finish loading without another inventory event.
-        bankRetry = C_Timer.NewTicker(0.5, scanBank, 8)
+        local remaining = 8
+        bankRetry = C_Timer.NewTicker(0.5, function()
+            scanBank()
+            remaining = remaining - 1
+            -- Release an exhausted ticker so a later bank change gets its own retry window.
+            if remaining == 0 then bankRetry = nil end
+        end, remaining)
     end
 end
 
 local function scanBags()
     -- Before batch end, only a full scan can include both sides of a bag transfer.
-    if next(pendingBags) and (fullBagScan or not bagBatchPending) then
-        local backpack = C_Container.GetContainerNumSlots(Enum.BagIndex.Backpack)
-        local bags
-        if not issecretvalue(backpack) and backpack and backpack > 0 then
-            bags = readContainers(pendingBags)
-        end
-        if bags then
-            for bag, counts in pairs(bags) do current.bags[bag] = counts end
-            fullBagScan = false
-            if not bagBatchPending then wipe(pendingBags) end
-        end
-    end
+    if not next(pendingBags) or (bagBatchPending and not fullBagScan) then return end
+    local backpack = ns.GetBagSize(Enum.BagIndex.Backpack)
+    if issecretvalue(backpack) or not backpack or backpack <= 0 then return end
+    local bags = readContainers(pendingBags)
+    if not bags then return end
+    refreshQuantity(GameTooltip, bags)
+    refreshQuantity(ItemRefTooltip, bags)
+    for bag, counts in pairs(bags) do current.bags[bag] = counts end
+    fullBagScan = false
+    if not bagBatchPending then wipe(pendingBags) end
 end
 
 local function scan()
     events:SetScript("OnUpdate", nil)
     scanBags()
-    scanBank()
-end
-
-local function regionalRuleset()
-    local pvp = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
-    if C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then return pvp and "RPPvP" or "RP" end
-    if pvp then return "PvP" end
-    return C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) and "HC" or "PvE"
+    if bankDirty or bankItemReady then
+        -- A load completion can finish a snapshot even after the four-second window.
+        -- Only a bank change starts a new window.
+        local changed = bankDirty
+        bankDirty, bankItemReady = false, false
+        scanBank(changed)
+    end
 end
 
 local function refreshCharacter()
     local guid = UnitGUID("player")
-    local name, surname = UnitName("player")
-    if issecretvalue(guid) or issecretvalue(name) or not guid or not name or name == "" then return end
-    local realm
-    if RegionalUniqueNamesEnabled() then
-        if not issecretvalue(surname) and surname and surname ~= "" then
-            name = name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
-        end
-        realm = regionalRuleset()
-    else
-        realm = GetRealmName()
-    end
+    local name = ns.GetPlayerName()
+    if issecretvalue(guid) or not guid or not name then return end
+    local realm = ns.GetRealmKey()
     current = db.characters[guid] or { bags = {} }
     db.characters[guid] = current
     local _, classFile = UnitClass("player")
@@ -315,11 +324,10 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         return
     elseif event == "BANKFRAME_CLOSED" then
         stopBankRetry()
-        bankOpen, bankDirty = false, false
+        bankOpen, bankDirty, bankItemReady = false, false, false
         bagBatchPending = true
         markCarriedBags()
     elseif event == "BANKFRAME_OPENED" then
-        stopBankRetry()
         bankOpen, bankDirty = true, true
     elseif event == "BAG_CONTAINER_UPDATE" then
         markCarriedBags()
@@ -328,24 +336,28 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         if not bankOpen or (event == "BANK_TABS_CHANGED" and (issecretvalue(arg) or arg ~= Enum.BankType.Character)) then return end
         bankDirty = true
     elseif event == "BAG_UPDATE" then
-        if not issecretvalue(arg) and carried[arg] then
+        if issecretvalue(arg) or type(arg) ~= "number" then return end
+        if carried[arg] then
             pendingBags[arg] = true
             bagBatchPending = true
+        elseif bankOpen and arg >= Enum.BagIndex.CharacterBankTab_1 and arg <= Enum.BagIndex.CharacterBankTab_9 then
+            bankDirty = true
         end
         return -- Coalesce individual container notifications until BAG_UPDATE_DELAYED.
     elseif event == "BAG_UPDATE_DELAYED" then
         bagBatchPending = false
         scanBags()
-        bankDirty = bankOpen
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         if issecretvalue(arg) or not requestedItems[arg] then return end
+        local source = requestedItems[arg]
         requestedItems[arg] = nil
         if not next(requestedItems) then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
         if issecretvalue(success) or not success then return end
+        if bankOpen and source == "bank" then bankItemReady = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
         updateMoney()
     end
-    if bankDirty or next(pendingBags) then events:SetScript("OnUpdate", scan) end
+    if bankDirty or bankItemReady or next(pendingBags) then events:SetScript("OnUpdate", scan) end
 end)
 
 local function quantityText(label, count)
@@ -353,22 +365,13 @@ local function quantityText(label, count)
     return LINK_FONT_COLOR:WrapTextInColorCode(label) .. WHITE_FONT_COLOR:WrapTextInColorCode(tostring(count))
 end
 
-function module.AddItemTooltip(tooltip, data)
-    if not db or not db.enabled or (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden()
-        or issecretvalue(data) or not data or not canaccesstable(data) then return end
-    local primary = tooltip:GetPrimaryTooltipData()
-    if issecretvalue(primary) or primary ~= data then return end
-    local id = data.id
-    if issecretvalue(id) or type(id) ~= "number" then return end
+function module.AddItemTooltip(tooltip, id)
+    if not db or not db.enabled or issecretvalue(id) or type(id) ~= "number" then return end
     local listed = false
     for _, guid in ipairs(characterGUIDs) do
         local record = db.characters[guid]
         local bags = next(record.bags) and countItem(record.bags, id)
-        -- Preserve older bank totals until this character's next successful bank scan.
-        local bank
-        if record.bankTabs then bank = countItem(record.bankTabs, id)
-        elseif record.bank then bank = record.bank[id] or 0 end
-        local bagText, bankText = quantityText(L.BAGS_LABEL, bags), quantityText(L.BANK_LABEL, bank)
+        local bagText, bankText = quantityText(L.BAGS_LABEL, bags), quantityText(L.BANK_LABEL, bankCount(record, id))
         local quantities = bagText or bankText
         if bagText and bankText then quantities = bagText .. "  " .. bankText end
         if quantities then
@@ -389,11 +392,7 @@ function module.DeleteCharacter(guid)
     indexCharacters()
     EventRegistry:TriggerEvent("LitePlus.InventoryCharactersChanged")
     refreshBagGold()
-    for _, tooltip in ipairs({ GameTooltip, ItemRefTooltip }) do
-        if not tooltip:IsForbidden() and tooltip:IsShown() then
-            tooltip:RebuildFromTooltipInfo()
-        end
-    end
+    ns.ItemTips.RefreshTooltips()
 end
 
 function module.GetCharacterRows()
@@ -428,7 +427,8 @@ function module.SetEnabled(enabled)
     events:SetScript("OnUpdate", nil)
     wipe(pendingBags)
     wipe(requestedItems)
-    current, bankOpen, bankDirty, fullBagScan, bagBatchPending = nil, false, false, false, false
+    current, bankOpen, bankDirty, bankItemReady = nil, false, false, false
+    fullBagScan, bagBatchPending = false, false
     if not enabled then ns.ItemTips.RefreshTooltips(); return end
     if not tooltipHooked then
         EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", hookBagMoneyButtons)

@@ -5,9 +5,7 @@ ns.ItemTips = module
 
 local db, hooked, pricesActive
 local waiting = {}
-local nativeLevel = {}
-local priceRows = {}
-local nativeVendor = {}
+local rendering = {}
 local events = CreateFrame("Frame")
 local method = Enum.TooltipComparisonMethod
 local ranged = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
@@ -43,27 +41,22 @@ local function itemLink(item)
     if not issecretvalue(link) and type(link) == "string" and link ~= "" then return link end
 end
 
+-- Recipe chat and browse tips may link their crafted item in tooltip data.
+local function sourceItem(info)
+    if not readable(info) or issecretvalue(info.getterName) or not readable(info.getterArgs) then return end
+    local arg = info.getterArgs[1]
+    if issecretvalue(arg) then return end
+    if info.getterName == "GetHyperlink" and type(arg) == "string" then
+        local id = C_Item.GetItemInfoInstant(arg)
+        if issecretvalue(id) or (type(id) == "number" and id > 0) then return id, arg end
+    elseif info.getterName == "GetItemKey" and type(arg) == "number" and arg > 0 then
+        return arg
+    end
+end
 
 -- A chat link or its equipped comparison can still be loading on the first hover.
-local function readyLink(tooltip, primary, source)
-    local link = itemLink(source)
+local function readyLink(tooltip, primary, link)
     if not link then return end
-    -- Recipe chat and browse tips may link their crafted item in tooltip data.
-    -- Normalize the primary item once for both prices and equipment comparisons.
-    local info = tooltip:GetProcessingTooltipInfo()
-    if source == primary and readable(info) and not issecretvalue(info.getterName)
-        and readable(info.getterArgs) and not issecretvalue(info.getterArgs[1]) then
-        local arg = info.getterArgs[1]
-        if info.getterName == "GetHyperlink" and type(arg) == "string" then
-            local id = C_Item.GetItemInfoInstant(arg)
-            if issecretvalue(id) then return end
-            if type(id) == "number" and id > 0 then link = arg end
-        elseif info.getterName == "GetItemKey" and type(arg) == "number" then
-            local linkID = C_Item.GetItemInfoInstant(link)
-            if issecretvalue(linkID) then return end
-            if linkID ~= arg then link = "item:" .. arg end
-        end
-    end
     local cached = C_Item.IsItemDataCachedByID(link)
     if issecretvalue(cached) then return end
     if cached then return link end
@@ -74,18 +67,43 @@ local function readyLink(tooltip, primary, source)
     end
     request = { link = link, primary = primary }
     waiting[tooltip] = request
-    Item:CreateFromItemLink(link):ContinueOnItemLoad(function()
+    Item:CreateFromItemLink(link):ContinueOnItemLoad(function(_, success)
         if waiting[tooltip] ~= request then return end
         waiting[tooltip] = nil
+        -- Forever also runs item callbacks on failure. Rebuilding would request the same link again.
+        if issecretvalue(success) or not success then return end
         if not (db.showGearScore or ns.AuctionPrices.IsEnabled()) or tooltip:IsForbidden() or not tooltip:IsShown() then return end
         local shown = tooltip:GetPrimaryTooltipData()
         if not issecretvalue(shown) and shown == request.primary then tooltip:RebuildFromTooltipInfo() end
     end)
 end
 
+-- Share the resolved item only for the duration of this tooltip's line callbacks.
+local function primaryItem(tooltip, data)
+    local item = rendering[tooltip]
+    if item and item.data == data then return item end
+    item = { data = data }
+    rendering[tooltip] = item
+    local id, original = sourceItem(tooltip:GetProcessingTooltipInfo())
+    if issecretvalue(id) or issecretvalue(data.id) then return item end
+    item.id = id or data.id
+    if not db.showGearScore and not pricesActive then return item end
+    local link = itemLink(data)
+    if not link then return item end
+    if original then
+        link = original
+    elseif id then
+        local linkID = C_Item.GetItemInfoInstant(link)
+        if issecretvalue(linkID) then return item end
+        if linkID ~= id then link = "item:" .. id end
+    end
+    item.link = readyLink(tooltip, data, link)
+    return item
+end
+
 local function readItem(tooltip, primary, comparison, candidateLink)
     local source = comparison or primary
-    local link = candidateLink or readyLink(tooltip, primary, source)
+    local link = candidateLink or readyLink(tooltip, primary, itemLink(source))
     if not link or issecretvalue(source.overrideItemLevel) then return end
     local id, _, _, equipLoc, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
     if issecretvalue(id) or not id or issecretvalue(equipLoc) or issecretvalue(classID) or issecretvalue(subclassID)
@@ -174,22 +192,20 @@ local function changeText(new, old)
     return "-" .. amount .. "%", RED_FONT_COLOR
 end
 
-local function addItemLevel(tooltip, data, spacer)
-    if not readable(data) or issecretvalue(data.id) or issecretvalue(data.overrideItemLevel) then return end
-    local link = readyLink(tooltip, data, data)
-    if not link then return end
+local function addItemLevel(tooltip, item, spacer)
+    local data, link = item.data, item.link
+    if not link or issecretvalue(data.id) or issecretvalue(data.overrideItemLevel) then return end
     local itemLevel = data.overrideItemLevel
     if not itemLevel or itemLevel <= 0 then itemLevel = C_Item.GetDetailedItemLevelInfo(link) end
     if issecretvalue(itemLevel) or type(itemLevel) ~= "number" or itemLevel <= 0 then return end
     if spacer then tooltip:AddLine(" ") end
     tooltip:AddLine(ITEM_LEVEL:format(itemLevel), NORMAL_FONT_COLOR:GetRGB())
-    return true
+    item.hasLevel = true
 end
 
-local function addItemScores(tooltip, data)
-    if not readable(data) or issecretvalue(data.id) or issecretvalue(data.overrideItemLevel) then return end
-    local link = readyLink(tooltip, data, data)
-    if not link then return end
+local function addItemScores(tooltip, item)
+    local data, link = item.data, item.link
+    if not link or issecretvalue(data.id) or issecretvalue(data.overrideItemLevel) then return end
     local level, class = UnitLevel("player"), select(2, UnitClass("player"))
     if issecretvalue(level) or issecretvalue(class) or not level or level < 1 or level > 60 then return end
     local profiles = ns.GearWeights[class]
@@ -231,27 +247,26 @@ local function addItemScores(tooltip, data)
     end
 end
 
-local function activeTooltip(tooltip)
-    return db.showGearScore and (tooltip == GameTooltip or tooltip == ItemRefTooltip) and not tooltip:IsForbidden()
+local function primaryLine(tooltip)
+    if (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden() then return end
+    local info, data = tooltip:GetProcessingTooltipInfo(), tooltip:GetPrimaryTooltipData()
+    if readable(info) and readable(data) and not issecretvalue(info.tooltipData) and info.tooltipData == data
+        and not issecretvalue(data.type) and data.type == Enum.TooltipDataType.Item then
+        return primaryItem(tooltip, data)
+    end
 end
 
 -- Place a missing level below the native item name, before prices. Look ahead
 -- at typed lines so a native level later in the same tooltip remains untouched.
 local function afterItemName(tooltip)
-    if not activeTooltip(tooltip) then return end
-    local info, primary = tooltip:GetProcessingTooltipInfo(), tooltip:GetPrimaryTooltipData()
-    if not readable(info) or not readable(primary) or issecretvalue(info.tooltipData) or info.tooltipData ~= primary
-        or issecretvalue(primary.type) or primary.type ~= Enum.TooltipDataType.Item
-        or nativeLevel[tooltip] == primary or not readable(primary.lines) then return end
-    for _, line in ipairs(primary.lines) do
+    if not db.showGearScore then return end
+    local item = primaryLine(tooltip)
+    if not item or item.hasLevel or not readable(item.data.lines) then return end
+    for _, line in ipairs(item.data.lines) do
         if not readable(line) or issecretvalue(line.type) then return end
         if line.type == Enum.TooltipDataLineType.ItemLevel then return end
     end
-    if addItemLevel(tooltip, primary) then nativeLevel[tooltip] = primary end
-end
-
-local function priceTooltip(tooltip)
-    return ns.AuctionPrices.IsEnabled() and (tooltip == GameTooltip or tooltip == ItemRefTooltip) and not tooltip:IsForbidden()
+    addItemLevel(tooltip, item)
 end
 
 local function stackCount(tooltip)
@@ -275,103 +290,91 @@ local function stackCount(tooltip)
     return 1
 end
 
-local function getPriceRows(tooltip, data)
-    if not readable(data) then return end
-    local link = readyLink(tooltip, data, data)
-    if not link then return end
+local function readPrices(tooltip, item)
+    local link = item.link
+    if not link or item.count then return end
     local name, _, _, _, _, _, _, _, _, _, vendor, _, _, binding = C_Item.GetItemInfo(link)
-    local id = C_Item.GetItemInfoInstant(link)
+    local id = item.id or C_Item.GetItemInfoInstant(link)
     if issecretvalue(name) or type(name) ~= "string" or issecretvalue(id) or not id
         or issecretvalue(vendor) or issecretvalue(binding) then return end
-    local canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
-    local count = IsShiftKeyDown() and stackCount(tooltip) or 1
-    return { data = data, vendor = vendor, auction = canAuction and ns.AuctionPrices.GetPrice(id, name),
-        canAuction = canAuction, count = count, shift = IsShiftKeyDown() }
+    item.vendor, item.shift = vendor, IsShiftKeyDown()
+    item.count = item.shift and stackCount(tooltip) or 1
+    item.canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
+    if item.canAuction then item.auction = ns.AuctionPrices.GetPrice(id, name) end
 end
 
 local function beforeVendorPrice(tooltip, lineData)
-    if not priceTooltip(tooltip) then return end
-    if not readable(lineData) or issecretvalue(lineData.price) or issecretvalue(lineData.maxPrice)
+    if not pricesActive or not readable(lineData) or issecretvalue(lineData.price) or issecretvalue(lineData.maxPrice)
         or (lineData.maxPrice and lineData.maxPrice > 0) then return end
-    local info = tooltip:GetProcessingTooltipInfo()
-    local primary = tooltip:GetPrimaryTooltipData()
-    if not readable(info) or not readable(primary) or issecretvalue(info.tooltipData) or info.tooltipData ~= primary
-        or issecretvalue(primary.type) or primary.type ~= Enum.TooltipDataType.Item then return end
-    local rows = getPriceRows(tooltip, primary)
-    if rows and type(rows.vendor) == "number" and rows.vendor > 0 then
-        -- Consume only a readable primary sell-price line, then draw both prices
-        -- together below. Other money lines (such as merchant purchase costs) stay native.
-        priceRows[tooltip] = rows
-        return true
-    end
+    local item = primaryLine(tooltip)
+    if not item then return end
+    readPrices(tooltip, item)
+    return type(item.vendor) == "number" and item.vendor > 0
 end
 
 local function afterVendorPrice(tooltip, lineData)
-    if not priceTooltip(tooltip) or not readable(lineData) or tooltip.isShopping then return end
+    if not pricesActive or not readable(lineData) or tooltip.isShopping then return end
     if not issecretvalue(lineData.price) and lineData.price == nil then return end
-    local info, primary = tooltip:GetProcessingTooltipInfo(), tooltip:GetPrimaryTooltipData()
-    if readable(info) and readable(primary) and not issecretvalue(info.tooltipData) and info.tooltipData == primary then
-        nativeVendor[tooltip] = primary
-    end
+    local item = primaryLine(tooltip)
+    if item then item.nativeVendor = true end
 end
 
-local function addPrices(tooltip, data)
-    local keptVendor = nativeVendor[tooltip] == data
-    nativeVendor[tooltip] = nil
-    if not priceTooltip(tooltip) then priceRows[tooltip] = nil; return end
-    local rows = priceRows[tooltip]
-    priceRows[tooltip] = nil
-    if not rows or rows.data ~= data then rows = getPriceRows(tooltip, data) end
-    if not rows then return end
-    local hasVendor = not keptVendor and type(rows.vendor) == "number" and rows.vendor > 0
-    if not hasVendor and not rows.canAuction then return end
+local function addPrices(tooltip, item)
+    readPrices(tooltip, item)
+    local hasVendor = not item.nativeVendor and type(item.vendor) == "number" and item.vendor > 0
+    if not hasVendor and not item.canAuction then return end
     tooltip:AddLine(" ")
     local function add(label, amount)
-        if rows.count > 1 then label = L.AUCTION_STACK:format(label, rows.count) end
-        local value = amount and GetMoneyString(math.floor(amount * rows.count), true) or L.AUCTION_UNKNOWN
+        if item.count > 1 then label = L.AUCTION_STACK:format(label, item.count) end
+        local value = amount and GetMoneyString(math.floor(amount * item.count), true) or L.AUCTION_UNKNOWN
         tooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
     end
-    if hasVendor then add(L.AUCTION_VENDOR, rows.vendor) end
-    if rows.canAuction then
-        add(L.AUCTION_PRICE, rows.auction and rows.auction.price)
-        if rows.shift and rows.auction then
-            tooltip:AddLine(L.AUCTION_PRICE_TIME:format(date("%Y-%m-%d %H:%M", rows.auction.updated)), 0.75, 0.75, 0.75)
+    if hasVendor then add(L.AUCTION_VENDOR, item.vendor) end
+    if item.canAuction then
+        add(L.AUCTION_PRICE, item.auction and item.auction.price)
+        if item.shift and item.auction then
+            tooltip:AddLine(L.AUCTION_PRICE_TIME:format(date("%Y-%m-%d %H:%M", item.auction.updated)), 0.75, 0.75, 0.75)
         end
     end
 end
 
 -- Observe levels Blizzard draws so the fallback can avoid duplicating them.
 local function afterLevelLine(tooltip)
-    if not activeTooltip(tooltip) then return end
-    local info = tooltip:GetProcessingTooltipInfo()
-    if not readable(info) then return end
-    local data, primary = info.tooltipData, tooltip:GetPrimaryTooltipData()
-    if not readable(data) or issecretvalue(primary) or data ~= primary or issecretvalue(data.type)
-        or data.type ~= Enum.TooltipDataType.Item or nativeLevel[tooltip] == data then return end
-    nativeLevel[tooltip] = data
+    if not db.showGearScore then return end
+    local item = primaryLine(tooltip)
+    if item then item.hasLevel = true end
 end
 
 local function afterItem(tooltip, data)
+    if not db.showGearScore and not pricesActive and not ns.Inventory.IsEnabled() then return end
     if (tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip) or tooltip:IsForbidden() or not readable(data) then return end
     local primary = tooltip:GetPrimaryTooltipData()
     if issecretvalue(primary) or data ~= primary then return end
-    local hasLevelLine = nativeLevel[tooltip] == data
-    nativeLevel[tooltip] = nil
-    if db.showGearScore and not hasLevelLine then addItemLevel(tooltip, data, true) end
-    addPrices(tooltip, data)
-    if db.showGearScore then addItemScores(tooltip, data) end
-    ns.Inventory.AddItemTooltip(tooltip, data)
+    local item = primaryItem(tooltip, data)
+    rendering[tooltip] = nil
+    if db.showGearScore and not item.hasLevel then addItemLevel(tooltip, item, true) end
+    if pricesActive then addPrices(tooltip, item) end
+    if db.showGearScore then addItemScores(tooltip, item) end
+    ns.Inventory.AddItemTooltip(tooltip, item.id)
+end
+
+local function shownItem(tooltip)
+    if not tooltip or tooltip:IsForbidden() or not tooltip:IsShown() then return end
+    local data = tooltip:GetPrimaryTooltipData()
+    if readable(data) and not issecretvalue(data.type) and data.type == Enum.TooltipDataType.Item then return data end
+end
+
+function module.GetShownItemID(tooltip)
+    local data = shownItem(tooltip)
+    if not data or issecretvalue(data.id) then return end
+    local id = sourceItem(tooltip:GetPrimaryTooltipInfo())
+    if not issecretvalue(id) then return id or data.id end
 end
 
 local function refreshTooltips()
     if not db then return end
     for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
-        if not tip:IsForbidden() and tip:IsShown() then
-            local data = tip:GetPrimaryTooltipData()
-            if readable(data) and not issecretvalue(data.type) and data.type == Enum.TooltipDataType.Item then
-                tip:RebuildFromTooltipInfo()
-            end
-        end
+        if shownItem(tip) then tip:RebuildFromTooltipInfo() end
     end
 end
 module.RefreshTooltips = refreshTooltips
@@ -401,8 +404,7 @@ end
 
 function module.RefreshPrices()
     if not db then return end
-    wipe(priceRows)
-    wipe(nativeVendor)
+    wipe(rendering)
     if pricesActive ~= ns.AuctionPrices.IsEnabled() then updateHooks() end
     refreshTooltips()
 end
@@ -417,7 +419,7 @@ function module.SetEnabled(enabled)
     updateHooks()
     if not enabled then
         wipe(waiting)
-        wipe(nativeLevel)
+        wipe(rendering)
     end
     if changed then refreshTooltips() end
 end

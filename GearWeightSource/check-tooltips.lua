@@ -3,11 +3,12 @@
 -- docs/forever-gear-weights.md; synthetic combinations check accumulation and units.
 local ns, items = {}, {}
 ns.AuctionPrices = { IsEnabled = function() return false end }
-ns.Inventory = { AddItemTooltip = function() end }
+ns.Inventory = { IsEnabled = function() return false end, AddItemTooltip = function() end }
 local locale, class, level, shown, worn, rows, onItem, onLevel
 local compareMethod, paired = 0, nil
 local secret, restricted = {}, {}
 local cached, loaded, rebuilds, usable = true, nil, 0, true
+local primaryChecks = 0
 function GetLocale() return locale end
 function UnitClass() return class, class end
 function UnitLevel() return level end
@@ -40,7 +41,10 @@ GameTooltip = {
 }
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
 C_Item = {
-    IsItemDataCachedByID = function() return cached end,
+    IsItemDataCachedByID = function(link)
+        if link == shown.hyperlink then primaryChecks = primaryChecks + 1 end
+        return cached
+    end,
     GetDetailedItemLevelInfo = function() return 60 end,
     GetItemInfoInstant = function(link)
         local item = items[link]
@@ -65,11 +69,13 @@ end
 
 local function show(native)
     rows = {}
+    primaryChecks = 0
     if native then
         GameTooltip:AddLine(ITEM_LEVEL:format(60))
         onLevel(GameTooltip)
     end
     onItem(GameTooltip, shown)
+    assert(primaryChecks == (ns.ItemTips.IsEnabled() and 1 or 0), "resolve the primary item once per render")
 end
 
 local function result(tree, text, native)
@@ -217,9 +223,14 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     cached = false
     show(false)
     assert(#rows == 0 and loaded, "pending item data")
-    cached = true
     local before = rebuilds
-    loaded()
+    loaded(1, false)
+    assert(rebuilds == before, "failed loads must not start another tooltip request")
+    loaded = nil
+    show(false)
+    assert(loaded, "a new hover can retry the failed item")
+    cached = true
+    loaded(1, true)
     assert(rebuilds == before + 1, "ready data rebuilds the same tooltip")
     show(false)
     result(1, "+50%")
