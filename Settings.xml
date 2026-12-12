@@ -1,4 +1,17 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="LitePlusSettingsNoteTemplate" mixin="LitePlusSettingsNoteMixin" virtual="true">
+        <Size y="30"/>
+        <Layers>
+            <Layer level="ARTWORK">
+                <FontString parentKey="Text" inherits="GameFontDisableSmall" justifyH="LEFT" justifyV="TOP" wordwrap="true">
+                    <Anchors>
+                        <Anchor point="TOPLEFT" x="37"/>
+                        <Anchor point="TOPRIGHT" x="-20"/>
+                    </Anchors>
+                </FontString>
+            </Layer>
+        </Layers>
+    </Frame>
     <Frame name="LitePlusCharacterRowTemplate" virtual="true">
         <Size y="20"/>
         <Layers>
@@ -20,8 +33,8 @@
             </Button>
         </Frames>
     </Frame>
-    <Frame name="LitePlusCharacterListTemplate" mixin="LitePlusCharacterListMixin" virtual="true">
-        <Size y="202"/>
+    <EventFrame name="LitePlusCharacterListTemplate" mixin="LitePlusCharacterListMixin" enableMouse="false" virtual="true">
+        <Size y="90"/>
         <Layers>
             <Layer level="ARTWORK">
                 <FontString parentKey="Title" inherits="GameFontNormal">
@@ -31,10 +44,9 @@
         </Layers>
         <Frames>
             <Frame parentKey="Inset" inherits="InsetFrameTemplate">
-                <Size x="320"/>
                 <Anchors>
                     <Anchor point="TOPLEFT" x="37" y="-22"/>
-                    <Anchor point="BOTTOMLEFT" x="37"/>
+                    <Anchor point="BOTTOMRIGHT" x="-20"/>
                 </Anchors>
                 <Layers>
                     <Layer level="OVERLAY">
@@ -60,5 +72,5 @@
             </Frame>
         </Frames>
         <Scripts><OnLoad method="OnLoad"/></Scripts>
-    </Frame>
+    </EventFrame>
 </Ui>

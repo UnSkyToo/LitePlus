@@ -1,7 +1,7 @@
 local _, ns = ...
 local L = ns.L
 
-local module = { defaultEnabled = false }
+local module = { defaultEnabled = true }
 ns.Backpack = module
 
 local COLUMNS, BUTTON_SIZE, SPACING = 12, 37, 4

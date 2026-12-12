@@ -2,6 +2,16 @@ local _, ns = ...
 local L = ns.L
 local categoryID
 
+local function characterListHeight(count)
+    return 30 + math.max(3, math.min(6, count)) * 20
+end
+
+LitePlusSettingsNoteMixin = {}
+
+function LitePlusSettingsNoteMixin:Init(initializer)
+    self.Text:SetText(initializer:GetName())
+end
+
 local deleteDialog = "LitePlusDeleteInventoryCharacter"
 StaticPopupDialogs[deleteDialog] = {
     text = L.DELETE_CHARACTER_CONFIRM,
@@ -64,6 +74,7 @@ end
 
 function LitePlusCharacterListMixin:Refresh()
     local rows = ns.Inventory.GetCharacterRows()
+    self:SetHeight(characterListHeight(#rows))
     self.Inset.Empty:SetShown(#rows == 0)
     self.Inset.ScrollBox:SetDataProvider(CreateDataProvider(rows), true)
 end
@@ -87,13 +98,12 @@ end
 
 function ns.RegisterSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(ns.addonName)
-    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.MINIMAP))
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.MAPS_AND_LEVELING))
     local minimap = ns.MinimapButton
     local showButton = Settings.RegisterProxySetting(category, "LitePlus_ShowMinimapButton", Settings.VarType.Boolean,
         L.SHOW_MINIMAP_BUTTON, minimap.defaultEnabled, minimap.IsEnabled, minimap.SetEnabled)
     Settings.CreateCheckbox(category, showButton, L.MINIMAP_BUTTON_HINT .. "\n" .. L.MINIMAP_DRAG_HINT)
 
-    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.LEVELING_ZONES))
     local zones = ns.LevelingWindow
     local showZones = Settings.RegisterProxySetting(category, "LitePlus_LevelingZones", Settings.VarType.Boolean,
         L.SHOW_LEVELING_ZONES, zones.defaultEnabled, zones.IsEnabled, zones.SetEnabled)
@@ -104,20 +114,21 @@ function ns.RegisterSettings()
         L.SHOW_QUEST_PINS, pins.defaultEnabled, pins.IsEnabled, pins.SetEnabled)
     Settings.CreateCheckbox(category, showPins, L.QUEST_PINS_HINT)
 
-    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.DEFAULT_WINDOWS))
-    local bags = ns.MovableBags
-    local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,
-        L.MOVE_BAGS, bags.defaultEnabled, bags.IsEnabled, bags.SetEnabled)
-    Settings.CreateCheckbox(category, toggle, L.MOVE_BAGS_TOOLTIP)
-    layout:AddInitializer(CreateSettingsButtonInitializer(L.BAG_POSITIONS, L.RESET_POSITIONS, bags.ResetPositions, nil, true))
-
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.BAGS_AND_BANK))
     local backpack = ns.Backpack
     local preview = Settings.RegisterProxySetting(category, "LitePlus_BackpackPreview", Settings.VarType.Boolean,
         L.BACKPACK_PREVIEW, backpack.defaultEnabled, backpack.IsEnabled, backpack.SetEnabled)
-    Settings.CreateCheckbox(category, preview, L.BACKPACK_PREVIEW_HINT)
-    layout:AddInitializer(CreateSettingsButtonInitializer(L.BACKPACK_PREVIEW, L.OPEN_BACKPACK_PREVIEW,
-        backpack.Toggle, L.BACKPACK_PREVIEW_HINT, true))
+    layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(preview, L.OPEN_BACKPACK_PREVIEW,
+        backpack.Toggle, nil, false, L.BACKPACK_PREVIEW_HINT))
 
+    local bags = ns.MovableBags
+    local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,
+        L.MOVE_BAGS, bags.defaultEnabled, bags.IsEnabled, bags.SetEnabled)
+    layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(toggle, L.RESET_POSITIONS,
+        bags.ResetPositions, nil, false, L.MOVE_BAGS_TOOLTIP .. "\n" .. L.BAG_POSITIONS_HINT))
+    layout:AddInitializer(Settings.CreateElementInitializer("LitePlusSettingsNoteTemplate", { name = L.BAG_POSITIONS_HINT }))
+
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.ITEM_TOOLTIPS))
     local tips = ns.ItemTips
     local itemTips = Settings.RegisterProxySetting(category, "LitePlus_ItemTips", Settings.VarType.Boolean,
         L.ITEM_TIPS, tips.defaultEnabled, tips.IsEnabled, tips.SetEnabled)
@@ -133,7 +144,12 @@ function ns.RegisterSettings()
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,
         L.TRACK_INVENTORY, inventory.defaultEnabled, inventory.IsEnabled, inventory.SetEnabled)
     Settings.CreateCheckbox(category, tracking, L.TRACK_INVENTORY_TOOLTIP)
-    layout:AddInitializer(Settings.CreateElementInitializer("LitePlusCharacterListTemplate", { name = L.CHARACTER_RECORDS }))
+    local characters = Settings.CreateElementInitializer("LitePlusCharacterListTemplate", { name = L.CHARACTER_RECORDS })
+    function characters:GetExtent()
+        return characterListHeight(#inventory.GetCharacterRows())
+    end
+    layout:AddInitializer(characters)
+    layout:AddInitializer(Settings.CreateElementInitializer("LitePlusSettingsNoteTemplate", { name = L.CHARACTER_RECORDS_HINT }))
     Settings.RegisterAddOnCategory(category)
     categoryID = category:GetID()
 end
