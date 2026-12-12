@@ -260,7 +260,7 @@ local function attach(window, frame)
     frame:HookScript("OnSizeChanged", queuePosition)
 end
 
-local function refresh()
+function module.Refresh()
     events:UnregisterAllEvents()
     if options.enabled or InCombatLockdown() then
         events:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -301,7 +301,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, addon)
     if event ~= "ADDON_LOADED" or addon == "Blizzard_UIPanels_Game" then
-        refresh()
+        module.Refresh()
     end
 end)
 
@@ -316,7 +316,7 @@ function module.Initialize(db)
     if type(options.positions) ~= "table" then
         options.positions = {}
     end
-    refresh()
+    module.Refresh()
 end
 
 function module.IsEnabled()
@@ -328,11 +328,11 @@ function module.SetEnabled(enabled)
     if not enabled then
         stopMoving(false)
     end
-    refresh()
+    module.Refresh()
 end
 
 function module.ResetPositions()
     stopMoving(false)
     wipe(options.positions)
-    refresh()
+    module.Refresh()
 end

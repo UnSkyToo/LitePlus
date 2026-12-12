@@ -5,6 +5,8 @@
 - Reorganized settings into **Maps and leveling**, **Bags and bank**, **Item tooltips**, and **Character inventory**. **Open backpack** and **Reset positions** now sit beside their corresponding toggles, with a note clarifying that resetting positions only affects Blizzard's backpack and bank.
 - Widened the recorded-character list and sized it for three to six visible rows, with scrolling for longer lists. Added a reminder that pausing tracking preserves records and deletion requires confirmation.
 - **Unified backpack** is now enabled by default for new settings. Existing enabled and disabled preferences are preserved.
+- Fixed stale backpack icons during item loading. Each item refreshes only its own slots when ready. Locks, cooldowns, search and quest markers update independently.
+- Restored title-bar dragging when switching back to Blizzard's combined backpack after combat.
 
 ## 0.4.0
 

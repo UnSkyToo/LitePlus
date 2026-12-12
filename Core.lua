@@ -2,6 +2,25 @@ local addonName, ns = ...
 
 ns.addonName = addonName
 
+ns.CarriedBagIDs = { Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
+    Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }
+ns.CarriedBags = {}
+for _, bag in ipairs(ns.CarriedBagIDs) do ns.CarriedBags[bag] = true end
+
+function ns.GetBagSize(bag)
+    if bag == Enum.BagIndex.Keyring then return GetKeyRingSize() end
+    return C_Container.GetContainerNumSlots(bag)
+end
+
+function ns.GetPlayerName()
+    local name, surname = UnitName("player")
+    if issecretvalue(name) or not name or name == "" then return end
+    if RegionalUniqueNamesEnabled() and not issecretvalue(surname) and surname and surname ~= "" then
+        return name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
+    end
+    return name
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent", function(self, _, loadedAddon)

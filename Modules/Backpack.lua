@@ -11,13 +11,11 @@ local WIDTH, FOOTER_HEIGHT = GRID_WIDTH + 30, 81
 local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
 local options, window, templatesReady, active, hooked, hiddenParent
 local moving, forwarding, pendingAction, layoutReady
-local buttons, visibleButtons, snapshot, requestedItems, nativeParents = {}, {}, {}, {}, {}
+local buttons, layoutButtons, readyButtons = {}, {}, {}
+local snapshot, requestedItems, itemLoads, nativeParents = {}, {}, {}, {}
 local refresh, applyState
 
-local bags = { Enum.BagIndex.Backpack, Enum.BagIndex.Bag_1, Enum.BagIndex.Bag_2,
-    Enum.BagIndex.Bag_3, Enum.BagIndex.Bag_4, Enum.BagIndex.ReagentBag, Enum.BagIndex.Keyring }
-local carried = {}
-for _, bag in ipairs(bags) do carried[bag] = true end
+local bags, carried = ns.CarriedBagIDs, ns.CarriedBags
 
 -- Container subclasses, with the dedicated reagent slot as the generic fallback.
 local special = {
@@ -66,12 +64,8 @@ local function stopMoving()
 end
 
 local function updateTitle()
-    local name, surname = UnitName("player")
-    if issecretvalue(name) or not name or name == "" then return end
-    if RegionalUniqueNamesEnabled() and not issecretvalue(surname) and surname and surname ~= "" then
-        name = name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
-    end
-    window:SetTitle(L.BACKPACK_TITLE:format(name))
+    local name = ns.GetPlayerName()
+    if name then window:SetTitle(L.BACKPACK_TITLE:format(name)) end
 end
 
 local function updateMoney()
@@ -107,9 +101,7 @@ end
 local function readLayout()
     local state, groups, byKind = {}, {}, {}
     for _, bag in ipairs(bags) do
-        local count
-        if bag == Enum.BagIndex.Keyring then count = GetKeyRingSize()
-        else count = C_Container.GetContainerNumSlots(bag) end
+        local count = ns.GetBagSize(bag)
         if issecretvalue(count) or type(count) ~= "number" or (bag == Enum.BagIndex.Backpack and count == 0) then return end
         local kind, icon = 0
         if count > 0 then kind, icon = bagKind(bag) end
@@ -186,7 +178,7 @@ local function getSection(group)
 end
 
 local function layout(state, groups)
-    wipe(visibleButtons)
+    wipe(layoutButtons)
     for _, section in pairs(window.Sections) do
         section.frame:Hide()
         if section.button then section.button:Hide(); section.divider:Hide() end
@@ -205,6 +197,7 @@ local function layout(state, groups)
             local button = CreateFrame("ItemButton", nil, group.parent, "ContainerFrameItemButtonTemplate")
             button:SetID(slot)
             button:SetSize(BUTTON_SIZE, BUTTON_SIZE)
+            button.litePlusItem = Item:CreateFromBagAndSlot(bag, slot)
             group[slot] = button
         end
         for _, button in ipairs(group) do button:Hide() end
@@ -238,8 +231,7 @@ local function layout(state, groups)
                     button:ClearAllPoints()
                     button:SetPoint("TOPLEFT", section.frame, "TOPLEFT",
                         (index % COLUMNS) * STRIDE, -math.floor(index / COLUMNS) * STRIDE)
-                    button:Show()
-                    visibleButtons[#visibleButtons + 1] = button
+                    layoutButtons[#layoutButtons + 1] = button
                     index = index + 1
                 end
             end
@@ -258,6 +250,100 @@ local function layout(state, groups)
     applyPosition()
 end
 
+local function cancelItemLoads()
+    for _, load in pairs(itemLoads) do load.cancel() end
+    wipe(itemLoads)
+end
+
+local function enumerateLoadingSlots(load)
+    return ipairs(load.buttons)
+end
+
+local function itemLoaded(id, success)
+    if issecretvalue(id) then return end
+    local load = itemLoads[id]
+    itemLoads[id] = nil
+    if not load or issecretvalue(success) or not success or not window:IsVisible() then return end
+    -- A move can precede BAG_UPDATE_DELAYED. Never show a button for a different item.
+    for _, button in ipairs(load.buttons) do
+        local current = button.litePlusItem:GetItemID()
+        if issecretvalue(current) or current ~= id then queueRefresh(); return end
+    end
+    -- The native renderer enumerates only this item's slots, even for a split stack.
+    ContainerFrameMixin.UpdateItems(load)
+    for _, button in ipairs(load.buttons) do
+        readyButtons[#readyButtons + 1] = button
+        button:Show()
+    end
+end
+
+local function updateItems()
+    wipe(readyButtons)
+    for _, load in pairs(itemLoads) do wipe(load.buttons) end
+    for _, button in ipairs(layoutButtons) do
+        -- The item follows its slot. Never leave the previous icon clickable during a load.
+        local item = button.litePlusItem
+        local ready = item:IsItemDataCached()
+        if issecretvalue(ready) then ready = nil end
+        if ready then
+            readyButtons[#readyButtons + 1] = button
+            button:Show()
+        else
+            hideTooltip(button)
+            button:Hide()
+            local id = ready == false and item:GetItemID()
+            if not issecretvalue(id) and type(id) == "number" and id > 0 then
+                local load = itemLoads[id]
+                if not load then
+                    load = { buttons = {}, EnumerateValidItems = enumerateLoadingSlots }
+                    itemLoads[id] = load
+                end
+                load.buttons[#load.buttons + 1] = button
+            end
+        end
+    end
+    ContainerFrameMixin.UpdateItems(window)
+    for id, load in pairs(itemLoads) do
+        if #load.buttons == 0 then
+            load.cancel()
+            itemLoads[id] = nil
+        elseif not load.cancel then
+            load.cancel = load.buttons[1].litePlusItem:ContinueWithCancelOnItemLoad(itemLoaded)
+        end
+    end
+end
+
+local function updateQuestItems(self)
+    self:SetScript("OnUpdate", nil)
+    for _, button in ipairs(readyButtons) do
+        local info = C_Container.GetContainerItemQuestInfo(button:GetBagID(), button:GetID())
+        if not issecretvalue(info) and info and canaccesstable(info)
+            and canaccessallvalues(info.isQuestItem, info.questID, info.isActive) then
+            button:UpdateQuestItem(info.isQuestItem, info.questID, info.isActive)
+        end
+    end
+end
+
+local function onWindowEvent(self, event, bag, slot)
+    if event == "ITEM_LOCK_CHANGED" then
+        if issecretvalue(bag) or issecretvalue(slot) or not slot then return end
+        local button = buttons[bag] and buttons[bag][slot]
+        if not button or not button:IsVisible() then return end
+        local info = C_Container.GetContainerItemInfo(bag, slot)
+        if not issecretvalue(info) and info and canaccesstable(info) and not issecretvalue(info.isLocked) then
+            SetItemButtonDesaturated(button, info.isLocked)
+        end
+    elseif event == "BAG_UPDATE_COOLDOWN" then
+        ContainerFrameMixin.UpdateCooldowns(self)
+    elseif event == "INVENTORY_SEARCH_UPDATE" then
+        BaseContainerFrameMixin.UpdateSearchResults(self)
+    elseif event == "QUEST_LOG_UPDATE" then
+        self:SetScript("OnUpdate", updateQuestItems)
+    elseif event == "PLAYER_MONEY" then
+        updateMoney()
+    end
+end
+
 local function updateControls()
     if not window then return end
     local enabled = not InCombatLockdown()
@@ -272,7 +358,6 @@ refresh = function()
     events:SetScript("OnUpdate", nil)
     if not active or not window then return false end
     updateControls()
-    window:CancelRefresh()
     local state, groups = readLayout()
     if not state then window:Hide(); return false end
     for _, bag in ipairs(bags) do
@@ -284,7 +369,8 @@ refresh = function()
         layout(state, groups)
     end
     if window:IsShown() then
-        ContainerFrameMixin.AddItemsForRefresh(window)
+        window:SetScript("OnUpdate", nil)
+        updateItems()
         updateMoney()
     end
     return true
@@ -345,9 +431,7 @@ local function createWindow()
     applyPosition()
     table.insert(UISpecialFrames, "LitePlusBackpack")
 
-    window.EnumerateValidItems = function() return ipairs(visibleButtons) end
-    window.CancelRefresh = ContainerFrameMixin.CancelRefresh
-    window.UpdateItems = ContainerFrameMixin.UpdateItems
+    window.EnumerateValidItems = function() return ipairs(readyButtons) end
     window.Sections = {}
     window.ScrollBox = CreateFrame("Frame", nil, window, "WowScrollBox")
     window.ScrollBar = CreateFrame("EventFrame", nil, window, "MinimalScrollBar")
@@ -390,7 +474,6 @@ local function createWindow()
     window.Search:HookScript("OnTextChanged", function(self)
         if window:IsShown() and not self:IsInIMECompositionMode() then
             C_Container.SetItemSearch(self:GetText())
-            queueRefresh()
         end
     end)
     window.Search:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
@@ -401,9 +484,7 @@ local function createWindow()
     moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
     moneyButton:SetScript("OnLeave", function(self) ns.Inventory.HideGoldTooltip(self) end)
     moneyButton:SetScript("OnHide", function(self) ns.Inventory.HideGoldTooltip(self) end)
-    window:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_MONEY" then updateMoney() else queueRefresh() end
-    end)
+    window:SetScript("OnEvent", onWindowEvent)
     window:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_OPEN)
         for _, event in ipairs({ "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "INVENTORY_SEARCH_UPDATE",
@@ -415,7 +496,9 @@ local function createWindow()
     window:SetScript("OnHide", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
         window:UnregisterAllEvents()
-        window:CancelRefresh()
+        window:SetScript("OnUpdate", nil)
+        cancelItemLoads()
+        wipe(readyButtons)
         stopMoving()
         window.Search:ClearFocus()
         window.Search:SetText("")
@@ -436,8 +519,7 @@ local function queueNativeAction(action)
         pendingAction = nil
         if not active then return end
         if action == "close" or (action == "toggle" and window:IsShown()) then
-            window:Hide()
-            closeNativeBags()
+            if window:IsShown() then window:Hide() else closeNativeBags() end
         elseif ContainerFrame_AllowedToOpenBags() then
             if refresh() then window:Show() else closeNativeBags(); print(L.BACKPACK_PREVIEW_WAIT) end
         end
@@ -487,6 +569,7 @@ applyState = function()
             if frame:GetParent() == hiddenParent then frame:SetParent(parent) end
         end
         wipe(nativeParents)
+        ns.MovableBags.Refresh()
         wipe(requestedItems)
         events:SetScript("OnUpdate", nil)
     end
