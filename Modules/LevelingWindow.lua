@@ -405,7 +405,7 @@ local function createButton()
     badgeFill:AddMaskTexture(badgeMask)
     button.badge = badgeFrame:CreateFontString(nil, "OVERLAY", "NumberFontNormal")
     -- NumberFontNormal's visible digits sit below the center of its line box.
-    button.badge:SetPoint("CENTER", badgeFrame, "CENTER", 0, 2)
+    button.badge:SetPoint("CENTER", badgeFrame, "CENTER", 0, 1)
     button.badge:SetTextColor(1, 1, 1)
     button.badge:SetText("–")
     button:SetScript("OnEnter", showButtonTip)
