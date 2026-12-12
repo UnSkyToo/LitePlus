@@ -43,7 +43,8 @@ end
 
 LitePlusCharacterListMixin = {}
 
-function LitePlusCharacterListMixin:OnLoad()
+function LitePlusCharacterListMixin:OnListLoad()
+    self:OnLoad_Intrinsic()
     self.Title:SetText(L.CHARACTER_RECORDS)
     self.Inset.Empty:SetText(L.NO_CHARACTER_RECORDS)
     local view = CreateScrollBoxListLinearView()

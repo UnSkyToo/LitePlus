@@ -33,7 +33,8 @@
             </Button>
         </Frames>
     </Frame>
-    <EventFrame name="LitePlusCharacterListTemplate" mixin="LitePlusCharacterListMixin" enableMouse="false" virtual="true">
+    <!-- Forever 71346 fails to load scroll targets after an EventFrame is nested in a virtual EventFrame. -->
+    <Frame name="LitePlusCharacterListTemplate" mixin="EventFrameMixin, LitePlusCharacterListMixin" enableMouse="false" virtual="true">
         <Size y="90"/>
         <Layers>
             <Layer level="ARTWORK">
@@ -71,6 +72,9 @@
                 </Frames>
             </Frame>
         </Frames>
-        <Scripts><OnLoad method="OnLoad"/></Scripts>
-    </EventFrame>
+        <Scripts>
+            <OnLoad method="OnListLoad"/>
+            <OnSizeChanged method="OnSizeChanged_Intrinsic"/>
+        </Scripts>
+    </Frame>
 </Ui>
