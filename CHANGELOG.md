@@ -1,16 +1,24 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.4.1
 
-- Reorganized settings into **Maps and leveling**, **Bags and bank**, **Item tooltips**, and **Character inventory**. **Open backpack** and **Reset positions** now sit beside their corresponding toggles, with a note clarifying that resetting positions only affects Blizzard's backpack and bank.
-- Widened the recorded-character list and sized it for three to six visible rows, with scrolling for longer lists. Added a reminder that pausing tracking preserves records and deletion requires confirmation.
-- **Unified backpack** is now enabled by default for new settings. Existing enabled and disabled preferences are preserved.
-- Fixed stale backpack icons during item loading. Each item refreshes only its own slots when ready. Locks, cooldowns, search and quest markers update independently.
-- Restored title-bar dragging when switching back to Blizzard's combined backpack after combat.
-- Fixed missed bank updates after an earlier retry timed out, including item data that arrives late while the bank stays open. Moving items between carried bags no longer triggers a full bank scan.
-- Open item links now refresh when recorded quantities change. Failed item loads no longer trigger repeated tooltip requests. Recipe links and auction tooltips also use the recipe's own inventory counts.
-- Excluded two Legacy rewards from map pins and leveling recommendations because LitePlus cannot verify their Legacy Point requirements.
-- Auction scans with no usable prices now report failure and keep the previous full scan time. The saved count excludes quotes superseded by newer observations.
+### Backpack and settings
+
+- **Unified backpack** is now on by default for new installations. If you already turned it off, LitePlus keeps that choice.
+- **Settings → AddOns → LitePlus** now groups options under **Maps and leveling**, **Bags and bank**, **Item tooltips**, and **Character inventory**. **Open backpack** and **Reset positions** sit beside their respective toggles. Resetting positions affects only Blizzard's backpack and bank.
+- The recorded character list now uses the full width of the settings page and grows from three to six rows before scrolling.
+- While an item loads, its slot stays hidden and cannot be clicked. Other slots, locks, cooldowns, search results, and quest markers continue to update.
+- Fixed title-bar dragging when switching back to Blizzard's combined backpack after combat.
+
+### Inventory and item tooltips
+
+- Bank counts now refresh when delayed item data arrives while the bank is open, even after an earlier retry timed out. Moving items between bags no longer triggers a full bank scan.
+- Open item links refresh when recorded quantities change. Recipe links and auction tooltips show how many copies of the recipe you own. Failed item loads no longer trigger repeated tooltip requests.
+
+### Auction prices and leveling
+
+- Full scans with no usable prices now show **Scan incomplete** and keep the previous successful scan time. The saved count includes only quotes actually written, so newer prices received during a scan take precedence.
+- Removed two Legacy rewards from map markers and leveling recommendations because LitePlus cannot verify their Legacy Point requirements.
 
 ## 0.4.0
 

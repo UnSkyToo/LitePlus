@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: LitePlus
 ## IconTexture: Interface\AddOns\LitePlus\Media\MinimapIcon.png
-## Version: 0.4.0
+## Version: 0.4.1
 ## Notes: Small tweaks for World of Warcraft: Forever.
 ## AllowLoadGameType: camelot
 ## SavedVariables: LitePlusDB
