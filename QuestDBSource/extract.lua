@@ -107,6 +107,18 @@ local function att()
                             "learnedAt","qss","qgs","providers","description"}) do
                         row[key] = node[key]
                     end
+                    -- A shared starter's spawns can belong to different quests on different maps.
+                    if node.coords then
+                        local map, points = next(node.coords)
+                        if map and next(points) and not next(node.coords, map) then
+                            if not node.qgs and node.providers and #node.providers == 1
+                                    and node.providers[1][1] == "o" then
+                                row.objectStart = {node.providers[1][2], map}
+                            elseif node.qgs and #node.qgs == 1 and not node.providers then
+                                row.npcStartMap = map
+                            end
+                        end
+                    end
                     local rows = quests[node.id] or {}
                     rows[#rows + 1] = row
                     quests[node.id] = rows
@@ -158,7 +170,8 @@ local function questie()
     runtime.loadCorrections(db, flavor)
     db.Corrections.ApplyStaticToEntities("Quest", baseline, flavor, db.Corrections.OWNER)
     local fields = {1,2,4,5,6,7,12,13,15,16,17,18,19,20,21,22,23,24,25,27,30,31,32,33,34,35,36}
-    local modified, npcAreas, starterSpawns = {}, {}, {}
+    local modified, npcAreas = {}, {}
+    local starterSpawns, starterFactions, starterObjects = {}, {}, {}
     local equal = dofile("generator/lib.lua").deepEqual
     for id, row in pairs(rows) do
         -- Finisher data describes geography; it does not establish eligibility.
@@ -172,7 +185,14 @@ local function questie()
                 end
                 if index == 2 and npc then
                     starterSpawns[npcID] = npc[7]
+                    starterFactions[npcID] = npc[13] -- friendlyToFaction
                 end
+            end
+        end
+        for _, objectID in pairs(row[2] and row[2][2] or {}) do
+            local object = loaded.Object.entities[objectID]
+            if object then
+                starterObjects[objectID] = {questStarts=object[2], spawns=object[4]}
             end
         end
         for _, key in ipairs(fields) do
@@ -216,7 +236,7 @@ local function questie()
     end
     local enums = db.Enum.byExpansion.Forever
     return {quests=rows, modified=modified, baseXP=baseXP, traceXP=xp.db, maps=maps, dungeons=dungeonAreas, npcAreas=npcAreas,
-            starterSpawns=starterSpawns, mapAreas=mapAreas,
+            starterSpawns=starterSpawns, starterFactions=starterFactions, starterObjects=starterObjects, mapAreas=mapAreas,
             raceBits=db.Enum.raceMaskById, alliance=enums.raceKeys.ALL_ALLIANCE,
             horde=enums.raceKeys.ALL_HORDE, classes=enums.classKeys or db.Enum.byExpansion.Classic.classKeys}
 end

@@ -143,7 +143,7 @@ local function refreshPins()
     refreshTimer = nil
     if not watching or InCombatLockdown() then return end
     local mapID = map:GetMapID()
-    -- The offline index contains only regional UiMapIDs and one-time NPC starts.
+    -- The offline index groups one-time NPC and object pickups by regional UiMapID.
     local points = not issecretvalue(mapID) and ns.QuestPickups[mapID]
     local player = points and model.ReadQuestEligibility(true)
     if not player then
@@ -157,7 +157,7 @@ local function refreshPins()
         if pin then wipe(pin.quests) end
         for i = 3, #point do
             local id = point[i]
-            if model.CanPickUp(id, player) then
+            if model.CanPickUp(id, player, point.races and point.races[id]) then
                 pin = pin or createPin(index)
                 table.insert(pin.quests, id)
             end

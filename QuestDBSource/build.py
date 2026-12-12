@@ -34,10 +34,14 @@ def check_row(qid, row):
         points = row["pickupPoints"]
         require(isinstance(points, list) and points and not row.get("flags", 0) & 1, "invalid pickupPoints")
         for point in points:
-            require(isinstance(point, list) and len(point) == 3 and type(point[0]) is int
-                    and all(type(v) in (int, float) and 0 <= v <= 100 for v in point[1:]), "invalid pickup point")
+            require(isinstance(point, list) and len(point) in (3, 4) and type(point[0]) is int
+                    and all(type(v) in (int, float) and 0 <= v <= 100 for v in point[1:3]), "invalid pickup point")
+            if len(point) == 4:
+                mask = point[3]
+                require(type(mask) is int and mask > 0 and mask & row.get("race", mask) == mask, "pickup race mask")
             require("startMap" not in row or point[0] == row["startMap"], "pickup point outside startMap")
-        require(list(map(tuple, points)) == sorted(set(map(tuple, points))), "unsorted or duplicate pickup points")
+        positions = [tuple(point[:3]) for point in points]
+        require(positions == sorted(set(positions)), "unsorted or duplicate pickup points")
     for key in ("preAll", "preAny", "excl"):
         if key in row:
             ids = row[key]
@@ -97,8 +101,9 @@ def literal(value):
 def index_pickups(rows):
     by_map = defaultdict(dict)
     for qid in sorted(rows):
-        for map_id, x, y in rows[qid].get("pickupPoints", []):
-            by_map[map_id].setdefault((x, y), []).append(qid)
+        for point in rows[qid].get("pickupPoints", []):
+            map_id, x, y = point[:3]
+            by_map[map_id].setdefault((x, y), {})[qid] = point[3] if len(point) == 4 else None
     return by_map
 
 
@@ -127,11 +132,16 @@ def render(rows, header):
                 token = race_aliases.get(value, str(value)) if source == "race" else literal(value)
                 fields.append(f"{key}={token}")
         lines.append(f"    [{qid}]={{{', '.join(fields)}}},")
-    lines.extend(["}", "", "-- Per regional UiMapID: {xPercent, yPercent, questID, ...}", "ns.QuestPickups = {"])
+    lines.extend(["}", "", "-- Per regional UiMapID: {xPercent, yPercent, questID, ...}. Optional races[questID] limits this point.",
+                  "ns.QuestPickups = {"])
     for map_id, points in sorted(index_pickups(rows).items()):
         lines.append(f"    [{map_id}]={{")
         for (x, y), quests in sorted(points.items()):
-            lines.append(f"        {literal([x, y, *quests])},")
+            fields = [str(x), str(y), *map(str, quests)]
+            masks = [f"[{qid}]={race_aliases.get(mask, mask)}" for qid, mask in quests.items() if mask is not None]
+            if masks:
+                fields.append("races={" + ", ".join(masks) + "}")
+            lines.append("        {" + ", ".join(fields) + "},")
         lines.append("    },")
     return ("\n".join(lines + ["}", ""])).encode("utf-8")
 

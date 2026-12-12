@@ -32,26 +32,27 @@
   "releasedIDs": 4135,
   "mapCount": 49,
   "pickupPins": {
-    "quests": 3580,
+    "quests": 3855,
     "maps": 49,
-    "locations": 1514,
+    "locations": 1773,
     "withoutPoints": {
       "repeatable": 215,
-      "no single NPC starter": 320,
-      "no verified regional coordinates": 20
+      "no verified regional coordinates": 20,
+      "no verified regional object coordinates": 13,
+      "no NPC or object starter": 32
     }
   },
-  "bothEndpointMaps": 3590,
-  "crossMapTurnIns": 722,
+  "bothEndpointMaps": 3761,
+  "crossMapTurnIns": 757,
   "fieldCounts": {
     "lv": 4135,
     "minLv": 4135,
     "mapID": 4135,
-    "startMap": 3706,
+    "startMap": 3928,
     "endMap": 3841,
-    "race": 3061,
+    "race": 3062,
     "excl": 2308,
-    "pickupPoints": 3580,
+    "pickupPoints": 3855,
     "xp": 3785,
     "preAny": 2427,
     "flags": 410,
@@ -75,14 +76,18 @@
       "Q.fix": 212
     },
     "startMap": {
-      "Q.npcSpawn": 3706
+      "Q.npcSpawn": 3716,
+      "Q.objectSpawn": 209,
+      "Q.objectSpawn+A": 2,
+      "Q.npcSpawn+A": 1
     },
     "endMap": {
       "Q.npcSpawn": 3841
     },
     "race": {
       "Q.base": 2112,
-      "Q.fix": 949
+      "Q.fix": 949,
+      "Q.npcFaction": 1
     },
     "excl": {
       "Q.base": 1566,
@@ -90,7 +95,11 @@
       "Q.base+Q.fix": 31
     },
     "pickupPoints": {
-      "Q.npcSpawn": 3580
+      "Q.npcSpawn": 3636,
+      "Q.objectSpawn": 213,
+      "Q.npcSpawn+Q.objectSpawn": 3,
+      "Q.objectSpawn+A": 2,
+      "Q.npcSpawn+A": 1
     },
     "xp": {
       "Q.trace": 3504,

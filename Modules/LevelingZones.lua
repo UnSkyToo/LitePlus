@@ -188,9 +188,10 @@ local function canAccept(q, level, player)
     return true
 end
 
-function model.CanPickUp(id, player)
+function model.CanPickUp(id, player, pickupRace)
     local q = quests[id]
-    return q and not player.done[id] and onQuest(player, id) == false and canAccept(q, player.level, player)
+    return q and hasMask(pickupRace, player.raceBit) and not player.done[id]
+        and onQuest(player, id) == false and canAccept(q, player.level, player)
 end
 
 local function getZone(zones, map)

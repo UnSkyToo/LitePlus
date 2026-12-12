@@ -9,8 +9,8 @@ respective copyrights, notices and applicable terms.
 
 UnSkyToo modified the quest database on 2026-12-12. LitePlus selected
 Forever leveling quests, converted area and eligibility IDs, reconciled
-quest chains and experience rewards, derived pickup and turn-in regions
-from NPC spawn areas, and indexed NPC pickup coordinates by regional map.
+quest chains and experience rewards, derived pickup and turn-in regions,
+and indexed NPC and world object pickup coordinates by regional map.
 Two Legacy rewards with point requirements are excluded from leveling.
 The generated quest table and pickup index are in Data/Quests.lua.
 

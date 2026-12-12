@@ -61,13 +61,24 @@ ns.QuestDB = {
 
 **直接使用可读的 Lua 5.1 表。** 文件用 UTF-8，按任务 ID 升序，每行一条，字段按上表顺序。关系 ID 排序、去重；`{skillID, rank}` 这类有位置含义的元组保持顺序。省略空表和无意义的默认值。交付包沿用仓库的 ZIP 压缩，Lua 文件不另做字符串压缩、编码、加密或混淆。这样每次更新都能直接从 Git diff 看到哪条任务发生了什么变化。
 
-### 世界地图的 NPC 接取点
+### 世界地图的 NPC 和物件接取点
 
 按**正在浏览的区域图**读取 `ns.QuestPickups[uiMapID]`。无数据时得到 `nil`。每行是 `{x, y, questID, ...}`，前两项为从地图左上角起的百分比，第三项起是所有关联任务的 ID，按升序去重。地图控件使用 0–1 坐标时分别除以 100。同图完全相同的坐标共用一行。多个刷新点可关联同一任务，统计任务数时按 ID 去重。
 
-开发记录按任务保留 `pickupPoints=[[uiMapID,x,y], ...]`。仅收录一次性任务的明确 NPC 接取点。取 QuestieDB 修正后的 `startedBy`，要求恰有一个 NPC 且无其他类型来源；使用该 NPC 的 `spawns`，保留 0–100 范围内的数值对及其原精度。每个点的 AreaID 经 Forever 正向映射、覆盖表转为 ATT 客户端表中的区域图，且该图反查的标准 AreaID 必须与输入一致。跳过副本区域、无效坐标和靠父图归类而无法确认坐标系的点。不同区域中各自有效的刷新点可以分别入表，此时 `startMap` 可以为空。没有可靠点位的任务仍可参与练级推荐。
+开发记录按任务保留 `pickupPoints=[[uiMapID,x,y], ...]`。有额外阵营要求的点在末尾追加一个正整数种族掩码，写成 `[uiMapID,x,y,raceMask]`。生成 Lua 时，坐标行可带 `races={[questID]=raceMask}`，例如 `{50.83, 5.62, 687, 735, 737, races={[687]=A, [737]=A}}`。按任务 ID 查询该点的附加限制，同点其他任务照常使用各自资格。数组项仍从第三项起逐个读取任务 ID。
 
-例如 `#119` 的点位在艾尔文森林（1429）的 `41.71, 65.54`，任务主表中的 `map=1433` 仍用于赤脊山练级榜。点位表示 NPC 可能出现的位置。消费方需要用角色的等级、资格、前置、完成记录和当前任务日志筛选每个点上的候选 ID，有至少一个可接任务时才显示标记。练级榜的适级窗口与已接任务计数仅用于推荐。
+一次性任务从 QuestieDB 修正后的 `startedBy` 获取接取来源。
+
+- 逐个读取 `startedBy[1]` 中所有 NPC 的 `Npc.spawns`，标记为 `Q.npcSpawn`。同一任务的多个接取点可以跨图。某个 NPC 缺少位置时，其他 NPC 的有效点仍然保留。
+- 当任务的 `requiredRaces` 为 0 或省略、仅由多个 NPC 发放，且每个 NPC 的 `friendlyToFaction` 都明确为同一阵营（全为 `A` 或全为 `H`）时，将该阵营掩码写入任务的 `race`，来源为 `Q.npcFaction`。例如 `#1883` 的两名发放者均仅对部落友好，练级推荐与地图标记都只对部落显示。
+- 多个 NPC 或 NPC 与物件混合发放时，读取 `Npc.friendlyToFaction`。明确为 `A` 或 `H` 时与任务的种族限制取交集，空交集跳过该 NPC。双阵营或缺少信息时沿用任务资格。同一任务同一坐标的不同来源取并集，只有比任务本身更窄时才存点位掩码。
+- 多 NPC 任务中，若某个 NPC 在多图刷新，且所有刷新区域均可定位，ATT 各有效分支又明确给出该 NPC 和唯一一张对应的坐标图，则从该 NPC 的 QuestieDB 点中选取该图的位置，来源追加 `+A`。例如 `#94375` 的 NPC `5891` 取丹莫罗的点。其他发放 NPC 独立处理。
+- `startedBy[2]` 是可直接点击接任务的世界物件（GameObject）。逐个读取 `Object.spawns`，按地图和坐标去重，标记为 `Q.objectSpawn`。NPC 和物件都有有效位置时，合并两类来源并标记为 `Q.npcSpawn+Q.objectSpawn`。`startedBy[3]` 是背包物品，沿用物品触发规则。
+- 当同一物件发放多个任务且位置跨图，仅当该任务的唯一来源是此物件、各刷新区域均有有效点，且 ATT 各有效分支的唯一物件和单图坐标一致时，使用该图筛选 QuestieDB 已有的点，标记为 `Q.objectSpawn+A`。例如物件 `61934` 对应的 `#1527` 在杜隆塔尔接，`#94468` 在洛克莫丹接。缺乏这种对应关系时，保留各图有效点。
+
+保留 0–100 范围内的数值对及其原精度。每个点的 AreaID 经 Forever 正向映射和覆盖表转为 ATT 客户端表中的区域图，且该图反查的标准 AreaID 必须与输入一致。跳过副本区域、无效坐标和靠父图归类而无法确认坐标系的点。没有可靠点位的任务仍可参与练级推荐。
+
+例如 `#119` 的点位在艾尔文森林（1429）的 `41.71, 65.54`，任务主表中的 `map=1433` 仍用于赤脊山练级榜。消费方需要用角色的等级、资格、前置、完成记录和当前任务日志筛选每个点上的候选 ID，有至少一个可接任务时才显示标记。练级榜的适级窗口与已接任务计数仅用于推荐。
 
 ## 从哪里取数
 
@@ -78,7 +89,7 @@ ns.QuestDB = {
 | **QuestieDB** | 完整提交 SHA、该提交源码 ZIP 的 SHA-256 | 更新器调用上游 `tools/export/inline.lua` 的 `loadForever(true)`，在内存中取得含手工修正的任务表和修正注册表。地图与经验来自 `support/Forever/Zones/` 和 `support/Forever/QuestXP/`。采集层或手工修正明确写入的字段，即使数值与基础表相同，也保留其来源。[仓库](https://github.com/Questie/QuestieDB) · [上游导出说明](https://github.com/Questie/QuestieDB/blob/master/tools/export/README.md) |
 | **All The Things（ATT）** | 完整提交 SHA、`interface` 及该提交内对应构建的 `UiMap.<build>.csv` 路径 | 读取 `db/Camelot/Database.xml` 列出的分类文件，遍历公开任务节点、父地图及联盟／部落分支。用客户端 UiMap 表中 `Type = 3` 的 ID 识别区域图。隐藏触发、未实装分类和单纯引用的 ID 不作为独立升级任务。[仓库](https://github.com/ATTWoWAddon/AllTheThings) · [Camelot 数据](https://github.com/ATTWoWAddon/AllTheThings/tree/master/db/Camelot) |
 
-两库分别选取含已确认 Forever 数据的最新适用提交。记录不可变 SHA，核对使用的文件、许可和构建。`QuestDBSource/snapshot.json` 是本次输入的依据。任一上游任务主表为空，或整个快照都没有区域接取点时，完整更新报错并保留旧库。若上游格式改变，先调整和验证适配器，再替换已有数据。
+两库分别选取含已确认 Forever 数据的最新适用提交。记录不可变 SHA，核对使用的文件、许可和构建。`QuestDBSource/snapshot.json` 是本次输入的依据。完整更新分别检查两库的任务主表、NPC 区域接取点、物件区域接取点和 NPC 单阵营标记（`A` 或 `H`）。任一类整体缺失时，更新器报错并保留旧库。若上游格式改变，先调整和验证适配器，再替换已有数据。
 
 ## 转换与取舍
 
@@ -101,8 +112,8 @@ QuestieDB 明确值优先，ATT 的分歧进入报告。按以下顺序决定取
 | 开发字段名 | 上游数据转换规则 |
 | --- | --- |
 | `mapID` | 将 QuestieDB 正数 `zoneOrSort` 由其 Forever 区域映射表及覆盖表换成区域级 `UiMapID`。负数表示职业等分类。缺少有效主库区域时，取 ATT `Zones` 树最近的区域级父图，例如把北郡任务归到艾尔文森林。NPC 刷新点、副本入口或多个互相矛盾的阵营地点不能直接当作唯一练级区域。 |
-| `startMap`、`endMap` | 分别取 QuestieDB 静态修正后的 `startedBy` 和 `finishedBy`。该端只关联一个 NPC，且每个已知刷新区域都含有效的 0–100 坐标时，将这些 `AreaID` 按 Forever 映射和覆盖表转换。全部落入同一有效区域图才写入，来源标记为 `Q.npcSpawn`。多个 NPC、物件／物品来源、缺坐标、未映射或跨图均保留未知。开发证据保留用于推导的 NPC ID、刷新区域和映射。缺少端点不影响收录。 |
-| `pickupPoints` | 按[世界地图的 NPC 接取点](#世界地图的-npc-接取点)逐点选取，来源为 `Q.npcSpawn`。离线证据保留发任务 NPC 的原始刷新点及对应地图的正反向映射。 |
+| `startMap`、`endMap` | 分别取 QuestieDB 静态修正后的 `startedBy` 和 `finishedBy`。该端只关联一个 NPC，且每个已知刷新区域都含有效坐标并映射至同一区域图时写入。一次性任务由多个 NPC 或多个物件发放时，所有适用来源均可定位且有效点在同一张图上，也写入 `startMap`。混合来源、位置缺失或跨图未能确定唯一接取图时省略 `startMap`。缺少端点不影响收录。 |
+| `pickupPoints` | 按[世界地图的 NPC 和物件接取点](#世界地图的-npc-和物件接取点)逐点选取。离线证据分开保存 NPC 和物件的刷新数据，保留 NPC 友好阵营、物件的任务关联、ATT 逐任务坐标图及区域正反向映射。 |
 | `lv`、`minLv`、`maxLv` | `lv` 优先取 Forever 经验采集表中的任务等级，其次取 `questLevel`。`minLv` 取 `requiredLevel`，可用 ATT `lvl` 的接取门槛补足。上限用 `requiredMaxLevel` 和 ATT 明确的等级范围核对。固定任务等级缺失时留待核实。 |
 | `race`、`class` | 按 QuestieDB 的 Forever 掩码解读 `requiredRaces`、`requiredClasses`，保留 Skyborne 高位掩码及上游无限制语义。ATT 的阵营、种族与职业列表按分支和继承条件读取，差异写入报告，已有主库条件按主库值处理。[枚举定义](https://github.com/Questie/QuestieDB/blob/master/src/corrections/enum/expansions.lua) |
 | `preAll`、`preAny`、`excl` | QuestieDB 的 `preQuestGroup`、`preQuestSingle`、`exclusiveTo` 分别提供全部前置、任选前置和互斥任务。`nextQuestInChain` 和 `breadcrumbForQuestId` 按上游语义，仅在目标已接或已完成时排除当前任务。ATT 的 `sourceQuests`、`altQuests` 及引导标记用于记录关系分歧。若两库同时说明几个同级步骤解锁同一下游任务，各步骤继续按自身前置计数。[Questie 可接性判断](https://github.com/Questie/Questie/blob/master/Database/QuestieDB.lua) |
@@ -135,4 +146,6 @@ python -B QuestDBSource/update.py --verify-included
 3. 对照前后报告检查每库 ID 数、收录与未收录数、经验采集值／估算值／缺失数及关键分歧。检查资格分歧已记录且主库明确值被采用，特别复验 `#97178`、`#97183` 这类 ATT 新增前置的任务。`pickupPins` 给出有坐标的任务数、地图数、同图去重后的位置数及未入点位表的原因。相同快照和规则应生成相同字节。用 Lua 5.1 加载运行时文件并核对字段、前置关系和命名空间。从源码归档的可编辑记录重建时运行 `python -B QuestDBSource/build.py`。
 4. 抽查西部荒野 `#9`（所属、接取、交付地图均为 1436，最低 8 级、任务 15 级，此版采集经验 1,050）、`#14`（`preAny={13}`）和北郡 `#6`（`map=1429`）。核对 `#118` 和 `#119` 的接、交地图相反，且接取点分别出现在 1433 和 1429 的索引。报告两端各自覆盖数、同时已知数和其中的跨图数；其余资格、经验字段应只随上游数据或人工修正变化。角色可接与待交状态留给 Forever 客户端验收。
    对带法术条件的任务，核对上游符号与 `req.spell`／`req.notSpell` 的转换。用 `#96031` 验证其他门槛满足时，尚未学会法术 `1229432` 可接，已学会或状态不可读时不列为可接；检查 `SPELLS_CHANGED` 后推荐和标记更新。
+   抽查黑海岸（1439）的物件任务 `#4730`，本版物件 `175227` 位于 `32.69, 80.79`。符合等级的联盟角色完成 `#4681` 后可见，接取后标记消失。核对同一地点的任务合并、跨图点位以及 `fieldSourceCounts.pickupPoints` 中的各来源覆盖数。
+   抽查多 NPC 任务。当前快照中 `#109` 在艾尔文森林有 4 个点、西部荒野有 2 个点，接取后各图均应移除该任务。`#415` 两个点均在丹莫罗，写入 `startMap=1426`。`#737` 在铁炉堡和幽暗城的点分别限联盟和部落。`#249` 同时保留 NPC 和物件接取点。
 5. 实际发布时验证两份安装 ZIP 内容完整、SHA-256 相同，并从包内 `NOTICES.txt` 的链接下载同版源码 ZIP。确认源码含 `QuestDBSource/`，重建的 `Data/Quests.lua` 与安装包逐字节一致。普通数据更新无需改 UI、升级插件版本或发布。

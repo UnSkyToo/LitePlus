@@ -85,7 +85,11 @@ def att_variant(row, qdb, regions, build):
             gates["maxLv"] = maximum
     if level and level > 0:
         gates["minLv"] = level
-    for field in ("sourceQuests", "altQuests", "lc", "minReputation", "maxReputation"):
+    if row.get("npcStartMap"):
+        npc = slot(row["qgs"], 1)
+        if len(qdb["starterSpawns"].get(str(npc), {})) > 1:
+            gates["npcStart"] = [npc, row["npcStartMap"]]
+    for field in ("sourceQuests", "altQuests", "lc", "minReputation", "maxReputation", "objectStart"):
         if row.get(field):
             gates[field] = seq(row[field])
     for field in ("sqreq", "requireSkill", "profession", "learnedAt", "isBreadcrumb"):
@@ -160,19 +164,81 @@ def endpoint_region(links, qdb, regions):
     return None
 
 
-def pickup_points(npc, qdb, regions):
-    points = set()
-    for area, positions in qdb["starterSpawns"].get(str(npc), {}).items():
-        map_id = qdb["maps"].get(area)
-        # A parent-map fallback can identify a region without locating a point in its frame.
-        if (map_id not in regions or area in qdb["dungeons"]
-                or str(qdb["mapAreas"].get(str(map_id))) != area or not isinstance(positions, (dict, list))):
-            continue
-        for position in seq(positions):
-            x, y = slot(position, 1), slot(position, 2)
-            if all(type(v) in (int, float) and 0 <= v <= 100 for v in (x, y)):
-                points.add((map_id, x, y))
-    return [list(point) for point in sorted(points)] or None
+def regional_points(area, positions, qdb, regions):
+    map_id = qdb["maps"].get(area)
+    # A parent-map fallback can identify a region without locating a point in its frame.
+    if (map_id not in regions or area in qdb["dungeons"]
+            or str(qdb["mapAreas"].get(str(map_id))) != area or not isinstance(positions, (dict, list))):
+        return
+    for position in seq(positions):
+        x, y = slot(position, 1), slot(position, 2)
+        if all(type(v) in (int, float) and 0 <= v <= 100 for v in (x, y)):
+            yield map_id, x, y
+
+
+def pickup_points(starter, qdb, regions, att, race):
+    npcs = ids(slot(starter, 1))
+    objects = ids(slot(starter, 2))
+    eligible = race or (qdb["alliance"] | qdb["horde"])
+    factions = {"A": qdb["alliance"], "H": qdb["horde"]}
+    points, sources = {}, set()
+    # Mixed and partially located sources supply pins but do not establish a unique startMap.
+    complete = sum(bool(group) for group in (starter or {}).values()) == 1
+
+    def add_spawns(spawns, source, mask, preferred_map=None):
+        nonlocal complete
+        if not spawns:
+            complete = False
+            return
+        locations = set()
+        all_areas_located = True
+        for area, positions in spawns.items():
+            located = list(regional_points(area, positions, qdb, regions))
+            if not located:
+                all_areas_located = False
+            locations.update(located)
+        if not all_areas_located:
+            complete = False
+        # ATT can identify which of a shared starter's QuestieDB maps serves this quest.
+        maps = {point[0] for point in locations}
+        if all_areas_located and len(maps) > 1 and preferred_map in maps:
+            locations = {point for point in locations if point[0] == preferred_map}
+            sources.add("A")
+        if locations:
+            sources.add(source)
+        for point in locations:
+            # Different starters at the same position are alternatives for this quest.
+            points[point] = points.get(point, 0) | mask
+
+    npc_start = att.get("npcStart")
+    for npc in npcs:
+        mask = eligible
+        if len(npcs) > 1 or objects:
+            friendly = qdb["starterFactions"].get(str(npc))
+            mask &= factions.get(friendly, eligible)
+        if mask:
+            preferred = npc_start[1] if len(npcs) > 1 and npc_start and npc_start[0] == npc else None
+            add_spawns(qdb["starterSpawns"].get(str(npc)), "Q.npcSpawn", mask, preferred)
+    object_start = att.get("objectStart")
+    for object_id in objects:
+        obj = qdb["starterObjects"].get(str(object_id), {})
+        preferred = None
+        if complete and object_start and objects == [object_start[0]] and len(ids(obj.get("questStarts"))) > 1:
+            preferred = object_start[1]
+        add_spawns(obj.get("spawns"), "Q.objectSpawn", eligible, preferred)
+
+    maps = {point[0] for point in points}
+    source = "+".join(sorted(sources - {"A"}))
+    if "A" in sources:
+        source += "+A"
+    start_map = maps.pop() if complete and len(maps) == 1 else None
+    result = []
+    for point, mask in sorted(points.items()):
+        entry = list(point)
+        if mask != eligible:
+            entry.append(mask)
+        result.append(entry)
+    return result, source, start_map
 
 
 def merge_quest(k, att, qdb, regions, pins, a, differences):
@@ -244,6 +310,12 @@ def merge_quest(k, att, qdb, regions, pins, a, differences):
     if condition(q, 35):
         raise Review("alternative profession rank gate")
     starter = slot(q, 2)
+    # Apply a shared pickup restriction to recommendations only when every starter agrees.
+    npcs = ids(slot(starter, 1))
+    if "race" not in row and len(npcs) > 1 and not any(group for kind, group in starter.items() if kind != "1"):
+        sides = {qdb["starterFactions"].get(str(npc)) for npc in npcs}
+        if sides == {"A"} or sides == {"H"}:
+            put("race", qdb["alliance"] if sides == {"A"} else qdb["horde"], "Q.npcFaction")
     item_start = bool(slot(starter, 3) and not (slot(starter, 1) or slot(starter, 2)))
     if a.get("itemStart") and not item_start:
         differences["itemStart"] = {"QuestieDB": starter, "ATT": True}
@@ -331,9 +403,11 @@ def merge_quest(k, att, qdb, regions, pins, a, differences):
             flag_origins.add(origin(index))
     if flags:
         put("flags", flags, "+".join(sorted(flag_origins)))
-    npc = endpoint_npc(starter)
-    if npc is not None and not flags & 1:
-        put("pickupPoints", pickup_points(npc, qdb, regions), "Q.npcSpawn")
+    if not flags & 1:
+        points, source, start_map = pickup_points(starter, qdb, regions, a, row.get("race"))
+        if points:
+            put("pickupPoints", points, source)
+            put("startMap", start_map, source)
 
     base = qdb["baseXP"].get(k)
     if slot(trace, 2) and slot(trace, 2) > 0 and slot(trace, 1) == row["lv"]:
@@ -442,10 +516,13 @@ def collect(att, qdb, header, pins, candidates):
     for qid, row in included.items():
         if "pickupPoints" in row:
             continue
+        starter = slot(qdb["quests"].get(str(qid)), 2)
         if row.get("flags", 0) & 1:
             reason = "repeatable"
-        elif endpoint_npc(slot(qdb["quests"].get(str(qid)), 2)) is None:
-            reason = "no single NPC starter"
+        elif slot(starter, 2):
+            reason = "no verified regional object coordinates"
+        elif not slot(starter, 1):
+            reason = "no NPC or object starter"
         else:
             reason = "no verified regional coordinates"
         without_points[reason] += 1
@@ -482,11 +559,15 @@ def build_release(att, qdb, regions, pins):
     for source, projection in (("QuestieDB", qdb), ("ATT", att)):
         if not projection["quests"]:
             raise ValueError(f"No quests in {source} input; keeping the previous database")
+    if not any(side in ("A", "H") for side in qdb.get("starterFactions", {}).values()):
+        raise ValueError("No faction-specific NPC starter data; keeping the previous database")
     candidates = set(qdb["quests"]) | set(att["quests"])
     header = record_header(qdb, regions, pins)
     included, records, state = collect(att, qdb, header, pins, candidates)
-    if not state["pickupPins"]["locations"]:
-        raise ValueError("No regional NPC pickup coordinates; keeping the previous database")
+    sources = state["fieldSourceCounts"].get("pickupPoints", {})
+    for source in ("Q.npcSpawn", "Q.objectSpawn"):
+        if not any(source in origin.split("+") for origin in sources):
+            raise ValueError(f"No regional pickup coordinates from {source}; keeping the previous database")
     return {
         HERE / "records.jsonl": records,
         HERE / "evidence.json.gz": evidence_bundle(included, att, qdb, regions),

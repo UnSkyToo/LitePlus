@@ -1,5 +1,10 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Zone maps show the available pickup locations for quests offered by multiple NPCs, including faction-specific quest givers.
+- Zone maps now mark quests offered by objects such as wanted posters, beached sea creatures and sea turtles. The leveling list shows the pickup zone when it is known.
+
 ## 0.4.2
 
 - Fixed a startup error that could prevent the unified backpack from loading and keep LitePlus from appearing under **Settings → AddOns**.
