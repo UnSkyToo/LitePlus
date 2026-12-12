@@ -9,6 +9,7 @@
 - Restored title-bar dragging when switching back to Blizzard's combined backpack after combat.
 - Fixed missed bank updates after an earlier retry timed out, including item data that arrives late while the bank stays open. Moving items between carried bags no longer triggers a full bank scan.
 - Open item links now refresh when recorded quantities change. Failed item loads no longer trigger repeated tooltip requests. Recipe links and auction tooltips also use the recipe's own inventory counts.
+- Excluded two Legacy rewards from map pins and leveling recommendations because LitePlus cannot verify their Legacy Point requirements.
 
 ## 0.4.0
 

@@ -1,6 +1,6 @@
 {
   "snapshot": {
-    "modified": "2026-12-11",
+    "modified": "2026-12-12",
     "interface": 16001,
     "att": {
       "repo": "ATTWoWAddon/AllTheThings",
@@ -19,6 +19,8 @@
       "92867": "Use QuestieDB eligibility. ATT describes a Horde rogue disguise exception, retained in the ATT projection as comparison evidence."
     },
     "manualReview": {
+      "96339": "Legacy reward requires 15 Legacy Points per ATT. LitePlus cannot verify eligibility.",
+      "96383": "Legacy reward requires 25 Legacy Points per ATT. LitePlus cannot verify eligibility.",
       "98447": "ATT Duskwood source explicitly describes availability as unconfirmed"
     }
   },
@@ -27,29 +29,29 @@
     "ATT": 5314
   },
   "candidateIDs": 6152,
-  "releasedIDs": 4137,
+  "releasedIDs": 4135,
   "mapCount": 49,
   "pickupPins": {
-    "quests": 3582,
+    "quests": 3580,
     "maps": 49,
-    "locations": 1515,
+    "locations": 1514,
     "withoutPoints": {
       "repeatable": 215,
       "no single NPC starter": 320,
       "no verified regional coordinates": 20
     }
   },
-  "bothEndpointMaps": 3592,
+  "bothEndpointMaps": 3590,
   "crossMapTurnIns": 722,
   "fieldCounts": {
-    "lv": 4137,
-    "minLv": 4137,
-    "mapID": 4137,
-    "startMap": 3708,
-    "endMap": 3843,
+    "lv": 4135,
+    "minLv": 4135,
+    "mapID": 4135,
+    "startMap": 3706,
+    "endMap": 3841,
     "race": 3061,
     "excl": 2308,
-    "pickupPoints": 3582,
+    "pickupPoints": 3580,
     "xp": 3785,
     "preAny": 2427,
     "flags": 410,
@@ -60,23 +62,23 @@
   "fieldSourceCounts": {
     "lv": {
       "Q.trace": 3504,
-      "Q.base": 473,
+      "Q.base": 471,
       "Q.fix": 160
     },
     "minLv": {
       "Q.base": 3929,
-      "Q.fix": 208
+      "Q.fix": 206
     },
     "mapID": {
-      "Q.base": 3072,
+      "Q.base": 3070,
       "A": 853,
       "Q.fix": 212
     },
     "startMap": {
-      "Q.npcSpawn": 3708
+      "Q.npcSpawn": 3706
     },
     "endMap": {
-      "Q.npcSpawn": 3843
+      "Q.npcSpawn": 3841
     },
     "race": {
       "Q.base": 2112,
@@ -88,7 +90,7 @@
       "Q.base+Q.fix": 31
     },
     "pickupPoints": {
-      "Q.npcSpawn": 3582
+      "Q.npcSpawn": 3580
     },
     "xp": {
       "Q.trace": 3504,
@@ -162,6 +164,12 @@
       98338,
       99366,
       99367
+    ],
+    "Legacy reward requires 15 Legacy Points per ATT. LitePlus cannot verify eligibility.": [
+      96339
+    ],
+    "Legacy reward requires 25 Legacy Points per ATT. LitePlus cannot verify eligibility.": [
+      96383
     ],
     "item-only start": [
       2,

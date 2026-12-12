@@ -1,5 +1,5 @@
 {
-  "modified": "2026-12-11",
+  "modified": "2026-12-12",
   "interface": 16001,
   "att": {"repo": "ATTWoWAddon/AllTheThings", "commit": "9ac20bfa332c136db1012762ef5a1029fa2c16fb", "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71346.csv"},
   "questie": {"repo": "Questie/QuestieDB", "commit": "fd2269f554a8a27947ac252c1de539eca3b07946", "archiveRef": "fd2269f554a8a27947ac252c1de539eca3b07946", "archiveSHA256": "39da4087513e9dd91d836e4e5c2103588d8673cc9ef588423f36a71f43e4493c"},
@@ -9,6 +9,8 @@
     "92867": "Use QuestieDB eligibility. ATT describes a Horde rogue disguise exception, retained in the ATT projection as comparison evidence."
   },
   "manualReview": {
+    "96339": "Legacy reward requires 15 Legacy Points per ATT. LitePlus cannot verify eligibility.",
+    "96383": "Legacy reward requires 25 Legacy Points per ATT. LitePlus cannot verify eligibility.",
     "98447": "ATT Duskwood source explicitly describes availability as unconfirmed"
   }
 }
