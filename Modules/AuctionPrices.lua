@@ -45,13 +45,7 @@ end
 local function selectMarket()
     local faction = UnitFactionGroup("player")
     if not text(faction) then marketKey = nil; return end
-    local realm = GetRealmName()
-    if RegionalUniqueNamesEnabled() then
-        local pvp = C_GameRules.IsGameRuleActive(Enum.GameRule.PvPRuleset)
-        if C_GameRules.IsGameRuleActive(Enum.GameRule.RPRuleset) then realm = pvp and "RPPvP" or "RP"
-        elseif pvp then realm = "PvP"
-        else realm = C_GameRules.IsGameRuleActive(Enum.GameRule.HardcoreRuleset) and "HC" or "PvE" end
-    end
+    local realm = ns.GetRealmKey()
     marketKey = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
 end
 
@@ -75,9 +69,8 @@ local function commit(prices, stamp, destination, fullScan, serial)
     if not market then market = { prices = {} }; db.markets[destination] = market end
     revisions[destination] = revisions[destination] or {}
     local applied = revisions[destination]
-    local count = 0
+    local count, baseItems = 0, 0
     for key, value in pairs(prices) do
-        count = count + 1
         -- A normal AH search can finish while the older replicate snapshot loads.
         -- Event order also distinguishes updates that arrive in the same second.
         local previous = applied[key] or 0
@@ -87,11 +80,13 @@ local function commit(prices, stamp, destination, fullScan, serial)
             value.updated = stamp
             market.prices[key] = value
             applied[key] = serial
+            count = count + 1
+            if not key:find(":", 1, true) then baseItems = baseItems + 1 end
         end
     end
     if fullScan then market.lastScan, market.lastCount = time(), count end
-    changed()
-    return count
+    if count > 0 then changed() end
+    return count, baseItems
 end
 
 function module.IsEnabled()
@@ -199,8 +194,8 @@ local function requestItemData(state, id)
 end
 
 local function readAuction(state, index)
-    local info = { C_AuctionHouse.GetReplicateItemInfo(index) }
-    local quantity, buyout, id = info[3], info[10], info[17]
+    -- Read fields 3, 10 and 17 without allocating a table for every listing.
+    local _, _, quantity, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = C_AuctionHouse.GetReplicateItemInfo(index)
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
         state.problem, state.problemID, state.problemIndex = "quote_fields", number(id) and id or nil, index
         return false
@@ -239,11 +234,14 @@ local function completeScan(state)
         local id = tonumber(key:match("^(%d+)"))
         if state.invalidPrices[id] or (key:find(":", 1, true) and state.excluded[id]) then state.prices[key] = nil end
     end
-    if state.skipped > 0 and not next(state.prices) then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
-    state.baseItems = 0
-    for key in pairs(state.prices) do if not key:find(":", 1, true) then state.baseItems = state.baseItems + 1 end end
+    if not next(state.prices) then
+        state.saved, state.baseItems = 0, 0
+        if state.skipped == 0 then state.problem = "no_prices" end
+        finishScan(L.AUCTION_SCAN_FAILED, "unresolved")
+        return
+    end
     local complete = state.skipped == 0
-    state.saved = commit(state.prices, state.stamp, state.market, complete, state.serial)
+    state.saved, state.baseItems = commit(state.prices, state.stamp, state.market, complete, state.serial)
     finishScan(complete and L.AUCTION_SCAN_DONE:format(state.saved) or L.AUCTION_SCAN_PARTIAL:format(state.saved, state.skipped),
         complete and "complete" or "partial")
 end
@@ -251,7 +249,7 @@ end
 local function processScan(state)
     if scan ~= state then return end
     state.timer = nil
-    local previousCursor, previousDone, previousHead = state.cursor, state.done, state.pendingHead
+    local delay = 0.01
     if state.cursor < state.total then
         local last = math.min(state.cursor + BATCH_SIZE - 1, state.total - 1)
         for index = state.cursor, last do
@@ -262,37 +260,30 @@ local function processScan(state)
             end
         end
         state.cursor = last + 1
-        if state.cursor >= state.total then state.nameDeadline = GetTime() + NAME_GRACE end
+        -- Item requests continue independently. Wait once, then revisit each unresolved row once.
+        if state.cursor == state.total then delay = NAME_GRACE end
     else
-        -- After a short metadata grace period, inspect each remaining row once
-        -- and finish. Small amounts of late progress cannot extend this forever.
-        state.finalPass = GetTime() >= (state.nameDeadline or GetTime())
         local last = math.min(state.pendingHead + BATCH_SIZE - 1, state.pendingTail)
         for position = state.pendingHead, last do
             local index = state.pending[position]
             state.pending[position] = nil
             if readAuction(state, index) then state.done = state.done + 1
-            elseif state.finalPass then
+            else
                 state.skipped = state.skipped + 1
                 if state.problemID and state.problemID > 0 then
                     if state.problem == "quote_fields" then state.invalidPrices[state.problemID] = true
                     else state.excluded[state.problemID] = true end
                 else state.unidentified = true end
-            else
-                state.pendingTail = state.pendingTail + 1
-                state.pending[state.pendingTail] = index
             end
         end
         state.pendingHead = last + 1
     end
-    local progressed = state.cursor > previousCursor or state.done > previousDone
-        or (state.finalPass and state.pendingHead > previousHead)
-    if progressed then state.lastProgress = GetTime() end
+    state.lastProgress = GetTime()
     updateButton()
     if state.cursor >= state.total and state.pendingHead > state.pendingTail then
         completeScan(state)
     else
-        state.timer = C_Timer.NewTimer(progressed and 0.01 or 0.05, function() processScan(state) end)
+        state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
     end
 end
 
