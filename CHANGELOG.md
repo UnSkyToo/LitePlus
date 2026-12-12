@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## 0.4.2
+
+- Fixed a startup error that could prevent the unified backpack from loading and keep LitePlus from appearing under **Settings → AddOns**.
+
 ## 0.4.1
 
 ### Backpack and settings
