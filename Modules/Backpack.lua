@@ -8,9 +8,11 @@ local COLUMNS, BUTTON_SIZE, SPACING = 12, 37, 4
 local STRIDE = BUTTON_SIZE + SPACING
 local GRID_WIDTH = COLUMNS * STRIDE - SPACING
 local WIDTH, FOOTER_HEIGHT = GRID_WIDTH + 30, 81
+local KEY_FAMILY = 256
 local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
 local options, window, templatesReady, active, hooked, hiddenParent
 local moving, forwarding, pendingAction, layoutReady
+local highlightedBag, highlightedSection
 local buttons, layoutButtons, readyButtons = {}, {}, {}
 local snapshot, requestedItems, itemLoads, nativeParents = {}, {}, {}, {}
 local refresh, applyState
@@ -31,7 +33,7 @@ local special = {
     [10] = { name = L.BACKPACK_COOKING, atlas = "Mobile-Cooking", size = 50 / 64 * 17 },
     quiver = { name = L.BACKPACK_AMMUNITION, atlas = "Ammunition" },
     reagentBag = { name = L.BACKPACK_REAGENTS, atlas = "Professions_Tracking_Herb" },
-    keyring = { name = L.BACKPACK_KEYRING, texture = "Interface\\Icons\\ui-hud-actionbar-keyring" },
+    keyring = { name = L.BACKPACK_KEYRING, atlas = "greatVault-keyHole_line", color = { 0.85, 0.70, 0.17 } },
 }
 
 local function queueRefresh()
@@ -121,14 +123,141 @@ local function readLayout()
             end
         end
     end
-    return state, groups
+    return state, groups, byKind
+end
+
+local function dropPriority(bag, itemFamily, isReagent)
+    local kind = snapshot[bag].kind
+    if kind == "keyring" then return itemFamily == KEY_FAMILY and 4 end
+    local free, family = C_Container.GetContainerNumFreeSlots(bag)
+    if not canaccessallvalues(free, family) or not free or free <= 0 then return end
+    if kind == "reagentBag" then return isReagent and 2 end
+    if family and family ~= 0 then return itemFamily and bit.band(itemFamily, family) ~= 0 and 3 end
+    if kind == 0 then return 1 end
+end
+
+local function firstEmptyButton(bag)
+    for slot = 1, snapshot[bag].count do
+        local occupied = C_Container.HasContainerItem(bag, slot)
+        if not issecretvalue(occupied) and occupied == false then return buttons[bag][slot] end
+    end
+end
+
+local function dropOnBackground(_, button)
+    if not active or not layoutReady or InCombatLockdown() or (button and button ~= "LeftButton") then return end
+    local kind, id = GetCursorInfo()
+    if not canaccessallvalues(kind, id) or kind ~= "item" or type(id) ~= "number" or id <= 0 then return end
+    local family = C_Item.GetItemFamily(id)
+    local reagent = select(17, C_Item.GetItemInfo(id))
+    if not canaccessallvalues(family, reagent) or family == nil or reagent == nil then return end
+
+    -- Choose at drop time, including folded sections. Keep the native slot's drag handling.
+    local target, best = nil, 0
+    for _, bag in ipairs(bags) do
+        local priority = snapshot[bag].count > 0 and dropPriority(bag, family, reagent)
+        if priority and priority > best then
+            local empty = firstEmptyButton(bag)
+            if empty then target, best = empty, priority end
+        end
+    end
+    if target then target:OnReceiveDrag() end
+end
+
+local function highlightSlots(bagID, sectionKey)
+    if not (bagID or sectionKey or highlightedBag or highlightedSection) then return end
+    highlightedBag, highlightedSection = bagID, sectionKey
+    for _, bag in ipairs(bags) do
+        local match = bag == bagID or snapshot[bag].kind == sectionKey
+        for _, button in ipairs(buttons[bag]) do
+            button.BagIndicator:SetShown(match)
+        end
+    end
+end
+
+local function onBagSlotEnter(_, slot)
+    -- Forever keeps bag buttons visible even when expandBagBar is off.
+    local visible, bag = slot:IsVisible(), slot:GetBagID()
+    if not canaccessallvalues(visible, bag) or not visible or not carried[bag] then return end
+    -- The native bag tooltip sends OnEnter again on each refresh.
+    if bag ~= highlightedBag then highlightSlots(bag) end
+end
+
+local function onBagSlotLeave(_, slot)
+    local bag = slot:GetBagID()
+    if highlightedBag and not issecretvalue(bag) and highlightedBag == bag then highlightSlots() end
 end
 
 local function hideTooltip(button)
+    if highlightedSection and highlightedSection == button.sectionKey then highlightSlots() end
     if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
 end
 
+local function bagLabel(bag)
+    if bag == Enum.BagIndex.Backpack then return L.BACKPACK_MAIN end
+    if bag == Enum.BagIndex.Keyring then return L.BACKPACK_KEYRING end
+    local label = L.BACKPACK_SLOT:format(bag)
+    local name = C_Container.GetBagName(bag)
+    if issecretvalue(name) or not name or name == "" then return label end
+    return label .. " · " .. name
+end
+
+local function addSpaceRows(general, header)
+    for _, bag in ipairs(bags) do
+        local info = snapshot[bag]
+        if info.count > 0 and info.general == general then
+            if header then
+                GameTooltip:AddLine(header, 1, 0.82, 0)
+                header = nil
+            end
+            GameTooltip:AddDoubleLine(bagLabel(bag), (info.free or "?") .. " / " .. (info.capacity or "?"), 1, 1, 1, 1, 1, 1)
+        end
+    end
+end
+
+local function showSpaceTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_TOP")
+    GameTooltip:SetText(L.BACKPACK_SPACE_GENERAL)
+    addSpaceRows(true)
+    addSpaceRows(false, L.BACKPACK_SPACE_SPECIAL)
+    GameTooltip:Show()
+end
+
+local function bagSpace(bag, info)
+    local capacity = info.count
+    if bag == Enum.BagIndex.Keyring then
+        -- GetKeyRingSize controls the visible rows, but free slots cover the whole keyring.
+        capacity = C_Container.GetContainerNumSlots(bag)
+        if issecretvalue(capacity) or type(capacity) ~= "number" or capacity < info.count then return false end
+    end
+    local free, family = C_Container.GetContainerNumFreeSlots(bag)
+    local general = info.kind == 0
+    if issecretvalue(family) then return general, capacity end
+    if family and family ~= 0 then general = false end
+    if issecretvalue(free) or type(free) ~= "number" or free < 0 or free > capacity then return general, capacity end
+    return general, capacity, free
+end
+
+local function updateFreeSlots()
+    local total = 0
+    for _, bag in ipairs(bags) do
+        local info = snapshot[bag]
+        if info.count > 0 then
+            info.general, info.capacity, info.free = bagSpace(bag, info)
+            -- Keep the total unknown if any regular bag is unreadable.
+            if info.general and total then total = info.free and total + info.free end
+        end
+    end
+    local text = window.FreeSlots
+    text:SetText(L.BACKPACK_FREE:format(total or "?"))
+    if not total then text:SetTextColor(0.7, 0.7, 0.7)
+    elseif total <= 2 then text:SetTextColor(1, 0.3, 0.3)
+    elseif total <= 5 then text:SetTextColor(1, 0.82, 0)
+    else text:SetTextColor(1, 1, 1) end
+    if GameTooltip:IsOwned(window.SpaceButton) then showSpaceTooltip(window.SpaceButton) end
+end
+
 local function showButtonTooltip(button)
+    if button.sectionKey then highlightSlots(nil, button.sectionKey) end
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
     GameTooltip:SetText(button.tooltipText)
     GameTooltip:Show()
@@ -165,8 +294,11 @@ local function getSection(group)
         section.divider:SetAtlas("battlefieldminimap-border-top")
         section.divider:SetSize(GRID_WIDTH, 15)
         section.divider:Hide()
-        section.button = iconButton(appearance.name, appearance.atlas, appearance.texture or group.icon or QUESTION_MARK_ICON)
+        section.button = iconButton(appearance.name, appearance.atlas, group.icon or QUESTION_MARK_ICON)
+        section.button.sectionKey = key
+        section.button:SetMotionScriptsWhileDisabled(true)
         section.button.Icon:SetSize(appearance.size or 17, appearance.size or 17)
+        if appearance.color then section.button.Icon:SetVertexColor(unpack(appearance.color)) end
         section.button:SetScript("OnClick", function()
             if InCombatLockdown() then return end
             options.collapsed[key] = not options.collapsed[key]
@@ -177,11 +309,12 @@ local function getSection(group)
     return section
 end
 
-local function layout(state, groups)
+local function layout(state, groups, byKind)
     wipe(layoutButtons)
-    for _, section in pairs(window.Sections) do
+    for key, section in pairs(window.Sections) do
         section.frame:Hide()
-        if section.button then section.button:Hide(); section.divider:Hide() end
+        if section.button and not byKind[key] then section.button:Hide() end
+        if section.divider then section.divider:Hide() end
     end
     for _, bag in ipairs(bags) do
         local group = buttons[bag]
@@ -247,6 +380,7 @@ local function layout(state, groups)
     window:SetSize(WIDTH + (overflow and 16.5 or 0), math.min(y + FOOTER_HEIGHT, UIParent:GetHeight()))
     window.ScrollBox:FullUpdate(ScrollBoxConstants.UpdateImmediately)
     snapshot, layoutReady = state, true
+    highlightSlots(highlightedBag, highlightedSection)
     applyPosition()
 end
 
@@ -358,7 +492,7 @@ refresh = function()
     events:SetScript("OnUpdate", nil)
     if not active or not window then return false end
     updateControls()
-    local state, groups = readLayout()
+    local state, groups, byKind = readLayout()
     if not state then window:Hide(); return false end
     for _, bag in ipairs(bags) do
         local old = snapshot[bag]
@@ -366,11 +500,12 @@ refresh = function()
     end
     if not layoutReady then
         if InCombatLockdown() then window:Hide(); return false end
-        layout(state, groups)
+        layout(state, groups, byKind)
     end
     if window:IsShown() then
         window:SetScript("OnUpdate", nil)
         updateItems()
+        updateFreeSlots()
         updateMoney()
     end
     return true
@@ -426,6 +561,12 @@ local function createWindow()
     window:EnableMouse(true)
     window:SetMovable(true)
     window:SetClampedToScreen(true)
+
+    local title = window.TitleContainer.TitleText
+    title:ClearAllPoints()
+    title:SetAllPoints(window.TitleContainer)
+    title:SetJustifyH("CENTER")
+    title:SetJustifyV("MIDDLE")
     window:SetTitle(L.BACKPACK_PREVIEW)
     updateTitle()
     applyPosition()
@@ -437,8 +578,10 @@ local function createWindow()
     window.ScrollBar = CreateFrame("EventFrame", nil, window, "MinimalScrollBar")
     window.ScrollChild = CreateFrame("Frame", nil, window.ScrollBox)
     window.ScrollChild.scrollable = true
-    window.Content = CreateFrame("Frame", nil, window.ScrollChild)
+    window.Content = CreateFrame("Button", nil, window.ScrollChild)
     window.Content:SetPoint("TOPLEFT", 2, -2)
+    window.Content:SetScript("OnReceiveDrag", dropOnBackground)
+    window.Content:SetScript("OnClick", dropOnBackground)
     ScrollUtil.InitScrollBoxWithScrollBar(window.ScrollBox, window.ScrollBar, CreateScrollBoxLinearView())
     ScrollUtil.AddManagedScrollBarVisibilityBehavior(window.ScrollBox, window.ScrollBar)
     window.ScrollChild:SetScript("OnSizeChanged", nil)
@@ -459,7 +602,7 @@ local function createWindow()
     end)
     handle:SetScript("OnDragStop", stopMoving)
 
-    window.SortButton = iconButton(L.BACKPACK_SORT, "bags-button-autosort-up")
+    window.SortButton = iconButton(L.BACKPACK_SORT, "crosshair_broom_64")
     window.SortButton:SetPoint("TOPRIGHT", window, "TOPRIGHT", -13, -28)
     window.SortButton:SetScript("OnClick", function() if not InCombatLockdown() then C_Container.SortBags() end end)
     window.CurrencyButton = iconButton(L.BACKPACK_CURRENCIES, nil, "Interface\\MoneyFrame\\UI-GoldIcon")
@@ -479,6 +622,13 @@ local function createWindow()
     window.Search:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
     window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
+    window.FreeSlots = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    window.FreeSlots:SetPoint("RIGHT", window.Money, "LEFT", -14, 0)
+    window.SpaceButton = CreateFrame("Button", nil, window)
+    window.SpaceButton:SetAllPoints(window.FreeSlots)
+    window.SpaceButton:SetScript("OnEnter", showSpaceTooltip)
+    window.SpaceButton:SetScript("OnLeave", hideTooltip)
+    window.SpaceButton:SetScript("OnHide", hideTooltip)
     local moneyButton = CreateFrame("Button", nil, window)
     moneyButton:SetAllPoints(window.Money)
     moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
@@ -487,6 +637,8 @@ local function createWindow()
     window:SetScript("OnEvent", onWindowEvent)
     window:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_OPEN)
+        EventRegistry:RegisterCallback("BagSlot.OnEnter", onBagSlotEnter, window)
+        EventRegistry:RegisterCallback("BagSlot.OnLeave", onBagSlotLeave, window)
         for _, event in ipairs({ "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "INVENTORY_SEARCH_UPDATE",
             "QUEST_LOG_UPDATE", "PLAYER_MONEY" }) do window:RegisterEvent(event) end
         C_Container.SetItemSearch(window.Search:GetText())
@@ -495,6 +647,9 @@ local function createWindow()
     end)
     window:SetScript("OnHide", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_CLOSE)
+        EventRegistry:UnregisterCallback("BagSlot.OnEnter", window)
+        EventRegistry:UnregisterCallback("BagSlot.OnLeave", window)
+        highlightSlots()
         window:UnregisterAllEvents()
         window:SetScript("OnUpdate", nil)
         cancelItemLoads()
