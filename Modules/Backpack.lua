@@ -192,70 +192,6 @@ local function hideTooltip(button)
     if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
 end
 
-local function bagLabel(bag)
-    if bag == Enum.BagIndex.Backpack then return L.BACKPACK_MAIN end
-    if bag == Enum.BagIndex.Keyring then return L.BACKPACK_KEYRING end
-    local label = L.BACKPACK_SLOT:format(bag)
-    local name = C_Container.GetBagName(bag)
-    if issecretvalue(name) or not name or name == "" then return label end
-    return label .. " · " .. name
-end
-
-local function addSpaceRows(general, header)
-    for _, bag in ipairs(bags) do
-        local info = snapshot[bag]
-        if info.count > 0 and info.general == general then
-            if header then
-                GameTooltip:AddLine(header, 1, 0.82, 0)
-                header = nil
-            end
-            GameTooltip:AddDoubleLine(bagLabel(bag), (info.free or "?") .. " / " .. (info.capacity or "?"), 1, 1, 1, 1, 1, 1)
-        end
-    end
-end
-
-local function showSpaceTooltip(button)
-    GameTooltip:SetOwner(button, "ANCHOR_TOP")
-    GameTooltip:SetText(L.BACKPACK_SPACE_GENERAL)
-    addSpaceRows(true)
-    addSpaceRows(false, L.BACKPACK_SPACE_SPECIAL)
-    GameTooltip:Show()
-end
-
-local function bagSpace(bag, info)
-    local capacity = info.count
-    if bag == Enum.BagIndex.Keyring then
-        -- GetKeyRingSize controls the visible rows, but free slots cover the whole keyring.
-        capacity = C_Container.GetContainerNumSlots(bag)
-        if issecretvalue(capacity) or type(capacity) ~= "number" or capacity < info.count then return false end
-    end
-    local free, family = C_Container.GetContainerNumFreeSlots(bag)
-    local general = info.kind == 0
-    if issecretvalue(family) then return general, capacity end
-    if family and family ~= 0 then general = false end
-    if issecretvalue(free) or type(free) ~= "number" or free < 0 or free > capacity then return general, capacity end
-    return general, capacity, free
-end
-
-local function updateFreeSlots()
-    local total = 0
-    for _, bag in ipairs(bags) do
-        local info = snapshot[bag]
-        if info.count > 0 then
-            info.general, info.capacity, info.free = bagSpace(bag, info)
-            -- Keep the total unknown if any regular bag is unreadable.
-            if info.general and total then total = info.free and total + info.free end
-        end
-    end
-    local text = window.FreeSlots
-    text:SetText(L.BACKPACK_FREE:format(total or "?"))
-    if not total then text:SetTextColor(0.7, 0.7, 0.7)
-    elseif total <= 2 then text:SetTextColor(1, 0.3, 0.3)
-    elseif total <= 5 then text:SetTextColor(1, 0.82, 0)
-    else text:SetTextColor(1, 1, 1) end
-    if GameTooltip:IsOwned(window.SpaceButton) then showSpaceTooltip(window.SpaceButton) end
-end
-
 local function showButtonTooltip(button)
     if button.sectionKey then highlightSlots(nil, button.sectionKey) end
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
@@ -505,7 +441,6 @@ refresh = function()
     if window:IsShown() then
         window:SetScript("OnUpdate", nil)
         updateItems()
-        updateFreeSlots()
         updateMoney()
     end
     return true
@@ -622,13 +557,6 @@ local function createWindow()
     window.Search:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
     window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
-    window.FreeSlots = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    window.FreeSlots:SetPoint("RIGHT", window.Money, "LEFT", -14, 0)
-    window.SpaceButton = CreateFrame("Button", nil, window)
-    window.SpaceButton:SetAllPoints(window.FreeSlots)
-    window.SpaceButton:SetScript("OnEnter", showSpaceTooltip)
-    window.SpaceButton:SetScript("OnLeave", hideTooltip)
-    window.SpaceButton:SetScript("OnHide", hideTooltip)
     local moneyButton = CreateFrame("Button", nil, window)
     moneyButton:SetAllPoints(window.Money)
     moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
