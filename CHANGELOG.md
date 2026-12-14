@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The leveling window now shows time at your current level and total playtime. Average XP per hour and estimated time to level appear after five minutes at the current level. Reopening the window uses the local timer and avoids repeating the two `/played` chat messages.
+
 - Gear scores include known static set bonuses gained or lost when changing equipment, including paired weapons.
 - Zone maps show the available pickup locations for quests offered by multiple NPCs, including faction-specific quest givers.
 - Zone maps now mark quests offered by objects such as wanted posters, beached sea creatures and sea turtles. The leveling list shows the pickup zone when it is known.

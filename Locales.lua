@@ -116,6 +116,16 @@ local L = {
     ZONE_TURNINS_UNKNOWN = "可在这里交付 %d 个 · 经验未知",
     ZONE_MISSING_TURNIN_XP = " · %d 个经验未知",
     ZONE_ENOUGH_XP = "交付这些任务预计可以升级",
+    ZONE_TIME_PENDING = "游戏时间待同步（可输入 /played）",
+    ZONE_MINUTES = "%d 分钟",
+    ZONE_HOURS_MINUTES = "%d时%02d分",
+    ZONE_LEVEL_TIME = "%d 级已用 %s",
+    ZONE_TIME_LEFT = "升级还需约 %s",
+    ZONE_ESTIMATING = "升级用时统计中",
+    ZONE_RATE_PENDING = "本级均速统计中",
+    ZONE_XP_RATE = "本级均速 %s 经验/小时",
+    ZONE_TOTAL_TIME = "累计 %s",
+    ZONE_MAX_LEVEL = "已满级",
 }
 ns.L = L
 
@@ -237,4 +247,14 @@ if locale == "enUS" or locale == "enGB" then
     L.ZONE_TURNINS_UNKNOWN = "Ready to turn in here: %d · XP unknown"
     L.ZONE_MISSING_TURNIN_XP = " · XP unknown for %d"
     L.ZONE_ENOUGH_XP = "These turn-ins should be enough to level up"
+    L.ZONE_TIME_PENDING = "Waiting for played time (type /played to sync)"
+    L.ZONE_MINUTES = "%dm"
+    L.ZONE_HOURS_MINUTES = "%dh %02dm"
+    L.ZONE_LEVEL_TIME = "Level %d: %s"
+    L.ZONE_TIME_LEFT = "Next level in ~%s"
+    L.ZONE_ESTIMATING = "Estimating time to level"
+    L.ZONE_RATE_PENDING = "Calculating XP/hour"
+    L.ZONE_XP_RATE = "Avg. %s XP/hour"
+    L.ZONE_TOTAL_TIME = "Total played: %s"
+    L.ZONE_MAX_LEVEL = "Max level"
 end

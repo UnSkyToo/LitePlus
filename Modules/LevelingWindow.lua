@@ -7,7 +7,8 @@ ns.LevelingWindow = module
 local events = CreateFrame("Frame")
 local options, button, panel, player, current, preview
 local rowTooltip, tipContents
-local selected, pinned, previewing, refreshTimer, textTimer
+local selected, pinned, previewing, refreshTimer, textTimer, progressTicker
+local played = {}
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 350, 25, 4
@@ -173,8 +174,60 @@ local function updateStatus(zone)
         table.insert(lines, favorableColor:WrapTextInColorCode(L.ZONE_ENOUGH_XP))
     end
     panel.status:SetText(table.concat(lines, "\n"))
+end
+
+local function duration(minutes)
+    if minutes < 60 then return string.format(L.ZONE_MINUTES, minutes) end
+    return string.format(L.ZONE_HOURS_MINUTES, math.floor(minutes / 60), minutes % 60)
+end
+
+local function levelPace(level, elapsed)
+    if level >= GetMaxPlayerLevel() then return L.ZONE_MAX_LEVEL, "" end
+    local xp, maxXP = UnitXP("player"), UnitXPMax("player")
+    if not canaccessallvalues(xp, maxXP) or not xp or not maxXP or xp < 0 or xp >= maxXP then
+        return "", ""
+    end
+    if elapsed < 5 * 60 then return L.ZONE_ESTIMATING, L.ZONE_RATE_PENDING end
+    local perHour = math.floor(xp * 3600 / elapsed + 0.5)
+    local rate = string.format(L.ZONE_XP_RATE, BreakUpLargeNumbers(perHour))
+    if xp == 0 then return L.ZONE_ESTIMATING, rate end
+    local minutes = math.ceil((maxXP - xp) * elapsed / (xp * 60))
+    return string.format(L.ZONE_TIME_LEFT, favorableColor:WrapTextInColorCode(duration(minutes))), rate
+end
+
+local function positionProgressRow(left, right, y)
+    left:SetPoint("TOPLEFT", 15, -y)
+    if left:GetUnboundedStringWidth() + right:GetUnboundedStringWidth() + 6 > width - 30 then
+        y = y + left:GetStringHeight() + 3
+    end
+    right:SetPoint("TOPLEFT", 15, -y)
+    return y + math.max(left:GetStringHeight(), right:GetStringHeight())
+end
+
+local function updateProgress()
+    if not panel or not panel:IsShown() then return end
+    local now = GetTime()
+    local level = UnitLevel("player")
+    local levelTime, remaining, rate, total = L.ZONE_TIME_PENDING, "", "", ""
+    if played.totalStart then
+        total = string.format(L.ZONE_TOTAL_TIME, duration(math.floor((now - played.totalStart) / 60)))
+    end
+    if played.levelStart and not issecretvalue(level) and level == played.level then
+        local elapsed = math.max(0, math.floor(now - played.levelStart))
+        local spent = duration(math.floor(elapsed / 60))
+        levelTime = string.format(L.ZONE_LEVEL_TIME, level, xpColor:WrapTextInColorCode(spent))
+        remaining, rate = levelPace(level, elapsed)
+    end
+    panel.levelTime:SetText(levelTime)
+    panel.remaining:SetText(remaining)
+    panel.rate:SetText(rate)
+    panel.totalTime:SetText(total)
     local _, _, _, _, offsetY = panel.status:GetPoint(1)
-    panel:SetHeight(-offsetY + panel.status:GetStringHeight() + 11)
+    local y = -offsetY + panel.status:GetStringHeight() + 7
+    panel.progressDivider:SetPoint("TOPLEFT", 12, -y)
+    y = positionProgressRow(panel.levelTime, panel.remaining, y + 7)
+    y = positionProgressRow(panel.rate, panel.totalTime, y + 3)
+    panel:SetHeight(y + 11)
 end
 
 local function render()
@@ -251,8 +304,8 @@ local function render()
         updateStatus(selectedZone)
     else
         panel.status:SetText(data and L.ZONE_NO_TASKS or L.ZONE_LOADING)
-        panel:SetHeight(y + panel.status:GetStringHeight() + 21)
     end
+    updateProgress()
 end
 
 local function label(parent, font, x, y, w, align)
@@ -345,6 +398,27 @@ local function createPanel()
     panel.divider:SetColorTexture(0.6, 0.54, 0.39, 0.6)
     panel.status = label(panel, "GameFontHighlightSmall", 15, -200, width - 30)
     panel.status:SetSpacing(3)
+    panel.progressDivider = panel:CreateTexture(nil, "ARTWORK")
+    panel.progressDivider:SetSize(width - 24, 1)
+    panel.progressDivider:SetColorTexture(0.6, 0.54, 0.39, 0.6)
+    panel.levelTime = label(panel, "GameFontHighlightSmall", 15, 0, width - 30)
+    panel.remaining = label(panel, "GameFontHighlightSmall", 15, 0, width - 30, "RIGHT")
+    panel.rate = label(panel, "GameFontHighlightSmall", 15, 0, width - 30)
+    panel.totalTime = label(panel, "GameFontHighlightSmall", 15, 0, width - 30, "RIGHT")
+    panel:SetScript("OnShow", function()
+        -- The default chat frame prints every reply, including requests from addons.
+        if not played.totalStart and not played.requested then
+            played.requested = true
+            RequestTimePlayed()
+        end
+        progressTicker = C_Timer.NewTicker(10, updateProgress)
+    end)
+    panel:SetScript("OnHide", function()
+        if progressTicker then
+            progressTicker:Cancel()
+            progressTicker = nil
+        end
+    end)
 end
 
 local function placePanel()
@@ -454,8 +528,20 @@ local function refreshText()
     render()
 end
 
-events:SetScript("OnEvent", function(_, event, id, success)
-    if event == "QUEST_DATA_LOAD_RESULT" then
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "TIME_PLAYED_MSG" then
+        local total, thisLevel = ...
+        local level = UnitLevel("player")
+        if not canaccessallvalues(total, thisLevel, level) or type(total) ~= "number"
+            or type(thisLevel) ~= "number" or thisLevel < 0 or total < thisLevel or not level or level < 1 then
+            return
+        end
+        -- Subtract server durations once so time also advances while the panel is closed.
+        local now = GetTime()
+        played.totalStart, played.levelStart, played.level = now - total, now - thisLevel, level
+        updateProgress()
+    elseif event == "QUEST_DATA_LOAD_RESULT" then
+        local id, success = ...
         if not issecretvalue(id) and not textTimer and (requestedNames[id]
             or (requestedRewards[id] and not issecretvalue(success) and success)) then
             textTimer = C_Timer.NewTimer(0, refreshText)
@@ -467,9 +553,13 @@ events:SetScript("OnEvent", function(_, event, id, success)
             local data = previewing and preview or current
             local zone = data and data.zones[selected]
             if zone then updateStatus(zone) end
+            updateProgress()
         end
     else
-        if event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
+        if event == "PLAYER_LEVEL_UP" then
+            local level = ...
+            if not issecretvalue(level) and level then played.levelStart, played.level = GetTime(), level end
+        elseif event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
             or event == "PLAYER_ENTERING_WORLD" then
             model.InvalidateLog()
         elseif (event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS")
@@ -507,7 +597,7 @@ local function applyEnabled()
     updateWindowStrata()
     button:Show()
     placeButton()
-    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
+    for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_LEVEL_UP", "TIME_PLAYED_MSG", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN",
         "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED",
         "QUEST_ACCEPTED", "QUEST_REMOVED",
         "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA", "SKILL_LINES_CHANGED", "UPDATE_FACTION",
