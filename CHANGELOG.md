@@ -8,7 +8,7 @@
 - Zone maps show the available pickup locations for quests offered by multiple NPCs, including faction-specific quest givers.
 - Zone maps now mark quests offered by objects such as wanted posters, beached sea creatures and sea turtles. The leveling list shows the pickup zone when it is known.
 - Hover over a visible bag button or a section icon in the unified backpack to highlight its slots.
-- Outside combat, you can now drop an item on blank space in the unified backpack to put it in a compatible empty slot. Items still loading stay on the cursor.
+- Outside combat, you can now drop an item on blank space in the unified backpack to put it in a compatible empty slot. Spare bags and quivers go only into regular slots. Items still loading stay on the cursor.
 - Centered the unified backpack title vertically in its title bar.
 - The unified backpack now uses a broom for sorting and a gold keyhole for keys. Both icons have transparent backgrounds.
 

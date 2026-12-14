@@ -148,8 +148,12 @@ local function dropOnBackground(_, button)
     local kind, id = GetCursorInfo()
     if not canaccessallvalues(kind, id) or kind ~= "item" or type(id) ~= "number" or id <= 0 then return end
     local family = C_Item.GetItemFamily(id)
-    local reagent = select(17, C_Item.GetItemInfo(id))
-    if not canaccessallvalues(family, reagent) or family == nil or reagent == nil then return end
+    local class, _, _, _, _, reagent = select(12, C_Item.GetItemInfo(id))
+    if not canaccessallvalues(class, family, reagent) or not class or not family or reagent == nil then return end
+    -- A container's family describes its contents. The container itself needs a regular slot.
+    if class == Enum.ItemClass.Container or class == Enum.ItemClass.Quiver then
+        family, reagent = 0, false
+    end
 
     -- Choose at drop time, including folded sections. Keep the native slot's drag handling.
     local target, best = nil, 0
