@@ -1,16 +1,24 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.4.3
 
-- The leveling window now shows time at your current level and total playtime. Average XP per hour and estimated time to level appear after five minutes at the current level. Reopening the window uses the local timer and avoids repeating the two `/played` chat messages.
+### Leveling and quest maps
 
-- Gear scores include known static set bonuses gained or lost when changing equipment, including paired weapons. Scores check profession requirements and count Blood Tiger's physical and spell critical strike bonuses once.
-- Zone maps show the available pickup locations for quests offered by multiple NPCs, including faction-specific quest givers.
-- Zone maps now mark quests offered by objects such as wanted posters, beached sea creatures and sea turtles. The leveling list shows the pickup zone when it is known.
-- Hover over a visible bag button or a section icon in the unified backpack to highlight its slots.
-- Outside combat, you can now drop an item on blank space in the unified backpack to put it in a compatible empty slot. Spare bags and quivers go only into regular slots. Items still loading stay on the cursor.
-- Centered the unified backpack title vertically in its title bar.
-- The unified backpack now uses a broom for sorting and a gold keyhole for keys. Both icons have transparent backgrounds.
+- The leveling window shows time played at your current level and total character playtime. After five minutes at this level, you can see your average XP per hour. Once you've earned XP, LitePlus also estimates the time to your next level. Both calculations include travel and idle time.
+- When you first open the window after login or `/reload`, LitePlus may request your playtime. This prints the usual two `/played` lines in chat. Reopening the window uses the local timer.
+- Updated the Forever quest database. Zone maps now mark quests offered by objects such as wanted posters and show known pickup locations for your faction when several NPCs offer the same quest. Accepting a quest clears it from all its pickup locations.
+- Centered the quest count on the leveling button.
+
+### Unified backpack
+
+- Outside combat, drop an item or a split stack on blank space between slots to place it in a compatible empty slot. LitePlus checks the keyring and matching specialty bags first, even in collapsed sections. Spare bags and quivers go into regular slots. If the item is still loading or no suitable slot is free, it stays on the cursor.
+- Hover over a bag button on Blizzard's bag bar or a section icon in the unified backpack to highlight its slots, including empty ones. Collapsed sections stay closed.
+- Centered the backpack title and updated the sort and keyring icons to a broom and a gold keyhole.
+
+### Gear comparisons
+
+- Gear scores now include known static set bonuses gained or lost when swapping equipment, including paired weapons. For example, equipping a third distinct Dreadmist piece adds 18 spell power to the comparison.
+- Profession bonuses count only when you meet the required skill rank. Matching physical and spell critical strike bonuses at the same set threshold count once.
 
 ## 0.4.2
 
