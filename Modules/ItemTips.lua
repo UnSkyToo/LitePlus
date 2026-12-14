@@ -266,17 +266,24 @@ local function comparisonScores(weights, candidate, equipped, offHand, pair, how
     return score(candidate, weights, offHand), score(equipped, weights, offHand)
 end
 
-local function changeText(new, old)
-    if old <= 0 then return L.GEAR_NO_BASE, LIGHTGRAY_FONT_COLOR end
-    local percent = math.abs((new - old) / old * 100)
+local function scoreChange(new, old)
+    if old <= 0 then return nil end
+    local percent = (new - old) / old * 100
     -- Equivalent point totals can differ by a floating-point rounding step.
-    if percent < 1e-9 then return "0%", LIGHTGRAY_FONT_COLOR end
+    if math.abs(percent) < 1e-9 then return 0 end
+    return percent
+end
+
+local function changeText(change)
+    if change == nil then return L.GEAR_NO_BASE, LIGHTGRAY_FONT_COLOR end
+    if change == 0 then return "0%", LIGHTGRAY_FONT_COLOR end
+    local percent = math.abs(change)
     if percent < 0.1 then
-        if new > old then return L.GEAR_SMALL_GAIN, GREEN_FONT_COLOR end
+        if change > 0 then return L.GEAR_SMALL_GAIN, GREEN_FONT_COLOR end
         return L.GEAR_SMALL_LOSS, RED_FONT_COLOR
     end
     local amount = ("%.1f"):format(percent):gsub("%.0$", "")
-    if new > old then return "+" .. amount .. "%", GREEN_FONT_COLOR end
+    if change > 0 then return "+" .. amount .. "%", GREEN_FONT_COLOR end
     return "-" .. amount .. "%", RED_FONT_COLOR
 end
 
@@ -328,14 +335,21 @@ local function addItemScores(tooltip, item)
     local valid, gained, lost = setChanges(candidate, equipped, pair, how)
     if not valid then return end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
-    local label = RAID_CLASS_COLORS[class] or HIGHLIGHT_FONT_COLOR
-    tooltip:AddLine(" ")
-    for _, profile in ipairs(profiles) do
+    local changes, allEqual = {}, true
+    for i, profile in ipairs(profiles) do
         local weights = profile[bracket]
         local new, old = comparisonScores(weights, candidate, equipped, offHand, pair, how)
-        local change, color = changeText(new + statScore(gained, weights, profile.setCrit),
+        changes[i] = scoreChange(new + statScore(gained, weights, profile.setCrit),
             old + statScore(lost, weights, profile.setCrit))
-        tooltip:AddDoubleLine(L.GEAR_SPECS[profile.name], change, label.r, label.g, label.b, color:GetRGB())
+        if changes[i] ~= 0 then allEqual = false end
+    end
+    if allEqual then return end
+
+    local label = RAID_CLASS_COLORS[class] or HIGHLIGHT_FONT_COLOR
+    tooltip:AddLine(" ")
+    for i, profile in ipairs(profiles) do
+        local text, color = changeText(changes[i])
+        tooltip:AddDoubleLine(L.GEAR_SPECS[profile.name], text, label.r, label.g, label.b, color:GetRGB())
     end
 end
 

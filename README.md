@@ -71,7 +71,9 @@ In Forever, verify the usual bag keys and buttons in both native bag modes, merc
 
 ## Enhanced item tooltips
 
-Native item levels keep their original position, text and color. When the native tooltip has no item level, LitePlus adds it below the item name. Below the native description, LitePlus shows vendor and auction prices, equipment scores, then character inventory, with one blank line between nonempty sections. Recipe chat links and auction browse tooltips use the recipe for prices, item level and inventory counts, without scoring its crafted item. The three talent-tree rows use class-colored labels and green gains, red losses or gray equal scores. Enabling or disabling features preserves the order of the active LitePlus sections.
+Native item levels keep their original position, text and color. When the native tooltip has no item level, LitePlus adds it below the item name. Below the native description, LitePlus shows vendor and auction prices, equipment scores, then character inventory, with one blank line between nonempty sections. Recipe chat links and auction browse tooltips use the recipe for prices, item level and inventory counts, without scoring its crafted item. Enabling or disabling features preserves the order of the active LitePlus sections.
+
+LitePlus hides the score section when all three talent trees show 0% change. If any score changes, all three rows stay visible with class-colored labels, green gains, red losses and gray ties.
 
 LitePlus reads static stats and weapon DPS from the game's item API and compares them with the game's primary comparison item, including the paired item for hand combinations. A missing comparison or zero baseline is shown as text. Scores use bundled wow-mcp weights for six leveling brackets through 59 and the PvE profile at 60. **Show item levels and gear scores** controls the whole feature under **Settings → AddOns → LitePlus → Item tooltips** and is enabled by default. [Weight and set data guide](docs/forever-gear-weights.md)
 

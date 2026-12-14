@@ -99,18 +99,29 @@ local function result(tree, text, native)
     return row
 end
 
+local function onlyLevel(label, native)
+    local levelRow = native and 1 or 2
+    assert(#rows == levelRow and rows[levelRow][1] == ITEM_LEVEL:format(60), label .. ": no scores or extra spacer")
+end
+
 local function equivalent(label, raw, expected, weights, slot, classID, subclassID)
-    local profile = ns.GearWeights[class][1]
-    local original = profile[7]
-    profile[7] = weights
+    local profiles, original = ns.GearWeights[class], {}
+    for i, profile in ipairs(profiles) do
+        original[i], profile[7] = profile[7], weights
+    end
     shown = item("candidate", raw, slot, classID, subclassID)
     worn = item("equipped", expected, slot, classID, subclassID)
     for _, native in ipairs({ false, true }) do
         show(native)
-        local row = result(1, "0%", native)
-        assert(row[3] == row[4] and row[4] == row[5], label .. " equal color")
+        onlyLevel(label, native)
     end
-    profile[7] = original
+    -- A missing baseline is distinct from a tie. Keep the other two scores visible.
+    profiles[2][7] = {}
+    show(false)
+    local row = result(1, "0%")
+    assert(row[3] == row[4] and row[4] == row[5], label .. " equal color")
+    result(2, ns.L.GEAR_NO_BASE)
+    for i, profile in ipairs(profiles) do profile[7] = original[i] end
 end
 
 local function equip(slots)
@@ -184,7 +195,7 @@ local function checkConditionalSets()
     shown = item("item:15051", stats, "INVTYPE_SHOULDER")
     equip({ [5] = 15050, [7] = 15052, [3] = 1 })
     show(false)
-    result(1, "0%")
+    onlyLevel("all three trees ignore physical-only set crit")
     class = "WARRIOR"
     show(false)
     result(1, "+200%")
@@ -317,6 +328,8 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     assert(loadfile("Locales.lua"))("LitePlus", ns)
     assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
     ns.ItemTips.Initialize({})
+    equivalent("floating-point ties", { ITEM_MOD_STRENGTH_SHORT = 25 },
+        { ITEM_MOD_ATTACK_POWER_SHORT = 55 }, { str = 2.2, ap = 1 })
     equivalent("spell power adds damage and healing", {
         ITEM_MOD_SPELL_POWER_SHORT = 2, ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 3, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 4,
     }, { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 5, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 6 }, { sp = 1, heal = 2, dmgheal = 3 })
@@ -394,9 +407,12 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     profile[7] = original
 
     class = "WARRIOR"
-    shown = item("candidate", { ITEM_MOD_STRENGTH_SHORT = 15 })
-    worn = item("equipped", { ITEM_MOD_STRENGTH_SHORT = 10 })
+    shown = item("item:1:bear", { ITEM_MOD_STRENGTH_SHORT = 10 })
+    worn = item("item:1:tiger", { ITEM_MOD_STRENGTH_SHORT = 10 })
     shown.lines = restricted
+    show(false)
+    onlyLevel("identical scored stats")
+    shown.stats.ITEM_MOD_STRENGTH_SHORT = 15
     show(false)
     local positive = result(1, "+50%")
     assert(positive[4] > positive[3], "gain is green")
@@ -404,6 +420,12 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     show(false)
     local negative = result(1, "-50%")
     assert(negative[3] > negative[4], "loss is red")
+    shown.stats.ITEM_MOD_STRENGTH_SHORT = 10.001
+    show(false)
+    result(1, ns.L.GEAR_SMALL_GAIN)
+    shown.stats.ITEM_MOD_STRENGTH_SHORT = 9.999
+    show(false)
+    result(1, ns.L.GEAR_SMALL_LOSS)
     local fury = ns.GearWeights.WARRIOR[2]
     local previous = fury[7]
     fury[7] = { str = 2.2, ap = 1 }

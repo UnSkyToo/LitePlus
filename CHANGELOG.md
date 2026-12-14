@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Item tooltips hide the gear scores and their blank line when all three talent trees show 0% change.
+
 ## 0.4.3
 
 ### Leveling and quest maps
