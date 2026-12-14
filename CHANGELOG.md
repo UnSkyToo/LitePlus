@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Gear scores include known static set bonuses gained or lost when changing equipment, including paired weapons.
 - Zone maps show the available pickup locations for quests offered by multiple NPCs, including faction-specific quest givers.
 - Zone maps now mark quests offered by objects such as wanted posters, beached sea creatures and sea turtles. The leveling list shows the pickup zone when it is known.
 - Hover over a visible bag button or a section icon in the unified backpack to highlight its slots.

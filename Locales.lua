@@ -44,7 +44,7 @@ local L = {
     QUANTITY = "数量",
     ITEM_TOOLTIPS = "物品提示",
     ITEM_TIPS = "显示物品等级与装备评分",
-    ITEM_TIPS_HINT = "显示物品等级，并在可用装备下逐行显示本职业各专精的属性评分变化。1–59 级使用练级权重，60 级使用 PvE 权重。",
+    ITEM_TIPS_HINT = "显示物品等级和各专精的换装评分变化。评分计入换装时获得或失去的已知静态套装属性。1–59 级使用练级权重，60 级使用 PvE 权重。",
     AUCTION_PRICES = "显示拍卖行价格",
     AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。在原生拍卖行手动扫描全部价格，平时浏览和搜索会更新已看到的报价。关闭后保留记录。",
     AUCTION_VENDOR = "商人",
@@ -164,7 +164,7 @@ if locale == "enUS" or locale == "enGB" then
     L.QUANTITY = "Quantity"
     L.ITEM_TOOLTIPS = "Item tooltips"
     L.ITEM_TIPS = "Show item levels and gear scores"
-    L.ITEM_TIPS_HINT = "Show item level and a stat-score change for each talent tree on usable equipment. Scores use leveling weights at levels 1–59 and PvE weights at level 60."
+    L.ITEM_TIPS_HINT = "Show item level and the score change for each talent tree, including known static set bonuses gained or lost. Scores use leveling weights at levels 1–59 and PvE weights at level 60."
     L.AUCTION_PRICES = "Show auction prices"
     L.AUCTION_PRICES_HINT = "Show the last recorded auction reference price per item. Hold Shift for the stack estimate and record time. Manually scan all prices at the default auction house; browsing and searches update observed quotes. Disabling keeps your records."
     L.AUCTION_VENDOR = "Vendor"

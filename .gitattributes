@@ -8,7 +8,10 @@
 /LitePlus-*.zip export-ignore
 /Data/Quests.lua text eol=lf
 /Data/GearWeights.lua text eol=lf
+/Data/GearSets.lua text eol=lf
 /GearWeightSource/level-weights.json -text
+/GearWeightSource/item-sets.json -text
+/GearWeightSource/game-items.json.gz binary
 /GearWeightSource/snapshot.json text eol=lf
 /QuestDBSource/records.jsonl text eol=lf
 /LICENSE text eol=lf

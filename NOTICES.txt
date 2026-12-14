@@ -23,10 +23,10 @@ directory run python -B QuestDBSource/build.py to regenerate Data/Quests.lua
 offline. See QuestDBSource/README.md in that archive for verification and
 refresh instructions.
 
-Section 5 describes the bundled equipment weights. In the same source archive,
-GearWeightSource/ contains the pinned JSON input, its checksum and the
-converter. Run python -B GearWeightSource/build.py --check from the source
-root to verify the offline build of Data/GearWeights.lua.
+Section 5 describes the equipment weights and set data. In the same source
+archive, GearWeightSource/ contains the pinned JSON inputs, their checksums
+and the converter. Run python -B GearWeightSource/build.py --check from the
+source root to verify Data/GearWeights.lua and Data/GearSets.lua offline.
 
 World of Warcraft and related names are trademarks of Blizzard Entertainment.
 LitePlus is an independent addon.
@@ -218,14 +218,22 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-5. Forever equipment weights
-===========================
+5. Forever equipment weights and set bonuses
+===========================================
 
-Source: https://github.com/sam-dumont/wow-mcp/tree/ee81dfb0af9d86c3e19be5eefc4f279691b1ab38
-Upstream file: data/level-weights.json
+Source: https://github.com/sam-dumont/wow-mcp/tree/a50e9cc35ab2ce751322792c3840f8b8e488aad6
+Upstream files: data/level-weights.json, data/item-sets.json, data/game-items.json
 The wow-mcp authors distribute their work under GPLv3. See LICENSE.
 On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
 profiles and converted their weights and weapon-slot conventions to Lua.
+On 2026-12-14 UnSkyToo selected Forever set piece IDs and grouped static
+bonuses by their activation thresholds. The offline converter uses the
+gzip snapshot of game-items.json to filter out Classic Era-only records.
+The item and set data come from Blizzard Entertainment's client tables
+via wago.tools and the upstream maintainer's Forever 1.60.1.71346 hotfix
+cache. The original item file also includes Classic Era 1.15.9.70576
+records and shield block data. Game data © Blizzard Entertainment, used
+as facts.
 
 The pinned project's THIRD_PARTY.md credits the following inputs:
 - WoWSims Forever, Copyright (c) 2022 wowsims team, and WoWSims SoD,

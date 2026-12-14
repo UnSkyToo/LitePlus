@@ -9,6 +9,12 @@ local rendering = {}
 local events = CreateFrame("Frame")
 local method = Enum.TooltipComparisonMethod
 local ranged = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
+local wornPieces
+local setByItem = {}
+for _, set in pairs(ns.GearSets or {}) do
+    for _, id in ipairs(set.pieces) do setByItem[id] = set end
+end
+
 -- Forever++ ItemStats.KEYS/Normalize supplies the native field mapping (see NOTICES.txt).
 -- wow-mcp weights use rating points, so retain the API's numeric units.
 local statKeys = {
@@ -140,14 +146,81 @@ local function readItem(tooltip, primary, comparison, candidateLink)
     local dpsKey = "dps"
     if subclassID == Enum.ItemWeaponSubclass.Wand and weapon then dpsKey = "wand"
     elseif ranged[equipLoc] then dpsKey = "rdps" end
-    return { stats = stats, dps = dps, dpsKey = dpsKey, equipLoc = equipLoc, link = link }
+    return { id = id, stats = stats, dps = dps, dpsKey = dpsKey, equipLoc = equipLoc, link = link }
+end
+
+local function statScore(stats, weights)
+    if not stats then return 0 end
+    local total = 0
+    for stat, amount in pairs(stats) do total = total + amount * (weights[stat] or 0) end
+    return total
 end
 
 local function score(item, weights, offHand)
     local key = offHand and item.dpsKey == "dps" and "ohdps" or item.dpsKey
-    local total = (item.dps or 0) * (weights[key] or 0)
-    for stat, weight in pairs(weights) do total = total + (item.stats[stat] or 0) * weight end
+    return (item.dps or 0) * (weights[key] or 0) + statScore(item.stats, weights)
+end
+
+-- Build lazily on the first set comparison after login or a gear change.
+-- Keep the copy count so replacing one of two identical rings leaves one piece.
+local function equippedPieces()
+    if wornPieces then return wornPieces end
+    local firstBag = C_Container.ContainerIDToInventoryID(Enum.BagIndex.Bag_1)
+    if issecretvalue(firstBag) or not firstBag then return end
+    local pieces = {}
+    for slot = 1, firstBag - 1 do
+        local location = ItemLocation:CreateFromEquipmentSlot(slot)
+        local exists = C_Item.DoesItemExist(location)
+        if issecretvalue(exists) or exists == nil then return end
+        if exists then
+            local id = C_Item.GetItemID(location)
+            if issecretvalue(id) or not id or id <= 0 then return end
+            if setByItem[id] then pieces[id] = (pieces[id] or 0) + 1 end
+        end
+    end
+    wornPieces = pieces
+    return pieces
+end
+
+local function addBonus(total, bonus)
+    total = total or {}
+    for stat, value in pairs(bonus) do total[stat] = (total[stat] or 0) + value end
     return total
+end
+
+local function setChanges(candidate, equipped, pair, how)
+    local incoming, outgoing, other = setByItem[candidate.id], setByItem[equipped.id], pair and setByItem[pair.id]
+    if not incoming and not outgoing and not other then return true end
+    local worn = equippedPieces()
+    if not worn then return end
+    local affected = {}
+    if incoming then affected[incoming] = true end
+    if outgoing then affected[outgoing] = true end
+    if other then affected[other] = true end
+
+    -- Blizzard supplies the other equipped hand for a two-hander, or the
+    -- other bag item when comparing two one-handed items to a two-hander.
+    local remove = how == method.WithBothHands and pair and pair.id
+    local add = how ~= method.WithBothHands and pair and pair.id
+    local gained, lost
+    for set in pairs(affected) do
+        local before, after = 0, 0
+        for _, id in ipairs(set.pieces) do
+            local copies = worn[id] or 0
+            if copies > 0 then before = before + 1 end
+            if id == equipped.id then copies = copies - 1 end
+            if id == remove then copies = copies - 1 end
+            if copies < 0 then return end
+            if copies > 0 or id == candidate.id or id == add then after = after + 1 end
+        end
+        for count, bonus in pairs(set.bonuses) do
+            if (before >= count) ~= (after >= count) then
+                if after > before then gained = addBonus(gained, bonus)
+                else lost = addBonus(lost, bonus) end
+            end
+        end
+    end
+    return true, gained, lost
 end
 
 local function offHandEquipped(item, guid)
@@ -237,12 +310,15 @@ local function addItemScores(tooltip, item)
             if not pair then return end
         elseif how ~= method.WithBothHands then return end
     end
+    local valid, gained, lost = setChanges(candidate, equipped, pair, how)
+    if not valid then return end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
     local label = RAID_CLASS_COLORS[class] or HIGHLIGHT_FONT_COLOR
     tooltip:AddLine(" ")
     for _, profile in ipairs(profiles) do
-        local new, old = comparisonScores(profile[bracket], candidate, equipped, offHand, pair, how)
-        local change, color = changeText(new, old)
+        local weights = profile[bracket]
+        local new, old = comparisonScores(weights, candidate, equipped, offHand, pair, how)
+        local change, color = changeText(new + statScore(gained, weights), old + statScore(lost, weights))
         tooltip:AddDoubleLine(L.GEAR_SPECS[profile.name], change, label.r, label.g, label.b, color:GetRGB())
     end
 end
@@ -380,6 +456,7 @@ end
 module.RefreshTooltips = refreshTooltips
 
 events:SetScript("OnEvent", function(_, event, key)
+    if event == "PLAYER_LOGIN" or event == "PLAYER_EQUIPMENT_CHANGED" then wornPieces = nil end
     if event ~= "MODIFIER_STATE_CHANGED" or key == "LSHIFT" or key == "RSHIFT" then refreshTooltips() end
 end)
 
@@ -396,6 +473,7 @@ local function updateHooks()
     end
     events:UnregisterAllEvents()
     if db.showGearScore then
+        events:RegisterEvent("PLAYER_LOGIN")
         events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
         events:RegisterUnitEvent("UNIT_LEVEL", "player")
     end
@@ -418,6 +496,7 @@ function module.SetEnabled(enabled)
     db.showGearScore = enabled
     updateHooks()
     if not enabled then
+        wornPieces = nil
         wipe(waiting)
         wipe(rendering)
     end

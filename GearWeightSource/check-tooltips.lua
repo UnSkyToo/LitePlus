@@ -9,6 +9,7 @@ local compareMethod, paired = 0, nil
 local secret, restricted = {}, {}
 local cached, loaded, rebuilds, usable = true, nil, 0, true
 local primaryChecks = 0
+local equipment, onEvent, registered, scans = {}, nil, {}, 0
 function GetLocale() return locale end
 function UnitClass() return class, class end
 function UnitLevel() return level end
@@ -16,10 +17,11 @@ function issecretvalue(value) return value == secret end
 function canaccesstable(value) return value ~= restricted end
 function wipe(value) for key in pairs(value) do value[key] = nil end end
 function CreateFrame()
-    return { SetScript = function() end, RegisterUnitEvent = function() end,
-        RegisterEvent = function() end, UnregisterAllEvents = function() end }
+    return { SetScript = function(_, _, fn) onEvent = fn end, RegisterUnitEvent = function() end,
+        RegisterEvent = function(_, event) registered[event] = true end,
+        UnregisterAllEvents = function() wipe(registered) end }
 end
-Enum = { ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
+Enum = { BagIndex = { Bag_1 = 1 }, ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
     TooltipDataType = { Item = 0 }, TooltipDataLineType = { ItemName = 22, ItemLevel = 31 },
     TooltipComparisonMethod = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 } }
 local function color(r, g, b) return { r = r, g = g, b = b, GetRGB = function() return r, g, b end } end
@@ -40,7 +42,15 @@ GameTooltip = {
     AddDoubleLine = function(_, left, right, _, _, _, r, g, b) rows[#rows + 1] = { left, right, r, g, b } end,
 }
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
+ItemLocation = { CreateFromEquipmentSlot = function(_, slot) return { slot = slot } end }
+C_Container = { ContainerIDToInventoryID = function(bag)
+    assert(bag == 1)
+    scans = scans + 1
+    return 20
+end }
 C_Item = {
+    DoesItemExist = function(location) return equipment[location.slot] ~= nil end,
+    GetItemID = function(location) return equipment[location.slot] end,
     IsItemDataCachedByID = function(link)
         if link == shown.hyperlink then primaryChecks = primaryChecks + 1 end
         return cached
@@ -48,7 +58,7 @@ C_Item = {
     GetDetailedItemLevelInfo = function() return 60 end,
     GetItemInfoInstant = function(link)
         local item = items[link]
-        return 1, nil, nil, item.slot, nil, item.classID or 4, item.subclassID or 0
+        return tonumber(link:match("^item:(%d+)")) or 1, nil, nil, item.slot, nil, item.classID or 4, item.subclassID or 0
     end,
     GetItemStats = function(link) return items[link].stats end,
 }
@@ -103,7 +113,125 @@ local function equivalent(label, raw, expected, weights, slot, classID, subclass
     profile[7] = original
 end
 
+local function equip(slots)
+    equipment = slots
+    assert(registered.PLAYER_EQUIPMENT_CHANGED)
+    onEvent(nil, "PLAYER_EQUIPMENT_CHANGED")
+end
+
+local function checkSets()
+    class, level = "WARLOCK", 60
+    -- Unenchanted item stats from the pinned 71346 game-items.json.
+    local mask = item("item:16698", { ITEM_MOD_SPELL_POWER_SHORT = 14, ITEM_MOD_INTELLECT_SHORT = 23,
+        ITEM_MOD_SPIRIT_SHORT = 12, ITEM_MOD_STAMINA_SHORT = 15, RESISTANCE0_NAME = 71 })
+    local hat = item("item:18727", { ITEM_MOD_SPELL_POWER_SHORT = 30, ITEM_MOD_INTELLECT_SHORT = 10,
+        ITEM_MOD_SPIRIT_SHORT = 10, ITEM_MOD_STAMINA_SHORT = 8, RESISTANCE0_NAME = 68 })
+    local before = scans
+    assert(registered.PLAYER_LOGIN)
+    onEvent(nil, "PLAYER_LOGIN")
+    shown, worn = mask, hat
+    equip({ [1] = 18727, [6] = 16702, [9] = 16703 })
+    show(true)
+    result(1, "+18.5%", true)
+    result(2, "+18.5%", true)
+    result(3, "+19.4%", true)
+    level = 59
+    show(false)
+    result(1, "+21.5%")
+    assert(scans == before + 1, "reuse the worn set pieces across trees and hovers")
+    level = 60
+    shown, worn = hat, mask
+    equip({ [1] = 16698, [6] = 16702, [9] = 16703 })
+    show(false)
+    result(1, "-15.6%")
+    -- A change to the item's own spell power must not hide the lost set bonus.
+    mask.stats.ITEM_MOD_SPELL_POWER_SHORT = 15
+    show(false)
+    result(1, "-17.7%")
+    mask.stats.ITEM_MOD_SPELL_POWER_SHORT = 14
+    equip({ [1] = 16698, [6] = 16702, [9] = 16703, [8] = 16704 })
+    show(false)
+    result(1, "+52.6%") -- 4 -> 3 keeps the spell power, proc ignored
+    equip({ [1] = 16698, [6] = 16702, [9] = 16703, [8] = 16704, [10] = 16705, [7] = 16699 })
+    show(false)
+    result(1, "+37.2%") -- 6 -> 5 loses only mp5
+    shown = item("item:13390", { ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 15, ITEM_MOD_SPELL_HEALING_DONE_SHORT = 15,
+        ITEM_MOD_INTELLECT_SHORT = 25, ITEM_MOD_SPIRIT_SHORT = 10, ITEM_MOD_STAMINA_SHORT = 10, RESISTANCE0_NAME = 70 })
+    equip({ [1] = 16698, [6] = 16702, [9] = 16703, [5] = 13388, [8] = 13391 })
+    show(false)
+    result(1, "+16.1%") -- break Dreadmist and complete The Postmaster
+    shown.stats.ITEM_MOD_SPELL_DAMAGE_DONE_SHORT = 16
+    show(false)
+    result(1, "+18.6%") -- use the candidate link's actual damage
+    shown = hat
+    equip({ [1] = 16698, [6] = 16702, [9] = secret })
+    show(false)
+    assert(#rows == 2, "a secret equipped ID must not become an empty slot")
+    equipment[9] = 16703
+    show(false)
+    result(1, "-15.6%") -- a partial scan was never cached
+    equip({ [1] = 18727 })
+    show(false)
+    assert(#rows == 2, "stale comparison item must not remove a missing piece")
+
+    class = "WARRIOR"
+    local profile = ns.GearWeights.WARRIOR[1]
+    local original = profile[7]
+    profile[7] = { str = 1, dps = 1, ohdps = 0.5, ap = 1 }
+    local ring = item("item:284715", { ITEM_MOD_STRENGTH_SHORT = 4 }, "INVTYPE_FINGER")
+    local mate = item("item:284716", { ITEM_MOD_STRENGTH_SHORT = 18 }, "INVTYPE_FINGER")
+    local plain = item("plain-ring", { ITEM_MOD_STRENGTH_SHORT = 20 }, "INVTYPE_FINGER")
+    shown, worn = mate, plain
+    equip({ [11] = 284715, [12] = 1 })
+    show(false)
+    result(1, "+100%") -- 18 + 22
+    shown = ring
+    show(false)
+    result(1, "-80%") -- second copy is not a second distinct piece
+    shown, worn = mate, ring
+    equip({ [11] = 284715, [12] = 284715 })
+    show(false)
+    result(1, "+900%") -- the other copy stays equipped
+    equip({ [11] = 284715 })
+    show(false)
+    result(1, "+350%") -- one piece replaces the other
+    ns.ItemTips.SetEnabled(false)
+    assert(not registered.PLAYER_EQUIPMENT_CHANGED and not registered.PLAYER_LOGIN)
+    equipment[12] = 284715
+    ns.ItemTips.SetEnabled(true)
+    show(false)
+    result(1, "+900%")
+    local main = item("item:12940", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 }, "INVTYPE_WEAPONMAINHAND", 2)
+    local off = item("item:12939", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20 }, "INVTYPE_WEAPONOFFHAND", 2)
+    local two = item("two-handed", { ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 80 }, "INVTYPE_2HWEAPON", 2)
+    -- Dal'Rend's two pieces: 20 + 10 + 50. Count the set exactly once in either direction.
+    equip({ [16] = 12940, [17] = 12939 })
+    shown, worn, paired, compareMethod = two, main, off, 1
+    show(false)
+    result(1, "0%")
+    worn, paired = off, main
+    show(false)
+    result(1, "0%")
+    equip({ [16] = 1 })
+    shown, worn, paired, compareMethod = off, two, main, 2
+    show(false)
+    result(1, "0%")
+    shown, worn, paired, compareMethod = main, two, off, 3
+    show(false)
+    result(1, "0%")
+    off.stats.ITEM_MOD_ATTACK_POWER_SHORT = 8
+    show(false)
+    result(1, "+10%") -- include the bag partner's own attack power
+    profile[7] = original
+    paired, compareMethod = nil, 0
+end
+
 assert(loadfile("Data/GearWeights.lua"))("LitePlus", ns)
+assert(loadfile("Data/GearSets.lua"))("LitePlus", ns)
+assert(ns.GearSets[41].pieces[1] == 12939 and ns.GearSets[41].pieces[2] == 12940, "set membership uses item IDs")
+assert(ns.GearSets[185].bonuses[3].ap == 30 and ns.GearSets[185].bonuses[3].dmgheal == 18)
+assert(ns.GearSets[124].bonuses[5].expertise == 20 and not ns.GearSets[124].bonuses[3])
+assert(not ns.GearSets[261] and not ns.GearSets[462], "incomplete or Era-only sets")
 for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     locale, level, class = client, 60, "PRIEST"
     ITEM_LEVEL = locale == "enUS" and "Item Level %d" or "物品等级 %d"
@@ -234,10 +362,11 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     assert(rebuilds == before + 1, "ready data rebuilds the same tooltip")
     show(false)
     result(1, "+50%")
+    checkSets()
     ns.ItemTips.SetEnabled(false)
     show(false)
     assert(#rows == 0, "disabled hook")
     ns.ItemTips.Initialize({ showGearScore = false })
     assert(ns.ItemTips.IsEnabled() == false, "saved false")
 end
-print("Passed API fields, native units, accumulation, weapon slots, restricted/loading data and tooltip layout in three locales.")
+print("Passed API fields, units, set changes, weapon slots, restricted/loading data and tooltip layout in three locales.")
