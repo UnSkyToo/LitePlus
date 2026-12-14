@@ -149,10 +149,13 @@ local function readItem(tooltip, primary, comparison, candidateLink)
     return { id = id, stats = stats, dps = dps, dpsKey = dpsKey, equipLoc = equipLoc, link = link }
 end
 
-local function statScore(stats, weights)
+local function statScore(stats, weights, setCrit)
     if not stats then return 0 end
     local total = 0
-    for stat, amount in pairs(stats) do total = total + amount * (weights[stat] or 0) end
+    for stat, amount in pairs(stats) do
+        local key = stat == setCrit and "critRating" or stat
+        total = total + amount * (weights[key] or 0)
+    end
     return total
 end
 
@@ -175,7 +178,11 @@ local function equippedPieces()
         if exists then
             local id = C_Item.GetItemID(location)
             if issecretvalue(id) or not id or id <= 0 then return end
-            if setByItem[id] then pieces[id] = (pieces[id] or 0) + 1 end
+            local set = setByItem[id]
+            if set then
+                pieces[id] = (pieces[id] or 0) + 1
+                if set.skill then pieces.hasSkillSet = true end
+            end
         end
     end
     wornPieces = pieces
@@ -186,6 +193,14 @@ local function addBonus(total, bonus)
     total = total or {}
     for stat, value in pairs(bonus) do total[stat] = (total[stat] or 0) + value end
     return total
+end
+
+local function meetsSetSkill(skill)
+    if not skill then return true end
+    local info = C_SkillInfo.GetSkillLineInfoByID(skill[1])
+    if not readable(info) then return false end
+    local rank = info.rank
+    return not issecretvalue(rank) and type(rank) == "number" and rank >= skill[2]
 end
 
 local function setChanges(candidate, equipped, pair, how)
@@ -214,7 +229,7 @@ local function setChanges(candidate, equipped, pair, how)
             if copies > 0 or id == candidate.id or id == add then after = after + 1 end
         end
         for count, bonus in pairs(set.bonuses) do
-            if (before >= count) ~= (after >= count) then
+            if (before >= count) ~= (after >= count) and meetsSetSkill(set.skill) then
                 if after > before then gained = addBonus(gained, bonus)
                 else lost = addBonus(lost, bonus) end
             end
@@ -318,7 +333,8 @@ local function addItemScores(tooltip, item)
     for _, profile in ipairs(profiles) do
         local weights = profile[bracket]
         local new, old = comparisonScores(weights, candidate, equipped, offHand, pair, how)
-        local change, color = changeText(new + statScore(gained, weights), old + statScore(lost, weights))
+        local change, color = changeText(new + statScore(gained, weights, profile.setCrit),
+            old + statScore(lost, weights, profile.setCrit))
         tooltip:AddDoubleLine(L.GEAR_SPECS[profile.name], change, label.r, label.g, label.b, color:GetRGB())
     end
 end
@@ -457,6 +473,7 @@ module.RefreshTooltips = refreshTooltips
 
 events:SetScript("OnEvent", function(_, event, key)
     if event == "PLAYER_LOGIN" or event == "PLAYER_EQUIPMENT_CHANGED" then wornPieces = nil end
+    if event == "SKILL_LINES_CHANGED" and not (wornPieces and wornPieces.hasSkillSet) then return end
     if event ~= "MODIFIER_STATE_CHANGED" or key == "LSHIFT" or key == "RSHIFT" then refreshTooltips() end
 end)
 
@@ -475,6 +492,7 @@ local function updateHooks()
     if db.showGearScore then
         events:RegisterEvent("PLAYER_LOGIN")
         events:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+        events:RegisterEvent("SKILL_LINES_CHANGED")
         events:RegisterUnitEvent("UNIT_LEVEL", "player")
     end
     if pricesActive then events:RegisterEvent("MODIFIER_STATE_CHANGED") end

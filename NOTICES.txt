@@ -226,9 +226,11 @@ Upstream files: data/level-weights.json, data/item-sets.json, data/game-items.js
 The wow-mcp authors distribute their work under GPLv3. See LICENSE.
 On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
 profiles and converted their weights and weapon-slot conventions to Lua.
-On 2026-12-14 UnSkyToo selected Forever set piece IDs and grouped static
-bonuses by their activation thresholds. The offline converter uses the
-gzip snapshot of game-items.json to filter out Classic Era-only records.
+On 2026-12-14 UnSkyToo selected Forever set piece IDs, grouped static
+bonuses by their activation thresholds, added profession requirements
+and distinguished physical and spell critical strike bonuses. The offline
+converter uses the gzip snapshot of game-items.json to filter out Classic
+Era-only records.
 The item and set data come from Blizzard Entertainment's client tables
 via wago.tools and the upstream maintainer's Forever 1.60.1.71346 hotfix
 cache. The original item file also includes Classic Era 1.15.9.70576

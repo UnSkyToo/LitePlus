@@ -119,6 +119,85 @@ local function equip(slots)
     onEvent(nil, "PLAYER_EQUIPMENT_CHANGED")
 end
 
+local function checkConditionalSets()
+    local skills = {}
+    C_SkillInfo = { GetSkillLineInfoByID = function(id) return skills[id] end }
+    class, level = "MAGE", 60
+    -- Bloodvine Boots vs Boots of Epiphany, with the vest and leggings already equipped.
+    shown = item("item:19684", { ITEM_MOD_INTELLECT_SHORT = 16, ITEM_MOD_HIT_RATING_SHORT = 10,
+        ITEM_MOD_SPELL_POWER_SHORT = 19, RESISTANCE0_NAME = 63 }, "INVTYPE_FEET")
+    worn = item("item:21600", { ITEM_MOD_INTELLECT_SHORT = 19, ITEM_MOD_SPELL_POWER_SHORT = 34,
+        ITEM_MOD_STAMINA_SHORT = 18, RESISTANCE0_NAME = 84 }, "INVTYPE_FEET")
+    equip({ [5] = 19682, [7] = 19683, [8] = 21600 })
+    show(false)
+    result(2, "-3.1%")
+    for _, info in ipairs({ { rank = 299 }, secret, restricted, { rank = secret }, {} }) do
+        skills[197] = info
+        show(false)
+        result(2, "-3.1%")
+    end
+    local before = rebuilds
+    skills[197] = { rank = 300 }
+    assert(registered.SKILL_LINES_CHANGED)
+    onEvent(nil, "SKILL_LINES_CHANGED")
+    assert(rebuilds == before + 1)
+    show(false)
+    result(2, "+45.9%")
+    shown, worn = worn, shown
+    equip({ [5] = 19682, [7] = 19683, [8] = 19684 })
+    show(false)
+    result(2, "-31.4%")
+    skills[197] = nil
+    show(false)
+    result(2, "+3.2%")
+
+    -- Blood Tiger Breastplate vs Wicked Leather Armor. The two 1% lines yield 14 rating once.
+    class = "ROGUE"
+    shown = item("item:19688", { ITEM_MOD_INTELLECT_SHORT = 16, ITEM_MOD_SPIRIT_SHORT = 13,
+        ITEM_MOD_STRENGTH_SHORT = 17, ITEM_MOD_STAMINA_SHORT = 17, RESISTANCE0_NAME = 181 }, "INVTYPE_CHEST")
+    worn = item("item:15085", { ITEM_MOD_AGILITY_SHORT = 25, ITEM_MOD_STAMINA_SHORT = 7,
+        RESISTANCE0_NAME = 156 }, "INVTYPE_CHEST")
+    equip({ [3] = 19689, [5] = 15085 })
+    show(false)
+    result(2, "-59.3%")
+    skills[165] = { rank = 300 }
+    show(false)
+    result(2, "-14.3%")
+    shown, worn = worn, shown
+    equip({ [3] = 19689, [5] = 19688 })
+    show(false)
+    result(2, "+16.6%")
+
+    -- Isolate the three-piece bonus for different talent trees with equal base items.
+    class = "SHAMAN"
+    local stats = { ITEM_MOD_CRIT_RATING_SHORT = 14 }
+    shown = item("item:20056", stats, "INVTYPE_SHOULDER")
+    worn = item("plain-shoulders", stats, "INVTYPE_SHOULDER")
+    equip({ [6] = 20044, [8] = 20051, [3] = 1 })
+    show(false)
+    result(1, "+100%")
+    result(2, "0%")
+    result(3, "+100%")
+    before = rebuilds
+    onEvent(nil, "SKILL_LINES_CHANGED")
+    assert(rebuilds == before, "unrelated skill gains must not rebuild ordinary comparisons")
+    shown = item("item:15051", stats, "INVTYPE_SHOULDER")
+    equip({ [5] = 15050, [7] = 15052, [3] = 1 })
+    show(false)
+    result(1, "0%")
+    class = "WARRIOR"
+    show(false)
+    result(1, "+200%")
+    shown = item("item:19695", { ITEM_MOD_DEFENSE_SKILL_RATING_SHORT = 20 }, "INVTYPE_SHOULDER")
+    worn = item("defense-shoulders", shown.stats, "INVTYPE_SHOULDER")
+    equip({ [5] = 19693, [7] = 19694, [3] = 1 })
+    show(false)
+    result(3, "0%")
+    skills[164] = { rank = 300 }
+    show(false)
+    result(3, "+100%")
+end
+
 local function checkSets()
     class, level = "WARLOCK", 60
     -- Unenchanted item stats from the pinned 71346 game-items.json.
@@ -363,10 +442,12 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     show(false)
     result(1, "+50%")
     checkSets()
+    checkConditionalSets()
     ns.ItemTips.SetEnabled(false)
+    assert(not registered.SKILL_LINES_CHANGED)
     show(false)
     assert(#rows == 0, "disabled hook")
     ns.ItemTips.Initialize({ showGearScore = false })
     assert(ns.ItemTips.IsEnabled() == false, "saved false")
 end
-print("Passed API fields, units, set changes, weapon slots, restricted/loading data and tooltip layout in three locales.")
+print("Passed API fields, units, set changes, profession gates, crit types, weapon slots, restricted/loading data and tooltip layout in three locales.")

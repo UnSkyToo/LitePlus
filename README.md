@@ -77,6 +77,8 @@ LitePlus reads static stats and weapon DPS from the game's item API and compares
 
 Scores include known static set bonuses gained or lost in the swap. For example, equipping a third distinct Dreadmist piece adds 18 spell power. Going from four pieces to three keeps that bonus, and going from three to two loses it. Triggered and on-use effects, resistances and unsupported attributes are outside the estimate. LitePlus skips the comparison if it cannot read the equipped pieces needed to count a set.
 
+Profession bonuses count only when LitePlus can confirm the required skill rank. For example, Bloodvine needs 300 Tailoring. Equal physical and spell critical strike bonuses on the same set threshold count once. For Enhancement shamans and Protection or Retribution paladins, the weights combine both types, so the estimate skips set bonuses limited to one type.
+
 ## Auction prices
 
 **Show auction prices**, under **Settings → AddOns → LitePlus → Item tooltips**, is enabled by default and works independently of item levels and equipment scores. Item tooltips show **Vendor** and **Auction** rows with yellow labels, white amounts and coin icons. The native vendor-price row is replaced only when its value can be read; native price ranges stay in place without an extra single-price vendor row. Prices are per item; hold Shift over an item in your bags, inventory, bank, or received or outgoing mail attachments to see its stack estimate and the auction record time. Item links without a known stack size use one item. Items with no matching price show **Unknown**. Bind-on-pickup and account-bound item types have no auction row.

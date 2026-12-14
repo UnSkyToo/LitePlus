@@ -45,11 +45,26 @@ python -B GearWeightSource/build.py --check
 
 ## 套装部件筛选与评分
 
-离线转换时，从 `item-sets.json` 的 `sets[].pieces` 读取部件 ID，用 `game-items.json.gz` 过滤缺少物品记录或仅有 Classic Era 补录（`from: "era"`）的部件。过滤后件数不足的档位也会排除。合并同档的 `bonuses[].stats`，忽略单件均摊值 `share`、仅限特定专精的奖励、未量化效果和没有权重的 `hp5`。玩家包的 `Data/GearSets.lua` 只保存套装 ID、部件 ID 列表和各档静态奖励。
+离线转换时，从 `item-sets.json` 的 `sets[].pieces` 读取部件 ID，用 `game-items.json.gz` 过滤缺少物品记录或仅有 Classic Era 补录（`from: "era"`）的部件。过滤后件数不足的档位也会排除。合并同档的 `bonuses[].stats`，忽略单件均摊值 `share`、仅限特定专精的奖励、未量化效果和没有权重的 `hp5`。`Data/GearSets.lua` 保存套装 ID、部件 ID 列表、各档静态奖励和已知专业要求。
+
+上游快照未记录套装的专业门槛。`build.py` 的 `SET_SKILLS` 按 Forever 套装提示补充 `{skillID, rank}`。更新快照时，复核套装奖励的要求，区分制作配方和穿戴奖励。
+
+| 套装 | 专业要求 |
+| --- | --- |
+| [血藤 421](https://zephras.com/forever/enUS/item-set/421/) | 裁缝 197，300 点 |
+| [原始蝙蝠皮 441](https://www.wowhead.com/forever/item=19685/primal-batskin-jerkin)、[血虎 442](https://www.wowhead.com/forever/item=19688/blood-tiger-breastplate) | 制皮 165，300 点。441 当前没有可评分的奖励 |
+| [黑暗之魂 444](https://www.wowhead.com/forever/item=19693/darksoul-breastplate) | 锻造 164，300 点 |
+
+仅在跨过套装奖励档位时读取 [`C_SkillInfo.GetSkillLineInfoByID` 的 `rank`](https://github.com/Gethe/wow-ui-source/blob/733304ddcbc8d5253be566457fd2e95f59985d76/Interface/AddOns/Blizzard_APIDocumentationGenerated/SkillInfoDocumentation.lua)。未学习、未达标或数据不可读时，跳过该奖励，保留单件评分。专业等级变化后通过 `SKILL_LINES_CHANGED` 刷新已打开的物品提示。
+
+[Pawn 的提示解析](https://github.com/VgerMods/Pawn/blob/main/TooltipParsing.lua)在套装段落前停止，[Forever 评分配置](https://github.com/VgerMods/Pawn/blob/main/ClassicHawsJon.lua)区分物理与法术暴击。LitePlus 沿用 wow-mcp 的数值和单位，按法术 ID 区分套装奖励的适用范围。更新时若遇到新的暴击法术，先核对 Forever 提示再补充 `CRIT_BY_SPELL`。
+
+- [7597](https://www.wowhead.com/forever/spell=7597/increased-critical-1) 和 [7598](https://www.wowhead.com/forever/item-set=489/black-dragon-mail) 计物理暴击，[18382](https://www.wowhead.com/forever/spell=18382/increased-critical-spell) 和 [18384](https://www.wowhead.com/forever/spell=18384/increased-critical-spell) 计法术暴击。[帝王板甲](https://www.wowhead.com/forever/item-set=321/imperial-plate)和[角斗士](https://www.wowhead.com/forever/item=11726/savage-gladiator-chain)的通用暴击直接使用 `critRating`。同一档等量的物理与法术暴击合并为一次通用暴击，血虎两件套计 14 点。
+- 按快照中的专精 `family` 生成 `setCrit`。施法与治疗专精取法术暴击，战士、盗贼、野性德鲁伊和猎人取物理暴击。增强萨满、防护和惩戒圣骑士的 `mana melee` 权重无法拆分，跳过仅限一种类型的套装暴击。通用暴击和单件属性照常评分。
 
 登录、换装或重新启用后，第一次涉及套装的比较才读取身上装备。按物品 ID 去重，保留副本数以便换掉两枚相同戒指中的一枚。用原生比较的两侧物品一次算出换装前后件数。新激活的档位加到候选侧，失去的档位加到现有侧，两边都保持的档位不加分。鬼雾 2→3 件获得 18 法术强度，4→3 件保留该奖励，6→5 件仅失去每 5 秒 8 点回蓝。雷德双刀合计一次 50 攻强。
 
-[71346 的 API 定义](https://github.com/Gethe/wow-ui-source/blob/733304ddcbc8d5253be566457fd2e95f59985d76/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua#L1004-L1018)没有说明 `C_Item.GetItemStats` 是否包含已激活的套装奖励。[GearMatic 6.23.0](https://www.curseforge.com/wow/addons/gearmatic/files/10272682) 的 `StatExtract.lua` 和 `Compare.lua`、[GearSetImprover Forever 2.1.0](https://www.curseforge.com/wow/addons/gearsetimprover/files/10265911) 的 `TooltipScanner.lua` 和 `SetBonus.lua` 分开处理物品属性和套装加成。Pawn 2.14.12 的常规评分解析物品提示，未将套装奖励计入换装建议。这些代码路径不能替代本构建的实测。
+[71346 的 API 定义](https://github.com/Gethe/wow-ui-source/blob/733304ddcbc8d5253be566457fd2e95f59985d76/Interface/AddOns/Blizzard_APIDocumentationGenerated/ItemDocumentation.lua#L1004-L1018)没有说明 `C_Item.GetItemStats` 是否包含已激活的套装奖励。[GearMatic 6.23.0](https://www.curseforge.com/wow/addons/gearmatic/files/10272682) 的 `StatExtract.lua` 和 `Compare.lua`、[GearSetImprover Forever 2.1.0](https://www.curseforge.com/wow/addons/gearsetimprover/files/10265911) 的 `TooltipScanner.lua` 和 `SetBonus.lua` 分开处理物品属性和套装加成。这些代码路径不能替代本构建的实测。
 
 LitePlus 按 `C_Item.GetItemStats` 返回的实际链接属性计算单件分数，另计套装奖励。回放覆盖现有装备、候选装备和背包配对物品的属性变化。穿戴数据不可读或缺少应被替换的套装部件时，跳过本次评分，保留其余提示。
 
@@ -62,6 +77,8 @@ LitePlus 当前使用结构化属性表，已移除 `GEAR_STAT_LINES`、单系�
 只映射现有 wow-mcp 权重支持的属性。通用攻强和远程攻强仍遵循该权重表的字段语义。武器技能、特定生物类型加成和缺少明确字段映射的固定武器伤害等不参与评分。数据表不可读或武器缺少 DPS 时跳过评分，避免将缺失值计为零。这里的回放验证结构化读取逻辑；上游记录的实机观察对应上述构建。
 
 ## Forever 客户端验收
+
+用裁缝不足 300 和已达 300 的角色分别比较第三件血藤，核对原生套装提示和双向评分。制皮 300 的角色换上第二件血虎时，确认等效暴击只增加 1%。检查专业升到 300 后已打开的物品链接能更新。
 
 要验证已激活套装的 API 行为，可固定鬼雾面具和腰带，战斗外穿脱第三件鬼雾，每次待属性刷新后运行 `/dump C_Item.GetItemStats(GetInventoryItemLink("player", 1))`。确认原生套装提示在两件与三件之间切换，比较同一面具前后的法术强度、法伤和治疗字段，记录构建及结果。若单件返回值也随套装激活而增加，需复核是否重复计分。另查鬼雾第三件的得失、两套互换、相同戒指及雷德双刀与双手武器的双向比较。
 

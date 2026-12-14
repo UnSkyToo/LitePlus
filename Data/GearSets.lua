@@ -88,7 +88,7 @@ ns.GearSets = {
     },
     [221] = {
         pieces = { 7948, 7949, 7950, 7951, 7952, 7953 },
-        bonuses = { [6] = { critRating = 14 } },
+        bonuses = { [6] = { physicalCrit = 14 } },
     },
     [281] = {
         pieces = { 272477, 272478, 272479, 272480, 272481, 272637 },
@@ -224,11 +224,13 @@ ns.GearSets = {
     },
     [421] = {
         pieces = { 19682, 19683, 19684 },
-        bonuses = { [3] = { critRating = 28 } },
+        skill = { 197, 300 },
+        bonuses = { [3] = { spellCrit = 28 } },
     },
     [442] = {
         pieces = { 19688, 19689 },
-        bonuses = { [2] = { critRating = 28 } },
+        skill = { 165, 300 },
+        bonuses = { [2] = { critRating = 14 } },
     },
     [443] = {
         pieces = { 19690, 19691, 19692 },
@@ -236,35 +238,36 @@ ns.GearSets = {
     },
     [444] = {
         pieces = { 19693, 19694, 19695 },
+        skill = { 164, 300 },
         bonuses = { [3] = { defense = 20 } },
     },
     [467] = {
         pieces = { 20041, 20048, 20057 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [468] = {
         pieces = { 20042, 20049, 20058 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [469] = {
         pieces = { 20043, 20050, 20055 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [470] = {
         pieces = { 20044, 20051, 20056 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { spellCrit = 14 } },
     },
     [471] = {
         pieces = { 20045, 20052, 20059 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [472] = {
         pieces = { 20046, 20053, 20060 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { spellCrit = 14 } },
     },
     [473] = {
         pieces = { 20047, 20054, 20061 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { spellCrit = 14 } },
     },
     [474] = {
         pieces = { 19577, 19822, 19823, 19824, 19951 },
@@ -304,31 +307,31 @@ ns.GearSets = {
     },
     [483] = {
         pieces = { 20150, 20154, 20158 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [484] = {
         pieces = { 20195, 20199, 20203 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [485] = {
         pieces = { 20159, 20163, 20176 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { spellCrit = 14 } },
     },
     [486] = {
         pieces = { 20186, 20190, 20194 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [487] = {
         pieces = { 20204, 20208, 20212 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { physicalCrit = 14 } },
     },
     [488] = {
         pieces = { 20167, 20171, 20175 },
-        bonuses = { [2] = { sta = 5 }, [3] = { critRating = 14 } },
+        bonuses = { [2] = { sta = 5 }, [3] = { spellCrit = 14 } },
     },
     [489] = {
         pieces = { 15050, 15051, 15052 },
-        bonuses = { [2] = { hitRating = 10 }, [3] = { critRating = 28 } },
+        bonuses = { [2] = { hitRating = 10 }, [3] = { physicalCrit = 28 } },
     },
     [490] = {
         pieces = { 15045, 15046, 20296 },

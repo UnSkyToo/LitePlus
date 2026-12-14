@@ -30,11 +30,31 @@ STATS = set("""str agi sta int spi ap rap armor sp heal dmgheal spArcane spFire 
     spHoly spNature spShadow mp5 hitRating critRating haste expertise defense dodgeRating
     parryRating blockRating blockValue dps rdps ohdps wand""".split())
 
+# Forever 71346 set requirements and spell scopes omitted by the upstream stat totals.
+# See docs/forever-gear-weights.md for the reviewed tooltips.
+SET_SKILLS = {
+    421: (197, 300),  # Bloodvine Garb
+    441: (165, 300),  # Primal Batskin (no scored stats in this snapshot)
+    442: (165, 300),  # Blood Tiger Harness
+    444: (164, 300),  # The Darksoul
+}
+CRIT_BY_SPELL = {
+    7597: "physicalCrit", 7598: "physicalCrit",
+    18382: "spellCrit", 18384: "spellCrit",
+    1251991: "critRating", 1314795: "critRating",
+}
+SET_STATS = STATS | set(CRIT_BY_SPELL.values())
+CRIT_BY_FAMILY = {
+    "caster": "spellCrit", "healer": "spellCrit",
+    "rage melee": "physicalCrit", "energy melee": "physicalCrit", "hunter": "physicalCrit",
+    "mana melee": None,  # One combined weight cannot price a single side of a hybrid's crit.
+}
 
-def lua_stats(stats):
+
+def lua_stats(stats, allowed=STATS):
     fields = []
     for stat, value in sorted(stats.items()):
-        if stat not in STATS or type(value) not in (int, float) or not math.isfinite(value):
+        if stat not in allowed or type(value) not in (int, float) or not math.isfinite(value):
             raise ValueError(f"Invalid stat: {stat} = {value!r}")
         if value:
             fields.append(f"{stat} = {value!r}")
@@ -60,7 +80,9 @@ def render(raw, revision):
             brackets = profile["brackets"]
             if profile["status"] != "modelled" or [(b["from"], b["to"]) for b in brackets] != BRACKETS:
                 raise ValueError(f"Review changed leveling model for {key}")
-            lines.append(f'        {{ name = "{spec}",')
+            crit = CRIT_BY_FAMILY[profile["family"]]
+            crit_field = f' setCrit = "{crit}",' if crit else ""
+            lines.append(f'        {{ name = "{spec}",{crit_field}')
             for index, row in enumerate([b["weights"] for b in brackets] + [profile["cap"]["pve"]]):
                 weights = dict(row)
                 if not weights or set(weights) - STATS:
@@ -116,16 +138,28 @@ def render_sets(raw_sets, raw_items, revision):
                     continue
                 if stat not in STATS or type(value) not in (int, float) or not math.isfinite(value):
                     raise ValueError(f"Review bonus {key}/{count}: {stat} = {value!r}")
+                if stat == "critRating":
+                    if bonus["spell"] not in CRIT_BY_SPELL:
+                        raise ValueError(f"Review crit scope for set {key}, spell {bonus['spell']}")
+                    stat = CRIT_BY_SPELL[bonus["spell"]]
                 row = bonuses.setdefault(count, {})
                 row[stat] = row.get(stat, 0) + value
         if not bonuses:
             continue
+        for row in bonuses.values():
+            # Equal physical and spell crit grant the same increase to both, counted once.
+            if "physicalCrit" in row and row["physicalCrit"] == row.get("spellCrit"):
+                row["critRating"] = row.get("critRating", 0) + row.pop("physicalCrit")
+                del row["spellCrit"]
         if seen.intersection(pieces) or any(type(i) is not int or i <= 0 for i in pieces):
             raise ValueError(f"Review item IDs or overlapping membership in set {key}")
         seen.update(pieces)
         lines.append(f"    [{int(key)}] = {{")
         lines.append("        pieces = { " + ", ".join(map(str, sorted(pieces))) + " },")
-        rows = [f"[{n}] = {lua_stats(stats)}" for n, stats in sorted(bonuses.items())]
+        if int(key) in SET_SKILLS:
+            skill, rank = SET_SKILLS[int(key)]
+            lines.append(f"        skill = {{ {skill}, {rank} }},")
+        rows = [f"[{n}] = {lua_stats(stats, SET_STATS)}" for n, stats in sorted(bonuses.items())]
         lines.append("        bonuses = { " + ", ".join(rows) + " },")
         lines.append("    },")
         groups += 1
