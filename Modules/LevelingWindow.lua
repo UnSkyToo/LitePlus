@@ -6,7 +6,7 @@ ns.LevelingWindow = module
 
 local events = CreateFrame("Frame")
 local options, button, panel, player, current, preview
-local rowTooltip, tipContents
+local tipContents
 local selected, pinned, previewing, refreshTimer, textTimer, progressTicker
 local played = {}
 local requestedNames = {}
@@ -79,7 +79,6 @@ end
 
 local function hideTip(owner)
     if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
-    if rowTooltip and rowTooltip:IsOwned(owner) then rowTooltip:Hide() end
 end
 
 local function showButtonTip()
@@ -103,19 +102,16 @@ end
 
 local function showRowTip(row)
     if not row.zone then return end
-    if not rowTooltip then
-        rowTooltip = CreateFrame("GameTooltip", "LitePlusLevelingZoneTooltip", UIParent, "SharedTooltipTemplate")
-        tipContents = questRows.Create(rowTooltip, "GameTooltipText")
-    end
-    rowTooltip:SetOwner(row, panel:GetCenter() < UIParent:GetWidth() / 2 and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
-    rowTooltip:ClearLines()
-    rowTooltip:SetMinimumWidth(0)
-    rowTooltip:SetText(mapName(row.zone.map))
+    if not tipContents then tipContents = questRows.Create(GameTooltip, "GameTooltipText") end
+    GameTooltip:SetOwner(row, panel:GetCenter() < UIParent:GetWidth() / 2 and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
+    GameTooltip:ClearLines()
+    GameTooltip:SetMinimumWidth(0)
+    GameTooltip:SetText(mapName(row.zone.map))
     local total = #row.zone.todo + #row.zone.ready
-    layoutDetails(tipContents, row.zone, math.min(total, 5), rowTooltip:GetCustomLineSpacing() or 2)
-    GameTooltip_InsertFrame(rowTooltip, tipContents)
-    if total > 5 then rowTooltip:AddLine(L.ZONE_CLICK_ALL) end
-    rowTooltip:Show()
+    layoutDetails(tipContents, row.zone, math.min(total, 5), GameTooltip:GetCustomLineSpacing() or 2)
+    GameTooltip_InsertFrame(GameTooltip, tipContents)
+    if total > 5 then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
+    GameTooltip:Show()
 end
 
 local function readTurnInXP(id)
@@ -281,9 +277,7 @@ local function render()
             row.count:SetText(valueText(#zone.todo, NORMAL_FONT_COLOR))
             row.easy:SetText(valueText(zone.easy, favorableColor))
             row.selected:SetShown(zone.map == selected)
-            if rowTooltip and rowTooltip:IsOwned(row) then showRowTip(row) end
-        else
-            hideTip(row)
+            if GameTooltip:IsOwned(row) then showRowTip(row) end
         end
     end
     panel.currentDivider:SetShown(appended)
@@ -378,6 +372,7 @@ local function createPanel()
         row.easy = label(row, "GameFontHighlight", easyLeft - 10, -5, easyRight - easyLeft, "RIGHT")
         row:SetScript("OnEnter", showRowTip)
         row:SetScript("OnLeave", hideTip)
+        row:SetScript("OnHide", hideTip)
         row:SetScript("OnClick", function(self)
             pinned = selected ~= self.zone.map or not pinned
             selected = self.zone.map
@@ -582,10 +577,7 @@ local function applyEnabled()
         model.InvalidateLog()
         wipe(requestedNames)
         wipe(requestedRewards)
-        if panel then
-            for _, row in ipairs(panel.rows) do hideTip(row) end
-            panel:Hide()
-        end
+        if panel then panel:Hide() end
         if button then
             hideTip(button)
             button:Hide()
