@@ -151,10 +151,8 @@ end
 local function showBagGold(button, anchor)
     if not db.enabled then return end
     if not goldTooltip then
-        goldTooltip = CreateFrame("GameTooltip", "LitePlusGoldTooltip", UIParent, "SharedTooltipTemplate")
-        -- The first line holds a balance, so it uses the same fonts and alignment as the other rows.
-        goldTooltip.TextLeft1:SetFontObject(goldTooltip.textLeft2Font)
-        goldTooltip.TextRight1:SetFontObject(goldTooltip.textRight2Font)
+        goldTooltip = CreateFrame("GameTooltip", "LitePlusGoldTooltip", UIParent, "SharedNoHeaderTooltipTemplate")
+        -- The template still left-aligns the first amount.
         goldTooltip.TextRight1:SetJustifyH("RIGHT")
     end
     hoveredCoin = button

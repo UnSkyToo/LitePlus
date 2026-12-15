@@ -15,10 +15,8 @@ end
 function ns.GetPlayerName()
     local name, surname = UnitName("player")
     if issecretvalue(name) or not name or name == "" then return end
-    if RegionalUniqueNamesEnabled() and not issecretvalue(surname) and surname and surname ~= "" then
-        return name .. Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR .. surname
-    end
-    return name
+    if not RegionalUniqueNamesEnabled() or issecretvalue(surname) then return name end
+    return NameUtil.GetFullNameWithoutRealm(name, surname)
 end
 
 function ns.GetRealmKey()
