@@ -52,12 +52,6 @@ local function selectMarket()
     if pendingReply and pendingReply.market ~= marketKey then pendingReply = nil end
 end
 
-local function shownPriceKey(tooltip, prices)
-    -- Each variant also has a base quote in this batch, even if a newer one wins.
-    local key = priceKey(ns.ItemTips.GetShownItemID(tooltip))
-    if prices[key] then return key end
-end
-
 local function lowest(prices, key, price)
     if key and number(price) and price > 0 and (not prices[key] or price < prices[key].price) then
         prices[key] = { price = price }
@@ -73,16 +67,12 @@ end
 -- every browse or search since then priority, even in the same second.
 local untrackedSerial = nextObservation()
 
-local function commit(prices, stamp, destination, fullScan, serial)
+local function commit(batch, prices, changed)
+    local destination, serial = batch.market, batch.serial
     local market = db.markets[destination]
     if not market then market = { prices = {} }; db.markets[destination] = market end
     revisions[destination] = revisions[destination] or {}
     local applied = revisions[destination]
-    local hoverKey, linkKey
-    if destination == marketKey then
-        hoverKey = shownPriceKey(GameTooltip, prices)
-        linkKey = shownPriceKey(ItemRefTooltip, prices)
-    end
     local count, baseItems = 0, 0
     for key, value in pairs(prices) do
         -- A normal AH search can finish while the older replicate snapshot loads.
@@ -91,20 +81,17 @@ local function commit(prices, stamp, destination, fullScan, serial)
         -- Parts of the same response can resolve separately. Keep their minimum;
         -- a later response can still replace it with a higher market price.
         if previous < serial or (previous == serial and value.price < market.prices[key].price) then
-            value.updated = stamp
+            value.updated = batch.stamp or batch.received
             market.prices[key] = value
             applied[key] = serial
             count = count + 1
             local separator = key:find(":", 1, true)
             if not separator then baseItems = baseItems + 1 end
-            if hoverKey or linkKey then
-                local base = separator and key:sub(1, separator - 1) or key
-                if base == hoverKey then GameTooltip:RefreshDataNextUpdate(); hoverKey = nil end
-                if base == linkKey then ItemRefTooltip:RefreshDataNextUpdate(); linkKey = nil end
+            if destination == marketKey then
+                changed[separator and key:sub(1, separator - 1) or key] = true
             end
         end
     end
-    if fullScan then market.lastScan, market.lastCount = time(), count end
     return count, baseItems
 end
 
@@ -264,9 +251,15 @@ local function completeScan(state)
         return
     end
     local complete = state.skipped == 0
-    state.saved, state.baseItems = commit(state.prices, state.stamp or state.received, state.market, complete, state.serial)
+    local changed = {}
+    state.saved, state.baseItems = commit(state, state.prices, changed)
+    if complete then
+        local market = db.markets[state.market]
+        market.lastScan, market.lastCount = time(), state.saved
+    end
     finishScan(complete and L.AUCTION_SCAN_DONE:format(state.saved) or L.AUCTION_SCAN_PARTIAL:format(state.saved, state.skipped),
         complete and "complete" or "partial")
+    if next(changed) then ns.ItemTips.RefreshPrices(changed) end
 end
 
 local function processScan(state)
@@ -302,11 +295,11 @@ local function processScan(state)
         state.pendingHead = last + 1
     end
     state.lastProgress = GetTime()
-    updateButton()
     if state.cursor >= state.total and state.pendingHead > state.pendingTail then
         completeScan(state)
     else
         state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
+        updateButton()
     end
 end
 
@@ -447,7 +440,7 @@ function module.SetShowScanButton(show)
     setupButton()
 end
 
-local function resolveObservation(batch)
+local function resolveObservation(batch, changed)
     local prices, groups = {}, {}
     for _, quote in ipairs(batch.quotes) do
         local id = quote.itemKey.itemID
@@ -477,7 +470,7 @@ local function resolveObservation(batch)
             for key, value in pairs(group.prices) do prices[key] = value end
         end
     end
-    if next(prices) then commit(prices, batch.stamp, batch.market, false, batch.serial) end
+    if next(prices) then commit(batch, prices, changed) end
 end
 
 local function addQuote(quotes, itemKey, price)
@@ -492,12 +485,12 @@ local function addQuote(quotes, itemKey, price)
     quotes[#quotes + 1] = { itemKey = copy, price = price }
 end
 
-local function observe(quotes)
+local function observe(quotes, changed)
     if #quotes == 0 then return end
-    resolveObservation({ quotes = quotes, market = marketKey, stamp = time(), serial = nextObservation() })
+    resolveObservation({ quotes = quotes, market = marketKey, stamp = time(), serial = nextObservation() }, changed)
 end
 
-local function observeBrowse(results)
+local function observeBrowse(results, changed)
     if not readable(results) then return end
     local quotes = {}
     for _, result in ipairs(results) do
@@ -505,10 +498,10 @@ local function observeBrowse(results)
             addQuote(quotes, result.itemKey, result.minPrice)
         end
     end
-    observe(quotes)
+    observe(quotes, changed)
 end
 
-local function observeCommodity(id, continuing)
+local function observeCommodity(id, continuing, changed)
     if not number(id) or id == 0 then return end
     local batch = continuing and pendingCommodities[id] or nil
     if not batch then batch = { market = marketKey, stamp = time(), serial = nextObservation() } end
@@ -528,11 +521,11 @@ local function observeCommodity(id, continuing)
     if best then
         local prices = {}
         lowest(prices, priceKey(id), best)
-        commit(prices, batch.stamp, batch.market, false, batch.serial)
+        commit(batch, prices, changed)
     end
 end
 
-local function observeItem(itemKey)
+local function observeItem(itemKey, changed)
     if not readable(itemKey) or not number(itemKey.itemID) or not number(itemKey.itemLevel)
         or not number(itemKey.itemSuffix) or not C_AuctionHouse.HasFullItemSearchResults(itemKey) then return end
     local quotes = {}
@@ -543,7 +536,7 @@ local function observeItem(itemKey)
             addQuote(quotes, result.itemKey, result.buyoutAmount / result.quantity)
         end
     end
-    observe(quotes)
+    observe(quotes, changed)
 end
 
 local function closeAuctionHouse()
@@ -576,29 +569,32 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         readScanResults()
     elseif opened and marketKey then
+        -- A single event can complete several batches. Notify the UI after all writes.
+        local changed = {}
         -- Copy observed quotes before another search or closing the AH can clear
         -- the native result buffers. Name-only events resolve these snapshots.
         if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-            observeBrowse(C_AuctionHouse.GetBrowseResults())
+            observeBrowse(C_AuctionHouse.GetBrowseResults(), changed)
         elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-            observeBrowse(arg)
+            observeBrowse(arg, changed)
         elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" and number(arg) then
             local pending = pendingObservations[arg]
             pendingObservations[arg] = nil
             if pending then
-                for _, batch in ipairs(pending) do resolveObservation(batch) end
+                for _, batch in ipairs(pending) do resolveObservation(batch, changed) end
             end
         elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
-            observeCommodity(arg)
+            observeCommodity(arg, false, changed)
         elseif event == "COMMODITY_SEARCH_RESULTS_ADDED" then
-            observeCommodity(arg, true)
+            observeCommodity(arg, true, changed)
         elseif event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
             -- This notification carries no itemID. Finish only searches we already observed,
             -- preserving their order relative to newer browse, detail and scan quotes.
-            for id in pairs(pendingCommodities) do observeCommodity(id, true) end
+            for id in pairs(pendingCommodities) do observeCommodity(id, true, changed) end
         elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
-            observeItem(arg)
+            observeItem(arg, changed)
         end
+        if next(changed) then ns.ItemTips.RefreshPrices(changed) end
     end
 end)
 

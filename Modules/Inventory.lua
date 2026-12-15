@@ -126,12 +126,9 @@ local function bankCount(record, id)
     return record.bank and record.bank[id] or 0
 end
 
-local function refreshQuantity(tooltip, updates, bank)
-    local id = ns.ItemTips.GetShownItemID(tooltip)
-    if type(id) ~= "number" then return end
-    -- Compare just the replaced bags. Blizzard coalesces requests until the tooltip's next update.
-    local previous = bank and bankCount(current, id) or countItem(current.bags, id, updates)
-    if countItem(updates, id) ~= previous then tooltip:RefreshDataNextUpdate() end
+local function quantityChanged(id, oldBags, oldBank)
+    return (oldBags and countItem(oldBags, id) ~= countItem(current.bags, id))
+        or (oldBank and countItem(oldBank, id) ~= countItem(current.bankTabs, id))
 end
 
 local function characterName(record)
@@ -233,18 +230,19 @@ local function scanBank(startRetry)
     local tabs = C_Bank.CanViewBank(Enum.BankType.Character) and purchasedTabs()
     local bank = tabs and readContainers(tabs)
     if bank then
-        refreshQuantity(GameTooltip, bank, true)
-        refreshQuantity(ItemRefTooltip, bank, true)
-        current.bankTabs, current.bank = bank, nil
+        local previous = current.bankTabs or {}
+        current.bankTabs = bank
         stopBankRetry()
+        return previous
     elseif startRetry then
         -- Purchased pages can finish loading without another inventory event.
         local remaining = 8
         bankRetry = C_Timer.NewTicker(0.5, function()
-            scanBank()
+            local previous = scanBank()
             remaining = remaining - 1
             -- Release an exhausted ticker so a later bank change gets its own retry window.
             if remaining == 0 then bankRetry = nil end
+            if previous then ns.ItemTips.RefreshChangedItems(quantityChanged, nil, previous) end
         end, remaining)
     end
 end
@@ -256,23 +254,26 @@ local function scanBags()
     if issecretvalue(backpack) or not backpack or backpack <= 0 then return end
     local bags = readContainers(pendingBags)
     if not bags then return end
-    refreshQuantity(GameTooltip, bags)
-    refreshQuantity(ItemRefTooltip, bags)
-    for bag, counts in pairs(bags) do current.bags[bag] = counts end
+    -- Reuse unchanged bags and publish the complete batch in one assignment.
+    local previous = current.bags
+    for bag in pairs(carried) do bags[bag] = bags[bag] or previous[bag] end
+    current.bags = bags
     fullBagScan = false
     if not bagBatchPending then wipe(pendingBags) end
+    return previous
 end
 
 local function scan()
     events:SetScript("OnUpdate", nil)
-    scanBags()
+    local oldBags, oldBank = scanBags()
     if bankDirty or bankItemReady then
         -- A load completion can finish a snapshot even after the four-second window.
         -- Only a bank change starts a new window.
         local changed = bankDirty
         bankDirty, bankItemReady = false, false
-        scanBank(changed)
+        oldBank = scanBank(changed)
     end
+    if oldBags or oldBank then ns.ItemTips.RefreshChangedItems(quantityChanged, oldBags, oldBank) end
 end
 
 local function refreshCharacter()
@@ -292,13 +293,13 @@ local function refreshCharacter()
         indexCharacters()
     end
 
-    EventRegistry:TriggerEvent("LitePlus.InventoryCharactersChanged")
-    updateMoney()
     markCarriedBags()
     stopBankRetry()
     bankOpen = C_PlayerInteractionManager.IsInteractingWithNpcOfType(Enum.PlayerInteractionType.Banker)
     bankDirty = bankOpen
     events:SetScript("OnUpdate", scan)
+    updateMoney()
+    EventRegistry:TriggerEvent("LitePlus.InventoryCharactersChanged")
 end
 
 events:SetScript("OnEvent", function(_, event, arg, success)
@@ -344,7 +345,7 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         return -- Coalesce individual container notifications until BAG_UPDATE_DELAYED.
     elseif event == "BAG_UPDATE_DELAYED" then
         bagBatchPending = false
-        scanBags()
+        scan()
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         if issecretvalue(arg) or not requestedItems[arg] then return end
         local source = requestedItems[arg]

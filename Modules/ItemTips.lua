@@ -477,6 +477,16 @@ function module.GetShownItemID(tooltip)
     if not issecretvalue(id) then return id or data.id end
 end
 
+local function refreshChangedItem(tooltip, changed, ...)
+    local id = module.GetShownItemID(tooltip)
+    if type(id) == "number" and changed(id, ...) then tooltip:RefreshDataNextUpdate() end
+end
+
+function module.RefreshChangedItems(changed, ...)
+    refreshChangedItem(GameTooltip, changed, ...)
+    refreshChangedItem(ItemRefTooltip, changed, ...)
+end
+
 local function refreshTooltips()
     if not db then return end
     for _, tip in ipairs({ GameTooltip, ItemRefTooltip }) do
@@ -512,8 +522,13 @@ local function updateHooks()
     if pricesActive then events:RegisterEvent("MODIFIER_STATE_CHANGED") end
 end
 
-function module.RefreshPrices()
+local function priceChanged(id, changed)
+    return changed[tostring(id)]
+end
+
+function module.RefreshPrices(changed)
     if not db then return end
+    if changed then return module.RefreshChangedItems(priceChanged, changed) end
     wipe(rendering)
     if pricesActive ~= ns.AuctionPrices.IsEnabled() then updateHooks() end
     refreshTooltips()
