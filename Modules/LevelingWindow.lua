@@ -63,6 +63,7 @@ local function questDescription(id, ready)
 end
 
 local function layoutDetails(contents, zone, count, spacing)
+    model.SortDetails(zone)
     local previewLevel = previewing and player.level + 1
     for i = 1, count do
         local ready = i > #zone.todo

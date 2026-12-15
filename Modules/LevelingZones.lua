@@ -243,11 +243,6 @@ function model.Compare(player, level)
         end
     end
     for _, zone in pairs(zones) do
-        table.sort(zone.todo, function(a, b)
-            if quests[a].lv ~= quests[b].lv then return quests[a].lv < quests[b].lv end
-            return a < b
-        end)
-        table.sort(zone.ready)
         if #zone.todo > 0 then table.insert(ranked, zone) end
     end
     table.sort(ranked, function(a, b)
@@ -256,4 +251,16 @@ function model.Compare(player, level)
         return a.map < b.map
     end)
     return { zones = zones, ranked = ranked, level = level }
+end
+
+local function byLevelThenID(a, b)
+    if quests[a].lv ~= quests[b].lv then return quests[a].lv < quests[b].lv end
+    return a < b
+end
+
+function model.SortDetails(zone)
+    if zone.detailsSorted then return end
+    if #zone.todo > 1 then table.sort(zone.todo, byLevelThenID) end
+    if #zone.ready > 1 then table.sort(zone.ready) end
+    zone.detailsSorted = true
 end
