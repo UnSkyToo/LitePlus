@@ -32,6 +32,7 @@ C_GameRules = { IsGameRuleActive = function() return false end }
 local frameMethods = {}
 function frameMethods:SetScript(event, fn) self.scripts[event] = fn end
 function frameMethods:RegisterEvent(event) self.events[event] = true end
+function frameMethods:UnregisterEvent(event) self.events[event] = nil end
 function frameMethods:RegisterUnitEvent(event) self.events[event] = true end
 function frameMethods:UnregisterAllEvents() self.events = {} end
 function frameMethods:SetSize() end
@@ -267,6 +268,99 @@ assert(price(7011, coldRow[1]) and price(7011, coldRow[1]).price == 101,
 
 local originalRequest = C_Item.RequestLoadItemDataByID
 local originalCached = C_Item.IsItemDataCachedByID
+-- Gear data can become available while the scan still has thousands of other
+-- rows to visit. Read the matching rows while loaded, without publishing early.
+do
+    local id, other = 7101, 7102
+    local get, reads = C_AuctionHouse.GetReplicateItemInfo, {}
+    C_AuctionHouse.GetReplicateItemInfo = function(index)
+        reads[index] = (reads[index] or 0) + 1
+        return get(index)
+    end
+    C_Item.IsItemDataCachedByID = function() return false end
+    local function listening()
+        for _, frame in ipairs(frames) do
+            if frame.events.ITEM_DATA_LOAD_RESULT then return true end
+        end
+        return false
+    end
+    local ore = auction(1, "Ore", 1, 100)
+    replicate = { auction(id, nil, 1, 900, false), auction(other, nil, 1, 80, false),
+        auction(id, nil, 1, 300, false), auction(id, nil, 1, 700, false) }
+    for i = 5, 25000 do replicate[i] = ore end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(requests[id] == 1 and requests[other] == 1, "request a cold ID once, even with multiple listings")
+    fire("ITEM_DATA_LOAD_RESULT", secret, true)
+    fire("ITEM_DATA_LOAD_RESULT", other, secret)
+    fire("ITEM_DATA_LOAD_RESULT", other, false)
+    fire("ITEM_DATA_LOAD_RESULT", 200000, true)
+    replicate[1][1], replicate[3][1], replicate[4][1] = "Bear", "Eagle", "Bear"
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    advance(0.05)
+    assert(reads[0] == 2 and reads[2] == 2 and reads[3] == 2 and reads[1] == 1,
+        "a successful item event must promptly reread only its own listings, exactly once")
+    local cursor, total, pending = ns.AuctionScanner.GetProgress()
+    assert(cursor < total and pending == 1 and not price(id, "Bear"), "loaded rows stay staged until the scan finishes")
+    replicate[1][1], replicate[3][1], replicate[4][1] = nil, nil, nil
+    advance(1)
+    assert(requests[id] == 1 and requests[other] > 1, "only unresolved IDs need load retries")
+    replicate[2][1] = "Other"
+    fire("ITEM_DATA_LOAD_RESULT", other, true)
+    advance(0.05)
+    local result = saved.auctionPrices.lastScanAttempt
+    assert(not ns.AuctionScanner.IsActive() and result.status == "complete" and result.read == total
+        and result.pending == 0 and result.skipped == 0 and not listening(), "the last event can finish the scan during grace")
+    assert(price(id, "Bear").price == 700 and price(id, "Eagle").price == 300 and price(other, "Other").price == 80)
+    advance(3)
+    assert(reads[0] == 2 and reads[1] == 2 and reads[2] == 2 and reads[3] == 2, "resolved rows must skip the final pass")
+
+    -- A single popular ID can release many rows. The callback itself must
+    -- stay cheap, and each scheduler tick must respect the normal batch size.
+    reads, replicate = {}, {}
+    local many = auction(7103, nil, 1, 600, false)
+    for i = 1, 800 do replicate[i] = many end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.1)
+    many[1] = "Delayed armor"
+    fire("ITEM_DATA_LOAD_RESULT", 7103, true)
+    assert(select(3, ns.AuctionScanner.GetProgress()) == 800 and requests[7103] == 1)
+    advance(0.015)
+    assert(select(3, ns.AuctionScanner.GetProgress()) == 550 and not price(7103, many[1]))
+    close(); advance(3); fire("ITEM_DATA_LOAD_RESULT", 7103, true)
+    assert(not listening() and not price(7103, many[1]) and saved.auctionPrices.lastScanAttempt.pending == 550,
+        "closing while loaded groups are queued discards the scan and its callbacks")
+
+    -- A synchronous success need not mean that replicate links are ready.
+    -- Neither duplicate rows nor the notification may restart the retry clock.
+    local early = auction(7104, nil, 1, 350, false)
+    replicate = { early, early, early }
+    C_Item.RequestLoadItemDataByID = function(itemID)
+        originalRequest(itemID)
+        fire("ITEM_DATA_LOAD_RESULT", itemID, true)
+    end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.1)
+    assert(requests[7104] == 1 and select(3, ns.AuctionScanner.GetProgress()) == 3,
+        "synchronous load events must not generate a request per listing")
+    early[1] = "Late link"
+    advance(1)
+    assert(requests[7104] == 2 and not ns.AuctionScanner.IsActive(),
+        "an early success cannot stop retries while the item is still uncached")
+    assert(price(7104, early[1]).price == 350 and saved.auctionPrices.lastScanAttempt.read == 3 and not listening(),
+        "a later load result must resolve every remaining listing once")
+    C_Item.RequestLoadItemDataByID = originalRequest
+    local tail = auction(7105, nil, 1, 500, false)
+    replicate = { tail, tail, tail }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    fire("ITEM_DATA_LOAD_RESULT", 7105, true); advance(0.1)
+    tail[1] = "Final pass"
+    advance(2)
+    assert(price(7105, tail[1]).price == 500 and saved.auctionPrices.lastScanAttempt.read == 3,
+        "unresolved rows still get a final pass without a second notification")
+    C_AuctionHouse.GetReplicateItemInfo = get
+    C_Item.IsItemDataCachedByID = originalCached
+    realPrint("PASS: load events target pending auction rows, share the batch limit and keep the final pass")
+end
+
 local retryRow = auction(7012, nil, 1, 102)
 C_Item.IsItemDataCachedByID = function(id)
     if id == 7012 then return retryRow[1] ~= nil end
@@ -1011,6 +1105,85 @@ metadata["item:7021:new"] = { name = "Unseen suffix", vendor = 1, binding = 2 }
 show("item:7021:new")
 local fallbackRow = findRow("Auction")
 assert(fallbackRow and rows[fallbackRow][2] == "1c", "base gear prices use the same Auction label")
+
+-- Forever can provide a full localized name on only one side of a replicate row.
+do
+    local id, base = 8178, "训练用剑"
+    local strength, eagle = "力量之训练用剑", "雄鹰之训练用剑"
+    local plain, bonus = "item:8178", "item:8178::::::::::::1:12732"
+    names[id], names[plain], names[bonus] = base, base, strength
+    metadata[plain] = { name = base, vendor = 5, binding = 2 }
+    metadata[bonus] = { name = base, vendor = 5, binding = 2 }
+    replicate = { auction(id, strength, 1, 900), auction(id, eagle, 1, 500),
+        auction(id, base, 1, 1100), auction(id, nil, 1, 1000) }
+    replicate[1].link, replicate[2].link = plain, plain
+    replicate[3].link, replicate[4].link = bonus, bonus
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    local exact, fallback = price(id, strength)
+    assert(exact.price == 900 and not fallback and price(id, eagle).price == 500,
+        "two full listing names must not collapse onto the plain link's price")
+    assert(price(id, base).price == 500 and saved.auctionPrices.lastScanAttempt.status == "complete")
+    show(bonus)
+    assert(rows[findRow("Auction")][2] == "900c", "the tooltip must use the bonus link's localized name")
+
+    local delayed = auction(id, nil, 1, 300, false)
+    delayed.link = plain
+    replicate = { delayed, replicate[1] }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(ns.AuctionScanner.IsActive(), "an incomplete plain link can still be the cheaper variant")
+    delayed.link, delayed[18] = bonus, true
+    fire("ITEM_DATA_LOAD_RESULT", id, true); advance(0.05)
+    assert(price(id, strength).price == 300 and not ns.AuctionScanner.IsActive(),
+        "the loaded variant must include the cheaper listing")
+
+    local k, other = key(id), key(id)
+    k.itemLevel, k.itemSuffix, other.itemLevel, other.itemSuffix = 5, 81781, 5, 81782
+    names[k.itemSuffix], names[other.itemSuffix] = strength, eagle
+    browse = { { itemKey = k, minPrice = 800, totalQuantity = 1 },
+        { itemKey = other, minPrice = 300, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local function browseTip(level, suffix, link)
+        rows = {}
+        tooltipData = { type = 0, hyperlink = link or plain, id = id }
+        tooltipInfo = { getterName = "GetItemKey", getterArgs = { id, level, suffix }, tooltipData = tooltipData }
+        afterItem(GameTooltip, tooltipData)
+        return rows[findRow("Auction")][2]
+    end
+    assert(browseTip(5, k.itemSuffix) == "800c", "a browse tooltip must retain its item key even with a plain sample link")
+    assert(browseTip(5, 0, bonus) == "800c", "a plain key name must not hide the sample link's variant")
+    assert(browseTip(5, other.itemSuffix, bonus) == "300c", "a specific selected key still wins over the sample link")
+    local original = C_AuctionHouse.GetItemKeyInfo
+    C_AuctionHouse.GetItemKeyInfo = function() error("restricted key passed to the auction house") end
+    assert(browseTip(secret, k.itemSuffix) == "300c" and browseTip(5, secret) == "300c")
+    C_AuctionHouse.GetItemKeyInfo = original
+
+    -- Neither of two distinct non-base names can prove this listing's identity.
+    replicate = { auction(id, eagle, 1, 100), auction(id, strength, 1, 1200) }
+    replicate[1].link, replicate[2].link = bonus, bonus
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+    assert(price(id, base).price == 100 and price(id, strength).price == 800 and price(id, eagle).price == 300
+        and saved.auctionPrices.lastScanAttempt.missingVariants == 1, "conflicting variants protect the whole exact-name group")
+
+    -- A name can be available before extended item info, or only on a complete listing.
+    local robe, falcon = "item:6538::::::::::::1:12735", "item:6538::::::::::::1:12724"
+    names[6538], names[robe] = "Robe", "Robe of Healing"
+    names[falcon], metadata[falcon] = "Robe", { name = "Robe of the Falcon" }
+    replicate = { auction(6538, nil, 1, 450, false), auction(6538, "Robe of the Owl", 1, 250),
+        auction(6538, nil, 1, 600) }
+    replicate[1].link, replicate[2].link, replicate[3].link = robe, "item:6538:unloaded", falcon
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(price(6538, names[robe]).price == 450 and price(6538, "Robe of the Owl").price == 250
+        and saved.auctionPrices.lastScanAttempt.status == "complete", "name-only and listing-only variants remain distinct")
+    assert(price(6538, metadata[falcon].name).price == 600, "a base-only name must not hide a full GetItemInfo name")
+    RETRIEVING_ITEM_INFO = "Retrieving item information"
+    replicate = { auction(6538, RETRIEVING_ITEM_INFO, 1, 50), auction(6538, names[robe], 1, 900) }
+    replicate[2].link = robe
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+    assert(price(6538, names[robe]).price == 450 and price(6538, names[6538]).price == 50
+        and saved.auctionPrices.lastScanAttempt.status == "partial", "a placeholder cannot establish an exact minimum")
+    RETRIEVING_ITEM_INFO = nil
+    realPrint("PASS: localized variants, plain sample links, restricted keys, conflicting names and incomplete metadata")
+end
 
 -- Existing name-keyed saved prices remain readable without rewriting or clearing them.
 itemClasses[99001] = 7

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Full auction scans now recheck missing gear names as each item loads. An incomplete listing with only a base name can still contribute to the correct variant's lowest price once it loads. Listings for the same item share a data request.
+- Auction scans now distinguish gear variants when only the listing or the item link shows the full name. Browse tooltips use the selected variant's price even when the sample link lacks its suffix.
 - An incomplete character record no longer prevents LitePlus settings from loading. Invalid auction quotes are ignored.
 - Inventory and auction updates now save the whole batch before requesting an item tooltip refresh.
 - LitePlus now reads full auction house scans started by other addons, including DungeonsForever's profession module. Turn off **Show auction house scan button** under **Item tooltips** to hide the button while keeping price updates and tooltip prices active.

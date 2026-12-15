@@ -31,9 +31,27 @@ local function priceKey(id)
     if number(id) and id > 0 then return tostring(id) end
 end
 
+local function itemName(value)
+    if text(value) and value ~= RETRIEVING_ITEM_INFO then return value end
+end
+
+local function itemKeyName(key)
+    local info = C_AuctionHouse.GetItemKeyInfo(key)
+    if readable(info) then return itemName(info.itemName) end
+end
+
+-- Forever can show the base name on one side and the localized variant on
+-- the other. Compare whole names so prefixes and suffixes work alike.
+local function gearName(base, linked, other)
+    if not linked or not other or linked == other then return linked or other end
+    if linked == base then return other end
+    if other == base then return linked end
+    -- Two different variants cannot establish a minimum for either one.
+end
+
 -- Keep the previous full-name keys for exact gear variants and old saved data.
 local function variantKey(id, name)
-    if number(id) and id > 0 and text(name) then return id .. ":" .. name end
+    if number(id) and id > 0 and itemName(name) then return id .. ":" .. name end
 end
 
 local function isEquipment(id)
@@ -110,19 +128,26 @@ function module.IsEnabled()
     return db and db.enabled
 end
 
-function module.GetPrice(id, name)
+function module.GetPrice(id, name, link, itemKey)
     if not module.IsEnabled() or not marketKey then return end
     local key = priceKey(id)
     local market = db.markets[marketKey]
     if not key or type(market) ~= "table" or type(market.prices) ~= "table" then return end
+    local gear = isEquipment(id) ~= false
+    local baseName = gear and itemName(C_Item.GetItemNameByID(id))
+    if gear and text(link) then
+        -- Prefer the selected variant, but a plain key can have a more specific link.
+        local listed = itemKey and itemKeyName(itemKey)
+        if listed and listed ~= baseName then name = listed
+        else name = gearName(baseName, itemName(C_Item.GetItemNameByID(link)), itemName(name)) end
+    end
     local exactKey = variantKey(id, name)
     local exact = exactKey and savedQuote(market.prices[exactKey])
     local base = savedQuote(market.prices[key])
-    if isEquipment(id) == false then return base or exact, false end
+    if not gear then return base or exact, false end
     -- A gear name equal to its base name is not a suffix variant. Old name-keyed
     -- records remain a fallback, but must not hide a newly collected ID quote.
-    local baseName = C_Item.GetItemNameByID(id)
-    if text(name) and text(baseName) and name == baseName then return base or exact, false end
+    if baseName and itemName(name) == baseName then return base or exact, false end
     if exact then return exact, false end
     return base, base ~= nil
 end
@@ -149,8 +174,7 @@ local function updateButton()
 end
 
 local function readScanQuote(prices, index)
-    -- Read fields 3, 10 and 17 without allocating a table for every listing.
-    local _, _, quantity, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = C_AuctionHouse.GetReplicateItemInfo(index)
+    local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id, ready = C_AuctionHouse.GetReplicateItemInfo(index)
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
         return "quote_fields", number(id) and id or nil
     end
@@ -160,15 +184,21 @@ local function readScanQuote(prices, index)
     local price = buyout / quantity
     lowest(prices, priceKey(id), price)
     if isEquipment(id) == false then return end
-    local name
+    local baseName = itemName(C_Item.GetItemNameByID(id))
+    local linked
     local link = C_AuctionHouse.GetReplicateItemLink(index)
     if text(link) then
         local linkedID = C_Item.GetItemInfoInstant(link)
-        if number(linkedID) and linkedID == id then name = C_Item.GetItemInfo(link) end
+        if not number(linkedID) or linkedID ~= id then return "item_name", id end
+        linked = itemName(C_Item.GetItemNameByID(link))
+        if not linked or linked == baseName then
+            linked = itemName(C_Item.GetItemInfo(link)) or linked
+        end
     end
+    -- A plain link can acquire its variant when the listing finishes loading.
+    local name = gearName(baseName, linked, itemName(listing))
+    if (not linked or name == baseName) and (issecretvalue(ready) or ready ~= true) then return "item_name", id end
     local key = variantKey(id, name)
-    -- The base price is already usable. Only the optional gear variant needs
-    -- its full linked name; hasAllInfo is not a gate for numeric quote fields.
     if not key then return "item_name", id end
     lowest(prices, key, price)
 end
@@ -370,8 +400,7 @@ local function resolveObservation(batch, changed)
             local group = groups[id]
             if not group then group = { quotes = {}, prices = {} }; groups[id] = group end
             group.quotes[#group.quotes + 1] = quote
-            local info = C_AuctionHouse.GetItemKeyInfo(quote.itemKey)
-            local key = readable(info) and variantKey(id, info.itemName)
+            local key = variantKey(id, itemKeyName(quote.itemKey))
             if key then
                 lowest(group.prices, key, quote.price)
             else

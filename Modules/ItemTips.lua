@@ -22,7 +22,7 @@ local function sourceItem(info)
         local id = C_Item.GetItemInfoInstant(arg)
         if issecretvalue(id) or (type(id) == "number" and id > 0) then return id, arg end
     elseif info.getterName == "GetItemKey" and type(arg) == "number" and arg > 0 then
-        return arg
+        return arg, nil, info.getterArgs
     end
 end
 
@@ -52,7 +52,7 @@ local function primaryItem(tooltip, data)
     if item and item.data == data then return item end
     item = { data = data }
     rendering[tooltip] = item
-    local id, original = sourceItem(tooltip:GetProcessingTooltipInfo())
+    local id, original, keyArgs = sourceItem(tooltip:GetProcessingTooltipInfo())
     if issecretvalue(id) or issecretvalue(data.id) then return item end
     item.id = id or data.id
     if not db.showGearScore and not pricesActive then return item end
@@ -60,10 +60,15 @@ local function primaryItem(tooltip, data)
     if not link then return item end
     if original then
         link = original
-    elseif id then
+    elseif keyArgs then
         local linkID = C_Item.GetItemInfoInstant(link)
         if issecretvalue(linkID) then return item end
         if linkID ~= id then link = "item:" .. id end
+        local level, suffix = keyArgs[2], keyArgs[3]
+        if pricesActive and not issecretvalue(level) and type(level) == "number" and level >= 0
+            and not issecretvalue(suffix) and type(suffix) == "number" and suffix >= 0 then
+            item.auctionKey = { itemID = id, itemLevel = level, itemSuffix = suffix, battlePetSpeciesID = 0 }
+        end
     end
     local cached = C_Item.IsItemDataCachedByID(link)
     if issecretvalue(cached) then return item end
@@ -166,7 +171,7 @@ local function readPrices(tooltip, item)
     item.vendor, item.shift = vendor, IsShiftKeyDown()
     item.count = item.shift and stackCount(tooltip) or 1
     item.canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
-    if item.canAuction then item.auction = ns.AuctionPrices.GetPrice(id, name) end
+    if item.canAuction then item.auction = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey) end
 end
 
 local function beforeVendorPrice(tooltip, lineData)

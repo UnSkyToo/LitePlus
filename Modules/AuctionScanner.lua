@@ -2,7 +2,8 @@ local _, ns = ...
 local scanner = { stallTimeout = 60 }
 ns.AuctionScanner = scanner
 
-local BATCH_SIZE, NAME_GRACE = 250, 2
+local BATCH_SIZE, NAME_GRACE, LOAD_INTERVAL = 250, 2, 0.4
+local itemEvents = CreateFrame("Frame")
 local scan
 
 function scanner.IsActive()
@@ -10,13 +11,14 @@ function scanner.IsActive()
 end
 
 function scanner.GetProgress()
-    if scan then return scan.cursor, scan.total, scan.pendingTail - scan.pendingHead + 1 end
+    if scan then return scan.cursor, scan.total, scan.cursor - scan.done - scan.skipped end
 end
 
 local function finish(failure)
     local state = scan
-    state.pendingCount = state.pendingTail - state.pendingHead + 1
+    state.pendingCount = state.cursor - state.done - state.skipped
     scan = nil
+    itemEvents:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     if state.timer then state.timer:Cancel() end
     if state.timeout then state.timeout:Cancel() end
     if state.itemTimer then state.itemTimer:Cancel() end
@@ -37,37 +39,52 @@ local function checkScanTimeout(state)
     end
 end
 
-local function requestItemData(state, id)
+local function waitForName(state, id, index)
+    local group = state.byItem[id]
+    if not group then
+        local exists = C_Item.DoesItemExistByID(id)
+        if issecretvalue(exists) or not exists then return end
+        group = {}
+        state.byItem[id] = group
+    end
+    -- Index the row before requesting data: a load result can be synchronous.
+    group[#group + 1] = index
+    if not state.listening then
+        itemEvents:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+        state.listening = true
+    end
+    -- A waiting group can outlive its request when the cache changes mid-scan.
     if state.requested[id] then return end
-    local cached = C_Item.IsItemDataCachedByID(id)
-    if not issecretvalue(cached) and cached == true then return end
     state.requested[id] = GetTime()
     C_Item.RequestLoadItemDataByID(id)
     if state.itemTimer then return end
     -- Retry by itemID independently of the listing queue. A common item can
     -- have thousands of listings ahead of another item that also needs data.
-    state.itemTimer = C_Timer.NewTicker(0.4, function()
-        if scan ~= state then state.itemTimer:Cancel(); state.itemTimer = nil; return end
+    state.itemTimer = C_Timer.NewTicker(LOAD_INTERVAL, function()
+        if scan ~= state then return end
         local now = GetTime()
         for itemID, requestedAt in pairs(state.requested) do
-            local cached = C_Item.IsItemDataCachedByID(itemID)
-            if not issecretvalue(cached) and cached == true then
-                state.requested[itemID] = nil
-            elseif now - requestedAt >= 0.4 then
-                state.requested[itemID] = now
-                C_Item.RequestLoadItemDataByID(itemID)
+            if now - requestedAt >= LOAD_INTERVAL then
+                local cached = state.byItem[itemID] and C_Item.IsItemDataCachedByID(itemID)
+                if not state.byItem[itemID] or (not issecretvalue(cached) and cached == true) then
+                    state.requested[itemID] = nil
+                else
+                    state.requested[itemID] = now
+                    C_Item.RequestLoadItemDataByID(itemID)
+                end
             end
         end
         if not next(state.requested) then state.itemTimer:Cancel(); state.itemTimer = nil end
     end)
 end
 
-local function recordProblem(state, index, problem, id, retry)
+local function readRow(state, index, final)
+    local problem, id = state.readQuote(state.prices, index)
+    if not problem then state.done = state.done + 1; return end
     state.problem, state.problemID, state.problemIndex = problem, id, index
-    if problem == "item_name" then requestItemData(state, id) end
-    if not retry then
-        state.pendingTail = state.pendingTail + 1
-        state.pending[state.pendingTail] = index
+    if not final then
+        state.pending[index] = true
+        if problem == "item_name" then waitForName(state, id, index) end
         return
     end
     state.skipped = state.skipped + 1
@@ -79,39 +96,66 @@ end
 local function processScan(state)
     if scan ~= state then return end
     state.timer = nil
-    -- The first pass uses zero-based auction indices. The final pass walks only the queued indices.
-    local retry = state.cursor >= state.total
-    local first = retry and state.pendingHead or state.cursor
-    local last = math.min(first + BATCH_SIZE - 1, retry and state.pendingTail or state.total - 1)
-    local readQuote, prices = state.readQuote, state.prices
-    for position = first, last do
-        local index = position
-        if retry then
-            index = state.pending[position]
-            state.pending[position] = nil
+    -- A load event can precede the auction link. Use the same read path so
+    -- unresolved names keep listening without extending the grace period.
+    local final = state.finalAt and GetTime() >= state.finalAt
+    local ready = state.ready
+    for _ = 1, BATCH_SIZE do
+        local index
+        if final then
+            -- The pending set is fixed during the final pass. Visit only live indices.
+            index = next(state.pending, state.lastPending)
+            if not index then break end
+            state.lastPending = index
+        elseif #ready > 0 then
+            local group = ready[#ready]
+            index = table.remove(group)
+            if #group == 0 then table.remove(ready) end
+            state.pending[index] = nil
+        elseif state.cursor < state.total then
+            index = state.cursor
+            state.cursor = state.cursor + 1
+        else
+            break
         end
-        local problem, id = readQuote(prices, index)
-        if problem then recordProblem(state, index, problem, id, retry)
-        else state.done = state.done + 1 end
+        readRow(state, index, final)
     end
-    if retry then state.pendingHead = last + 1 else state.cursor = last + 1 end
     state.lastProgress = GetTime()
-    if state.cursor >= state.total and state.pendingHead > state.pendingTail then
+    if state.done + state.skipped == state.total then
         finish()
     else
-        -- Allow missing names to load once between passes.
-        local delay = not retry and state.cursor == state.total and NAME_GRACE or 0.01
+        local delay = 0.01
+        if state.cursor == state.total then
+            state.finalAt = state.finalAt or state.lastProgress + NAME_GRACE
+            if #ready == 0 then delay = math.max(delay, state.finalAt - state.lastProgress) end
+        end
         state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
         state.onProgress()
     end
 end
+
+itemEvents:SetScript("OnEvent", function(_, _, id, success)
+    local state = scan
+    if not state or issecretvalue(id) or type(id) ~= "number" or issecretvalue(success) or success ~= true then return end
+    local group = state.byItem[id]
+    if not group then return end
+    state.byItem[id] = nil
+    local ready = state.ready
+    ready[#ready + 1] = group
+    -- Wake the grace-period timer once for a burst of completions. Do not
+    -- reset the deadline or process thousands of listings inside the event.
+    if #ready == 1 and state.timer and state.finalAt and GetTime() < state.finalAt then
+        state.timer:Cancel()
+        state.timer = C_Timer.NewTimer(0.01, function() processScan(state) end)
+    end
+end)
 
 -- Run one request at a time. A reply seen without its request is ready to read immediately.
 function scanner.Start(state, responseTimeout, readQuote, onProgress, onFinish)
     state.readQuote, state.onProgress, state.onFinish = readQuote, onProgress, onFinish
     state.cursor, state.done, state.lastProgress = 0, 0, GetTime()
     state.prices, state.pending, state.requested = {}, {}, {}
-    state.pendingHead, state.pendingTail = 1, 0
+    state.byItem, state.ready = {}, {}
     state.skipped, state.excluded, state.invalidPrices = 0, {}, {}
     scan = state
     if responseTimeout then
