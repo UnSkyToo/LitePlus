@@ -10,7 +10,7 @@ local events = CreateFrame("Frame")
 local db, map, clip, layer, refreshTimer
 local watching, hovered, hoverTimer
 local pins, coveredPins, requestedQuests = {}, {}, {}
-local tooltip, contents
+local contents
 
 local function questLine(id)
     local title = C_QuestLog.GetTitleForQuestID(id)
@@ -27,15 +27,16 @@ end
 
 local function showTooltipRows(pin, count)
     if count == 0 then
-        if tooltip then tooltip:Hide() end
+        if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
         return
     end
-    tooltip:SetOwner(pin, "ANCHOR_RIGHT")
-    tooltip:ClearLines()
-    questRows.Layout(contents, count, tooltip:GetCustomLineSpacing() or 2)
-    tooltip:SetMinimumWidth(0)
-    GameTooltip_InsertFrame(tooltip, contents)
-    tooltip:Show()
+    -- Blizzard's quest areas yield while another frame owns GameTooltip.
+    GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
+    GameTooltip:ClearLines()
+    questRows.Layout(contents, count, GameTooltip:GetCustomLineSpacing() or 2)
+    GameTooltip:SetMinimumWidth(0)
+    GameTooltip_InsertFrame(GameTooltip, contents)
+    GameTooltip:Show()
 end
 
 local function showNames(force)
@@ -71,10 +72,7 @@ local function showNames(force)
         if key and not shownLines[key] then
             shownLines[key] = true
             count = count + 1
-            if not tooltip then
-                tooltip = CreateFrame("GameTooltip", "LitePlusQuestPinTooltip", UIParent, "SharedNoHeaderTooltipTemplate")
-                contents = questRows.Create(tooltip, "GameTooltipText")
-            end
+            if not contents then contents = questRows.Create(GameTooltip, "GameTooltipText") end
             questRows.Set(contents, count, level, title)
         end
     end
@@ -97,7 +95,7 @@ local function leavePin(pin)
     hoverTimer:Cancel()
     hoverTimer = nil
     wipe(coveredPins)
-    if tooltip then tooltip:Hide() end
+    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
 end
 
 local function createPin(index)
