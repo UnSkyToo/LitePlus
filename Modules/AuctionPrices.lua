@@ -49,8 +49,10 @@ local function selectMarket()
     marketKey = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
 end
 
-local function changed()
-    if ns.ItemTips.RefreshPrices then ns.ItemTips.RefreshPrices() end
+local function shownPriceKey(tooltip, prices)
+    -- Each variant also has a base quote in this batch, even if a newer one wins.
+    local key = priceKey(ns.ItemTips.GetShownItemID(tooltip))
+    if prices[key] then return key end
 end
 
 local function lowest(prices, key, price)
@@ -69,6 +71,11 @@ local function commit(prices, stamp, destination, fullScan, serial)
     if not market then market = { prices = {} }; db.markets[destination] = market end
     revisions[destination] = revisions[destination] or {}
     local applied = revisions[destination]
+    local hoverKey, linkKey
+    if destination == marketKey then
+        hoverKey = shownPriceKey(GameTooltip, prices)
+        linkKey = shownPriceKey(ItemRefTooltip, prices)
+    end
     local count, baseItems = 0, 0
     for key, value in pairs(prices) do
         -- A normal AH search can finish while the older replicate snapshot loads.
@@ -81,11 +88,16 @@ local function commit(prices, stamp, destination, fullScan, serial)
             market.prices[key] = value
             applied[key] = serial
             count = count + 1
-            if not key:find(":", 1, true) then baseItems = baseItems + 1 end
+            local separator = key:find(":", 1, true)
+            if not separator then baseItems = baseItems + 1 end
+            if hoverKey or linkKey then
+                local base = separator and key:sub(1, separator - 1) or key
+                if base == hoverKey then GameTooltip:RefreshDataNextUpdate(); hoverKey = nil end
+                if base == linkKey then ItemRefTooltip:RefreshDataNextUpdate(); linkKey = nil end
+            end
         end
     end
     if fullScan then market.lastScan, market.lastCount = time(), count end
-    if count > 0 then changed() end
     return count, baseItems
 end
 
@@ -447,6 +459,8 @@ local function closeAuctionHouse()
     wipe(pendingObservations)
     wipe(pendingCommodities)
     if scan then finishScan(L.AUCTION_SCAN_CANCELLED, "cancelled") end
+    -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
+    revisions, equipmentTypes = {}, {}
     if button then button:Hide() end
 end
 
@@ -526,7 +540,7 @@ function module.SetEnabled(enabled)
     else
         closeAuctionHouse()
     end
-    changed()
+    ns.ItemTips.RefreshPrices()
 end
 
 function module.Initialize(saved)
