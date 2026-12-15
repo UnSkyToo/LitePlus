@@ -1,7 +1,7 @@
 {
-  "commit": "a50e9cc35ab2ce751322792c3840f8b8e488aad6",
+  "commit": "a57167b88b320a01f7fc1a41340644b2e04d24bb",
   "sha256": {
-    "level-weights.json": "162154b5c074db768c688a650962ce5ae285c40e7aadaa3c3413864455c54f0c",
+    "level-weights.json": "ec0c73956f450151a072dc2073154a0eabf851f5750fdbbf4c3b8492d2ea49f9",
     "item-sets.json": "1b5b870ba7545776c303d70b7778f8864a826a5b9d088dbe9d86b481c58a0176",
     "game-items.json": "67d63757daf9e0bc6f7aaa2b6f0d021d2a845e18f97356caf5815d7e6d49d47d"
   }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Item tooltips and Gear Finder now give hit rating less weight while leveling as a Frost mage, Affliction warlock, Enhancement shaman or Shadow priest. Level 60 PvE scores are unchanged.
 - Open **Gear Finder** at the auction house or type `/lpgear` after a full scan. Compare upgrades and value by slot, filter gear for current or future levels, and click a result to search Blizzard's Buy tab.
 - Gear Finder assigns one-handed upgrades to the hand used for scoring, updates offers when item data or bag pairings change, and excludes identified listings from your current character.
 - Full auction scans now recheck missing gear names as each item loads. An incomplete listing with only a base name can still contribute to the correct variant's lowest price once it loads. Listings for the same item share a data request.

@@ -226,7 +226,7 @@ SOFTWARE.
 5. Forever equipment weights and set bonuses
 ===========================================
 
-Source: https://github.com/sam-dumont/wow-mcp/tree/a50e9cc35ab2ce751322792c3840f8b8e488aad6
+Source: https://github.com/sam-dumont/wow-mcp/tree/a57167b88b320a01f7fc1a41340644b2e04d24bb
 Upstream files: data/level-weights.json, data/item-sets.json, data/game-items.json
 The wow-mcp authors distribute their work under GPLv3. See LICENSE.
 On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
@@ -236,6 +236,9 @@ bonuses by their activation thresholds, added profession requirements
 and distinguished physical and spell critical strike bonuses. The offline
 converter uses the gzip snapshot of game-items.json to filter out Classic
 Era-only records.
+On 2026-12-15 UnSkyToo updated the leveling hit rating weights for
+Frost mages, Affliction warlocks, Enhancement shamans and Shadow priests
+using wow-mcp's talent assumptions for fights against same-level enemies.
 The item and set data come from Blizzard Entertainment's client tables
 via wago.tools and the upstream maintainer's Forever 1.60.1.71346 hotfix
 cache. The original item file also includes Classic Era 1.15.9.70576

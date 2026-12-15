@@ -81,6 +81,8 @@ LitePlus hides the score section when all three talent trees show 0% change. If 
 
 LitePlus reads static stats and weapon DPS from the game's item API and compares them with the game's primary comparison item, including the paired item for hand combinations. A missing comparison or zero baseline is shown as text. Scores use bundled wow-mcp weights for six leveling brackets through 59 and the PvE profile at 60. **Show item levels and gear scores** controls the whole feature under **Settings → AddOns → LitePlus → Item tooltips** and is enabled by default. [Weight and set data guide](docs/forever-gear-weights.md)
 
+Leveling hit weights assume same-level enemies and preset talent builds. They stay fixed within each bracket even if you choose different talents. Hit rating adds no points for Frost mages and Affliction warlocks at levels 21–59, Enhancement shamans at 41–59, or Shadow priests at 51–59.
+
 Scores include known static set bonuses gained or lost in the swap. For example, equipping a third distinct Dreadmist piece adds 18 spell power. Going from four pieces to three keeps that bonus, and going from three to two loses it. Triggered and on-use effects, resistances and unsupported attributes are outside the estimate. LitePlus skips the comparison if it cannot read the equipped pieces needed to count a set.
 
 Profession bonuses count only when LitePlus can confirm the required skill rank. For example, Bloodvine needs 300 Tailoring. Equal physical and spell critical strike bonuses on the same set threshold count once. For Enhancement shamans and Protection or Retribution paladins, the weights combine both types, so the estimate skips set bonuses limited to one type.
