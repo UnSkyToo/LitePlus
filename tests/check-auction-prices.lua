@@ -152,6 +152,7 @@ ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function
 ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end }
 assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
+assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)
@@ -305,8 +306,15 @@ local stoppedRequests = requests[7013]
 advance(2)
 assert(requests[7013] == stoppedRequests, "metadata retries stop after scan finalization")
 replicate = { blockedRow }
-start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.2)
-close()
+do
+    local first = #timers + 1
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.2)
+    local visited, total, pending = ns.AuctionScanner.GetProgress()
+    assert(visited == 1 and total == 1 and pending == 1)
+    close()
+    assert(not ns.AuctionScanner.IsActive() and saved.auctionPrices.lastScanAttempt.pending == 1)
+    for i = first, #timers do assert(timers[i].cancelled, "closing must cancel all scan timers") end
+end
 stoppedRequests = requests[7013]
 advance(1)
 assert(requests[7013] == stoppedRequests, "closing the AH also stops active metadata retries")
@@ -1163,6 +1171,12 @@ C_AuctionHouse.GetItemKeyInfo = originalReviewInfo
 do
     local market = saved.auctionPrices.markets["1:PvE:Alliance:enUS"]
     local last, previous = market.lastScan, price(1, "Ore")
+    local getCount = C_AuctionHouse.GetNumReplicateItems
+    C_AuctionHouse.GetNumReplicateItems = function() return secret end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(saved.auctionPrices.lastScanAttempt.status == "invalid_count" and not ns.AuctionScanner.IsActive())
+    assert(market.lastScan == last and price(1, "Ore") == previous)
+    C_AuctionHouse.GetNumReplicateItems = getCount
     for _, listings in ipairs({ {}, { auction(1, "Ore", 3, 0) }, { auction(1, "Ore", 0, 15) } }) do
         replicate = listings
         start(); fire("REPLICATE_ITEM_LIST_UPDATE")

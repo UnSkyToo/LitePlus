@@ -3,15 +3,15 @@ local L = ns.L
 local module = { defaultEnabled = true, defaultShowScanButton = true }
 ns.AuctionPrices = module
 
-local db, marketKey, button, scan, buttonTicker
+local scanner = ns.AuctionScanner
+local db, marketKey, button, buttonTicker
 local pendingReply, observedDeadline
 local opened, hooked = false, false
 local observation = 0
 local revisions, pendingObservations, pendingCommodities = {}, {}, {}
 local equipmentTypes = {}
 local events = CreateFrame("Frame")
-local COOLDOWN, BATCH_SIZE = 15 * 60, 250
-local STALL_TIMEOUT, NAME_GRACE = 60, 2
+local COOLDOWN = 15 * 60
 -- DungeonsForever can still be waiting for its first response after a minute.
 local EXTERNAL_WAIT = 180
 
@@ -130,10 +130,11 @@ end
 local function updateButton()
     if not button or not button:IsShown() then return end
     local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
-    if scan then
-        if not scan.total then button:SetText(L.AUCTION_SCAN_WAITING)
-        elseif scan.cursor < scan.total then button:SetText(L.AUCTION_SCAN_PROGRESS:format(scan.cursor, scan.total))
-        else button:SetText(L.AUCTION_SCAN_RESOLVING:format(scan.pendingTail - scan.pendingHead + 1)) end
+    local cursor, total, pending = scanner.GetProgress()
+    if cursor then
+        if not total then button:SetText(L.AUCTION_SCAN_WAITING)
+        elseif cursor < total then button:SetText(L.AUCTION_SCAN_PROGRESS:format(cursor, total))
+        else button:SetText(L.AUCTION_SCAN_RESOLVING:format(pending)) end
     elseif remaining > 0 then
         local attempt = db.lastScanAttempt
         local incomplete = attempt and attempt.status ~= "complete" and attempt.finished >= db.nextScanAt - COOLDOWN
@@ -143,89 +144,22 @@ local function updateButton()
     else
         button:SetText(L.AUCTION_SCAN)
     end
-    button:SetEnabled(opened and marketKey ~= nil and not scan and remaining == 0
+    button:SetEnabled(opened and marketKey ~= nil and not cursor and remaining == 0
         and not InCombatLockdown() and C_AuctionHouse.IsThrottledMessageSystemReady())
 end
 
-local function finishScan(message, status)
-    if scan then
-        -- Retain one small outcome record so a failed in-game scan can be
-        -- diagnosed after reload without storing the auction listing itself.
-        db.lastScanAttempt = { status = status, started = scan.stamp, finished = time(), market = scan.market,
-            received = scan.received, total = scan.total, visited = scan.cursor, read = scan.done,
-            unread = scan.total and (scan.total - scan.done), pending = scan.pendingTail - scan.pendingHead + 1,
-            stalled = math.floor(GetTime() - scan.lastProgress), skipped = scan.skipped,
-            excludedItems = scan.excludedItems, missingVariants = scan.missingVariants,
-            baseItems = scan.baseItems, saved = scan.saved }
-        db.lastScanAttempt.phase = status == "complete" and "complete" or
-            (not scan.total and "response" or (scan.cursor < scan.total and "reading" or "item_names"))
-        if status ~= "complete" then
-            db.lastScanAttempt.reason, db.lastScanAttempt.itemID, db.lastScanAttempt.index = scan.problem, scan.problemID, scan.problemIndex
-            if number(scan.problemID) and scan.problemID > 0 then
-                local cached = C_Item.IsItemDataCachedByID(scan.problemID)
-                if not issecretvalue(cached) and type(cached) == "boolean" then db.lastScanAttempt.itemCached = cached end
-            end
-        end
-        if scan.timer then scan.timer:Cancel() end
-        if scan.timeout then scan.timeout:Cancel() end
-        if scan.itemTimer then scan.itemTimer:Cancel() end
-        scan = nil
-    end
-    if message then print("LitePlus: " .. message) end
-    updateButton()
-end
-
-local function checkScanTimeout(state)
-    if scan ~= state then return end
-    local remaining = STALL_TIMEOUT - (GetTime() - state.lastProgress)
-    if remaining <= 0 then
-        -- Only the initial wait can resume. Never reuse partially read listings.
-        if not state.total then
-            pendingReply = { market = state.market, stamp = state.stamp, serial = state.serial, timedOut = true }
-        end
-        finishScan(state.total and L.AUCTION_SCAN_FAILED or L.AUCTION_SCAN_TIMEOUT, "timeout")
-    else
-        state.timeout = C_Timer.NewTimer(remaining, function() checkScanTimeout(state) end)
-    end
-end
-
-local function requestItemData(state, id)
-    if state.requested[id] then return end
-    local cached = C_Item.IsItemDataCachedByID(id)
-    if not issecretvalue(cached) and cached == true then return end
-    state.requested[id] = GetTime()
-    C_Item.RequestLoadItemDataByID(id)
-    if state.itemTimer then return end
-    -- Retry by itemID independently of the listing queue. A common item can
-    -- have thousands of listings ahead of another item that also needs data.
-    state.itemTimer = C_Timer.NewTicker(0.4, function()
-        if scan ~= state then state.itemTimer:Cancel(); state.itemTimer = nil; return end
-        local now = GetTime()
-        for itemID, requestedAt in pairs(state.requested) do
-            local cached = C_Item.IsItemDataCachedByID(itemID)
-            if not issecretvalue(cached) and cached == true then
-                state.requested[itemID] = nil
-            elseif now - requestedAt >= 0.4 then
-                state.requested[itemID] = now
-                C_Item.RequestLoadItemDataByID(itemID)
-            end
-        end
-        if not next(state.requested) then state.itemTimer:Cancel(); state.itemTimer = nil end
-    end)
-end
-
-local function readAuction(state, index)
+local function readScanQuote(prices, index)
     -- Read fields 3, 10 and 17 without allocating a table for every listing.
     local _, _, quantity, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id = C_AuctionHouse.GetReplicateItemInfo(index)
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
-        state.problem, state.problemID, state.problemIndex = "quote_fields", number(id) and id or nil, index
-        return false
+        return "quote_fields", number(id) and id or nil
     end
-    if quantity == 0 or buyout == 0 then return true end
+    if quantity == 0 or buyout == 0 then return end
     -- Numeric listing fields are usable before names or other item data load.
     -- Always keep the base item quote; names are only needed to refine gear.
-    lowest(state.prices, priceKey(id), buyout / quantity)
-    if isEquipment(id) == false then return true end
+    local price = buyout / quantity
+    lowest(prices, priceKey(id), price)
+    if isEquipment(id) == false then return end
     local name
     local link = C_AuctionHouse.GetReplicateItemLink(index)
     if text(link) then
@@ -235,17 +169,12 @@ local function readAuction(state, index)
     local key = variantKey(id, name)
     -- The base price is already usable. Only the optional gear variant needs
     -- its full linked name; hasAllInfo is not a gate for numeric quote fields.
-    if not key then
-        state.problem, state.problemID, state.problemIndex = "item_name", id, index
-        requestItemData(state, id)
-        return false
-    end
-    lowest(state.prices, key, buyout / quantity)
-    return true
+    if not key then return "item_name", id end
+    lowest(prices, key, price)
 end
 
-local function completeScan(state)
-    if state.unidentified then finishScan(L.AUCTION_SCAN_FAILED, "unresolved"); return end
+local function saveScan(state)
+    if state.unidentified then return "unresolved" end
     state.excludedItems, state.missingVariants = 0, 0
     for _ in pairs(state.invalidPrices) do state.excludedItems = state.excludedItems + 1 end
     for _ in pairs(state.excluded) do state.missingVariants = state.missingVariants + 1 end
@@ -258,8 +187,7 @@ local function completeScan(state)
     if not next(state.prices) then
         state.saved, state.baseItems = 0, 0
         if state.skipped == 0 then state.problem = "no_prices" end
-        finishScan(L.AUCTION_SCAN_FAILED, "unresolved")
-        return
+        return "unresolved"
     end
     local complete = state.skipped == 0
     local changed = {}
@@ -268,50 +196,43 @@ local function completeScan(state)
         local market = db.markets[state.market]
         market.lastScan, market.lastCount = time(), state.saved
     end
-    finishScan(complete and L.AUCTION_SCAN_DONE:format(state.saved) or L.AUCTION_SCAN_PARTIAL:format(state.saved, state.skipped),
-        complete and "complete" or "partial")
-    if next(changed) then ns.ItemTips.RefreshPrices(changed) end
+    return complete and "complete" or "partial", changed
 end
 
-local function processScan(state)
-    if scan ~= state then return end
-    state.timer = nil
-    local delay = 0.01
-    if state.cursor < state.total then
-        local last = math.min(state.cursor + BATCH_SIZE - 1, state.total - 1)
-        for index = state.cursor, last do
-            if readAuction(state, index) then state.done = state.done + 1
-            else
-                state.pendingTail = state.pendingTail + 1
-                state.pending[state.pendingTail] = index
-            end
-        end
-        state.cursor = last + 1
-        -- Item requests continue independently. Wait once, then revisit each unresolved row once.
-        if state.cursor == state.total then delay = NAME_GRACE end
-    else
-        local last = math.min(state.pendingHead + BATCH_SIZE - 1, state.pendingTail)
-        for position = state.pendingHead, last do
-            local index = state.pending[position]
-            state.pending[position] = nil
-            if readAuction(state, index) then state.done = state.done + 1
-            else
-                state.skipped = state.skipped + 1
-                if state.problemID and state.problemID > 0 then
-                    if state.problem == "quote_fields" then state.invalidPrices[state.problemID] = true
-                    else state.excluded[state.problemID] = true end
-                else state.unidentified = true end
-            end
-        end
-        state.pendingHead = last + 1
+local function finishScan(scan, status)
+    local changed
+    if not status then
+        status, changed = saveScan(scan)
+    elseif status == "timeout" and not scan.total then
+        -- Only the initial wait can resume. Never reuse partially read listings.
+        pendingReply = { market = scan.market, stamp = scan.stamp, serial = scan.serial, timedOut = true }
     end
-    state.lastProgress = GetTime()
-    if state.cursor >= state.total and state.pendingHead > state.pendingTail then
-        completeScan(state)
-    else
-        state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
-        updateButton()
+    -- Retain one small outcome record so a failed in-game scan can be
+    -- diagnosed after reload without storing the auction listing itself.
+    db.lastScanAttempt = { status = status, started = scan.stamp, finished = time(), market = scan.market,
+        received = scan.received, total = scan.total, visited = scan.cursor, read = scan.done,
+        unread = scan.total and (scan.total - scan.done), pending = scan.pendingCount,
+        stalled = math.floor(GetTime() - scan.lastProgress), skipped = scan.skipped,
+        excludedItems = scan.excludedItems, missingVariants = scan.missingVariants,
+        baseItems = scan.baseItems, saved = scan.saved }
+    db.lastScanAttempt.phase = status == "complete" and "complete" or
+        (not scan.total and "response" or (scan.cursor < scan.total and "reading" or "item_names"))
+    if status ~= "complete" then
+        db.lastScanAttempt.reason, db.lastScanAttempt.itemID, db.lastScanAttempt.index = scan.problem, scan.problemID, scan.problemIndex
+        if number(scan.problemID) and scan.problemID > 0 then
+            local cached = C_Item.IsItemDataCachedByID(scan.problemID)
+            if not issecretvalue(cached) and type(cached) == "boolean" then db.lastScanAttempt.itemCached = cached end
+        end
     end
+
+    local message = L.AUCTION_SCAN_FAILED
+    if status == "complete" then message = L.AUCTION_SCAN_DONE:format(scan.saved)
+    elseif status == "partial" then message = L.AUCTION_SCAN_PARTIAL:format(scan.saved, scan.skipped)
+    elseif status == "cancelled" then message = L.AUCTION_SCAN_CANCELLED
+    elseif status == "timeout" and not scan.total then message = L.AUCTION_SCAN_TIMEOUT end
+    print("LitePlus: " .. message)
+    updateButton()
+    if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
 end
 
 local function scanRequest(stamp)
@@ -327,27 +248,19 @@ local function beginScan(request, responseTimeout)
         observedDeadline = state.stamp + COOLDOWN
         db.nextScanAt = observedDeadline
     end
-    state.cursor, state.done, state.lastProgress = 0, 0, GetTime()
-    state.prices, state.pending, state.requested = {}, {}, {}
-    state.pendingHead, state.pendingTail = 1, 0
-    state.skipped, state.excluded, state.invalidPrices = 0, {}, {}
-    scan = state
-    if responseTimeout then
-        state.timeout = C_Timer.NewTimer(responseTimeout, function() checkScanTimeout(state) end)
-        updateButton()
-    end
+    scanner.Start(state, responseTimeout, readScanQuote, updateButton, finishScan)
 end
 
 local function startScan()
     local now = time()
-    if not module.IsEnabled() or not db.showScanButton or not opened or not marketKey or scan or now < db.nextScanAt
+    if not module.IsEnabled() or not db.showScanButton or not opened or not marketKey or scanner.IsActive() or now < db.nextScanAt
         or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
-    beginScan(scanRequest(now), STALL_TIMEOUT)
+    beginScan(scanRequest(now), scanner.stallTimeout)
     C_AuctionHouse.ReplicateItems()
 end
 
 local function observeScanRequest()
-    if not module.IsEnabled() or scan then return end
+    if not module.IsEnabled() or scanner.IsActive() then return end
     local now = time()
     -- An addon can request a scan from OnShow before our AUCTION_HOUSE_SHOW.
     if not marketKey or not (opened or (AuctionHouseFrame and AuctionHouseFrame:IsShown())) then
@@ -374,23 +287,20 @@ local function isRepeatReply()
 end
 
 local function readScanResults()
-    if not opened or not marketKey or (scan and scan.total) then return end
-    local total = C_AuctionHouse.GetNumReplicateItems()
-    if not scan then
-        if not number(total) or total == 0 then return end
+    if not opened or not marketKey then return end
+    local cursor, total = scanner.GetProgress()
+    if total then return end
+    local count = C_AuctionHouse.GetNumReplicateItems()
+    if not number(count) then count = nil end
+    if not cursor then
+        if not count or count == 0 then return end
         if not pendingReply and isRepeatReply() then return end
         beginScan(pendingReply)
-    elseif not number(total) then
-        finishScan(L.AUCTION_SCAN_FAILED, "invalid_count")
-        return
     end
-    if scan.timeout then scan.timeout:Cancel() end
-    scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
-    checkScanTimeout(scan)
-    processScan(scan)
+    scanner.Receive(count)
     -- The requesting addon may finish first. With the progress button hidden,
     -- let the player know if we still need the auction house open.
-    if scan and not db.showScanButton then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
+    if scanner.IsActive() and not db.showScanButton then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
 end
 
 local function showButtonTip()
@@ -402,7 +312,7 @@ local function showButtonTip()
         GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", market.lastScan)), 0.75, 0.75, 0.75)
     end
     local attempt = db.lastScanAttempt
-    if not scan and attempt and attempt.market == marketKey and attempt.status ~= "complete" then
+    if not scanner.IsActive() and attempt and attempt.market == marketKey and attempt.status ~= "complete" then
         local message = pendingReply and pendingReply.timedOut and L.AUCTION_SCAN_TIMEOUT or L.AUCTION_SCAN_FAILED
         if attempt.status == "partial" then message = L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) end
         GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
@@ -555,7 +465,7 @@ local function closeAuctionHouse()
     pendingReply = nil
     wipe(pendingObservations)
     wipe(pendingCommodities)
-    if scan then finishScan(L.AUCTION_SCAN_CANCELLED, "cancelled") end
+    scanner.Cancel()
     -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
     revisions, equipmentTypes = {}, {}
     if button then button:Hide() end
