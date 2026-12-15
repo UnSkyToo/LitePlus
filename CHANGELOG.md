@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The unified backpack and bank now keep their search text and results in sync, whichever window you open first.
 - A small dot beside an NPC's health bar marks unfinished quest objectives. Toggle it under **Maps and leveling**.
 - Hovering over a quest marker inside a blue objective area now shows only the marker's quests. Moving back onto the area restores Blizzard's objective tooltip.
 - Item tooltips hide the gear scores and their blank line when all three talent trees show 0% change.

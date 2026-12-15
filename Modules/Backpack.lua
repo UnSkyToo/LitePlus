@@ -398,6 +398,21 @@ local function updateQuestItems(self)
     end
 end
 
+local function copySearch(source, target)
+    local text = source:GetText()
+    if target:GetText() ~= text and not target:IsInIMECompositionMode() then target:SetText(text) end
+end
+
+local function applySearch()
+    if not active or not window:IsVisible() or window.Search:IsInIMECompositionMode() then return end
+    if BankItemSearchBox:IsVisible() then
+        -- The bank's BagSearchBoxTemplate synchronizes Blizzard's boxes and sets the filter.
+        copySearch(window.Search, BankItemSearchBox)
+    else
+        C_Container.SetItemSearch(window.Search:GetText())
+    end
+end
+
 local function onWindowEvent(self, event, bag, slot)
     if event == "ITEM_LOCK_CHANGED" then
         if issecretvalue(bag) or issecretvalue(slot) or not slot then return end
@@ -410,6 +425,7 @@ local function onWindowEvent(self, event, bag, slot)
     elseif event == "BAG_UPDATE_COOLDOWN" then
         ContainerFrameMixin.UpdateCooldowns(self)
     elseif event == "INVENTORY_SEARCH_UPDATE" then
+        if BankItemSearchBox:IsVisible() then copySearch(BankItemSearchBox, self.Search) end
         BaseContainerFrameMixin.UpdateSearchResults(self)
     elseif event == "QUEST_LOG_UPDATE" then
         self:SetScript("OnUpdate", updateQuestItems)
@@ -552,13 +568,11 @@ local function createWindow()
     window.Search:SetPoint("TOPLEFT", 24, -28)
     window.Search:SetPoint("RIGHT", window.SortButton, "LEFT", -3, 0)
     window.Search:SetHeight(22)
-    window.Search:SetAutoFocus(false)
-    window.Search:HookScript("OnTextChanged", function(self)
-        if window:IsShown() and not self:IsInIMECompositionMode() then
-            C_Container.SetItemSearch(self:GetText())
-        end
-    end)
-    window.Search:HookScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    window.Search:SetMaxLetters(BankItemSearchBox:GetMaxLetters())
+    window.Search:HookScript("OnTextChanged", applySearch)
+    -- Opening the bank can leave the backpack open. Closing it clears the native filter.
+    BankItemSearchBox:HookScript("OnShow", applySearch)
+    BankItemSearchBox:HookScript("OnHide", applySearch)
     window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
     window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
     local moneyButton = CreateFrame("Button", nil, window)
@@ -573,7 +587,11 @@ local function createWindow()
         EventRegistry:RegisterCallback("BagSlot.OnLeave", onBagSlotLeave, window)
         for _, event in ipairs({ "ITEM_LOCK_CHANGED", "BAG_UPDATE_COOLDOWN", "INVENTORY_SEARCH_UPDATE",
             "QUEST_LOG_UPDATE", "PLAYER_MONEY" }) do window:RegisterEvent(event) end
-        C_Container.SetItemSearch(window.Search:GetText())
+        if BankItemSearchBox:IsVisible() then
+            copySearch(BankItemSearchBox, window.Search)
+        else
+            applySearch()
+        end
         refresh()
         updateBagHighlights()
     end)
@@ -589,7 +607,7 @@ local function createWindow()
         stopMoving()
         window.Search:ClearFocus()
         window.Search:SetText("")
-        C_Container.SetItemSearch(BagItemSearchBox:GetText())
+        if not BankItemSearchBox:IsVisible() then C_Container.SetItemSearch(BagItemSearchBox:GetText()) end
         if active then closeNativeBags() end
         updateBagHighlights()
     end)
