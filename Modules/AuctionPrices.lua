@@ -52,6 +52,16 @@ local function selectMarket()
     if pendingReply and pendingReply.market ~= marketKey then pendingReply = nil end
 end
 
+local function validTimestamp(value)
+    return number(value) and value % 1 == 0 and value <= time()
+end
+
+local function savedQuote(quote)
+    if type(quote) == "table" and number(quote.price) and quote.price > 0 and validTimestamp(quote.updated) then
+        return quote
+    end
+end
+
 local function lowest(prices, key, price)
     if key and number(price) and price > 0 and (not prices[key] or price < prices[key].price) then
         prices[key] = { price = price }
@@ -70,7 +80,8 @@ local untrackedSerial = nextObservation()
 local function commit(batch, prices, changed)
     local destination, serial = batch.market, batch.serial
     local market = db.markets[destination]
-    if not market then market = { prices = {} }; db.markets[destination] = market end
+    if type(market) ~= "table" then market = {}; db.markets[destination] = market end
+    if type(market.prices) ~= "table" then market.prices = {} end
     revisions[destination] = revisions[destination] or {}
     local applied = revisions[destination]
     local count, baseItems = 0, 0
@@ -103,10 +114,10 @@ function module.GetPrice(id, name)
     if not module.IsEnabled() or not marketKey then return end
     local key = priceKey(id)
     local market = db.markets[marketKey]
-    if not key or not market then return end
+    if not key or type(market) ~= "table" or type(market.prices) ~= "table" then return end
     local exactKey = variantKey(id, name)
-    local exact = exactKey and market.prices[exactKey]
-    local base = market.prices[key]
+    local exact = exactKey and savedQuote(market.prices[exactKey])
+    local base = savedQuote(market.prices[key])
     if isEquipment(id) == false then return base or exact, false end
     -- A gear name equal to its base name is not a suffix variant. Old name-keyed
     -- records remain a fallback, but must not hide a newly collected ID quote.
@@ -387,7 +398,7 @@ local function showButtonTip()
     GameTooltip:SetText(L.AUCTION_SCAN)
     GameTooltip:AddLine(L.AUCTION_SCAN_HINT, 1, 1, 1, true)
     local market = marketKey and db.markets[marketKey]
-    if market and market.lastScan then
+    if type(market) == "table" and validTimestamp(market.lastScan) then
         GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", market.lastScan)), 0.75, 0.75, 0.75)
     end
     local attempt = db.lastScanAttempt
@@ -625,9 +636,17 @@ end
 function module.Initialize(saved)
     if type(saved.auctionPrices) ~= "table" then saved.auctionPrices = {} end
     db = saved.auctionPrices
-    if db.enabled == nil then db.enabled = module.defaultEnabled end
+    if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.markets) ~= "table" then db.markets = {} end
-    if not number(db.nextScanAt) then db.nextScanAt = 0 end
+    if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
+    local attempt = db.lastScanAttempt
+    if type(attempt) ~= "table" or not text(attempt.status) or not validTimestamp(attempt.finished)
+        or (attempt.started ~= nil and not validTimestamp(attempt.started))
+        or (attempt.received ~= nil and not validTimestamp(attempt.received))
+        or (attempt.total ~= nil and not (number(attempt.total) and number(attempt.read)))
+        or (attempt.status == "partial" and not (number(attempt.saved) and number(attempt.skipped))) then
+        db.lastScanAttempt = nil
+    end
     module.SetEnabled(db.enabled)
 end

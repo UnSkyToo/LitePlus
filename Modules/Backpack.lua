@@ -766,6 +766,9 @@ function module.Initialize(saved)
     options = saved.backpackPreview
     if type(options.enabled) ~= "boolean" then options.enabled = module.defaultEnabled end
     if type(options.collapsed) ~= "table" then options.collapsed = {} end
+    for key, value in pairs(options.collapsed) do
+        if type(value) ~= "boolean" then options.collapsed[key] = nil end
+    end
     if options.collapsed.keyring == nil then options.collapsed.keyring = options.showKeyring ~= true end
     SLASH_LITEPLUSBACKPACK1 = "/lpbags"
     SlashCmdList.LITEPLUSBACKPACK = module.Toggle

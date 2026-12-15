@@ -553,6 +553,6 @@ end
 function module.Initialize(saved)
     db = saved
     -- Reuse the original score checkbox preference for the whole tooltip module.
-    if db.showGearScore == nil then db.showGearScore = module.defaultEnabled end
+    if type(db.showGearScore) ~= "boolean" then db.showGearScore = module.defaultEnabled end
     module.SetEnabled(db.showGearScore)
 end

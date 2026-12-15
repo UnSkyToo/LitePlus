@@ -19,12 +19,29 @@ local function markCarriedBags()
     for bag in pairs(carried) do pendingBags[bag] = true end
 end
 
+local function validAmount(value)
+    return type(value) == "number" and value >= 0 and value < math.huge and value % 1 == 0
+end
+
+local function nonemptyString(value)
+    return type(value) == "string" and value ~= ""
+end
+
 local function indexCharacters()
     wipe(characterGUIDs)
     wipe(nameCounts)
     for guid, record in pairs(db.characters) do
-        characterGUIDs[#characterGUIDs + 1] = guid
-        nameCounts[record.name] = (nameCounts[record.name] or 0) + 1
+        -- Leave unnamed records out of the index until that character logs in.
+        if nonemptyString(guid) and type(record) == "table" and nonemptyString(record.name) then
+            if not nonemptyString(record.realm) then record.realm = nil end
+            if not nonemptyString(record.faction) then record.faction = nil end
+            if not nonemptyString(record.classFile) then record.classFile = nil end
+            if not validAmount(record.money) then record.money = nil end
+            if type(record.bags) ~= "table" then record.bags = {} end
+            if type(record.bankTabs) ~= "table" then record.bankTabs = nil end
+            characterGUIDs[#characterGUIDs + 1] = guid
+            nameCounts[record.name] = (nameCounts[record.name] or 0) + 1
+        end
     end
     table.sort(characterGUIDs, function(a, b)
         local left, right = db.characters[a], db.characters[b]
@@ -111,19 +128,19 @@ local function readContainers(ids)
     return complete and updates or nil
 end
 
-local function countItem(containers, id, subset)
+local function countItem(containers, id)
+    if not containers then return 0 end
     local count = 0
-    for bag in pairs(subset or containers) do
-        local counts = containers[bag]
-        if counts then count = count + (counts[id] or 0) end
+    for bag, counts in pairs(containers) do
+        -- Never present a partial sum as the saved quantity.
+        if type(bag) ~= "number" or type(counts) ~= "table" then return end
+        local amount = counts[id]
+        if amount ~= nil then
+            if not validAmount(amount) then return end
+            count = count + amount
+        end
     end
     return count
-end
-
-local function bankCount(record, id)
-    -- Preserve older bank totals until this character's next successful bank scan.
-    if record.bankTabs then return countItem(record.bankTabs, id) end
-    return record.bank and record.bank[id] or 0
 end
 
 local function quantityChanged(id, oldBags, oldBank)
@@ -281,8 +298,11 @@ local function refreshCharacter()
     local name = ns.GetPlayerName()
     if issecretvalue(guid) or not guid or not name then return end
     local realm = ns.GetRealmKey()
-    current = db.characters[guid] or { bags = {} }
-    db.characters[guid] = current
+    current = db.characters[guid]
+    if type(current) ~= "table" then
+        current = {}
+        db.characters[guid] = current
+    end
     local _, classFile = UnitClass("player")
     if not issecretvalue(classFile) and classFile then current.classFile = classFile end
     local faction = UnitFactionGroup("player")
@@ -369,8 +389,8 @@ function module.AddItemTooltip(tooltip, id)
     local listed = false
     for _, guid in ipairs(characterGUIDs) do
         local record = db.characters[guid]
-        local bags = next(record.bags) and countItem(record.bags, id)
-        local bagText, bankText = quantityText(L.BAGS_LABEL, bags), quantityText(L.BANK_LABEL, bankCount(record, id))
+        local bagText = quantityText(L.BAGS_LABEL, countItem(record.bags, id))
+        local bankText = quantityText(L.BANK_LABEL, countItem(record.bankTabs, id))
         local quantities = bagText or bankText
         if bagText and bankText then quantities = bagText .. "  " .. bankText end
         if quantities then
@@ -447,15 +467,6 @@ function module.Initialize(saved)
     db = saved.inventory
     if type(db.characters) ~= "table" then db.characters = {} end
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
-    for _, record in pairs(db.characters) do
-        if not record.realm then
-            local name, realm = record.name:match("^(.-) %- (.+)$")
-            if realm then record.name, record.realm = name, realm end
-        end
-        -- Retire old verification queues; keep the actual counts, names and gold.
-        record.bagsUnverified = nil
-        record.bankClosePending, record.bankItemsToVerify, record.bankEndChecks, record.bankUnverified = nil, nil, nil, nil
-    end
     indexCharacters()
     module.SetEnabled(db.enabled)
 end

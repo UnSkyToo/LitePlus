@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An incomplete character record no longer prevents LitePlus settings from loading. Invalid auction quotes are ignored.
 - Inventory and auction updates now save the whole batch before requesting an item tooltip refresh.
 - LitePlus now reads full auction house scans started by other addons, including DungeonsForever's profession module. Turn off **Show auction house scan button** under **Item tooltips** to hide the button while keeping price updates and tooltip prices active.
 - Enabling price tracking mid-scan preserves newer search prices and avoids restarting the cooldown when results arrive. LitePlus can also use a late reply after the initial wait times out if you keep the auction house open.
