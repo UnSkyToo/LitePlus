@@ -2,16 +2,23 @@
 
 QuestieDB supplies the primary Forever quest records and eligibility rules. All The Things (ATT) fills clear gaps and supplies comparison evidence. This directory is part of the repository and its source archive. The player installation ZIP links to the matching archive in `NOTICES.txt`. The scripts run outside the game using Python 3.10+ and its standard library.
 
-## Offline verification
+## Offline rebuild and verification
 
-From the root of the source checkout or extracted source archive:
+From the root of a Git checkout or extracted source archive, rebuild `Data/Quests.lua` from `records.jsonl`.
 
 ```sh
 python -B QuestDBSource/build.py
+```
+
+The first line of `records.jsonl` holds the modification date, regional map IDs and QuestieDB's faction masks. Each following line is `[questID, fields, fieldOrigins]`, with descriptive field names.
+
+For the full regression check, run the following command from a Git checkout. It also needs `docs/quest-db-state.json`, which Git archives exclude.
+
+```sh
 python -B QuestDBSource/update.py --verify-included
 ```
 
-The first command renders `Data/Quests.lua` from the editable `records.jsonl`. Its first line holds the modification date, regional map IDs and QuestieDB's faction masks. Each following line is `[questID, fields, fieldOrigins]`, with descriptive field names. The second command replays all candidates against the full adapter projections in `evidence.json.gz`, compares the records, origins and runtime Lua byte for byte, and verifies the update report. The evidence includes withheld quests and both sources' original condition fields.
+This command replays all candidates against the full adapter projections in `evidence.json.gz`, compares the records, origins and runtime Lua byte for byte, and verifies the update report. The evidence includes withheld quests and both sources' original condition fields.
 
 At runtime, `mapID` becomes `map`, `minLv` becomes `min`, and `maxLv` becomes `max`. The renderer groups `pickupPoints` into a separate map index in the same Lua file. Other fields keep their source names, including `preAny` (complete at least one listed quest), `preAll` (complete all listed quests) and the keys inside `req`. Each generated quest occupies one line with compact assignments such as `race=A`. Local constants `A` and `H` stand for the exact Alliance and Horde race masks. Use source field names in manual corrections.
 

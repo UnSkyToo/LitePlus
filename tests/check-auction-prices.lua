@@ -1,0 +1,1430 @@
+-- Run from the repository root with Lua 5.1. No game connection or dependencies.
+local ns, frames, timers, messages = {}, {}, {}, {}
+local now, faction, locale, combat = 10000, "Alliance", "enUS", false
+local replicate, browse, commodities, itemResults, names, metadata = {}, {}, {}, {}, {}, {}
+local itemClasses = { [1] = 7, [3] = 7, [5] = 7, [8] = 7, [10] = 7, [11] = 7,
+    [5001] = 7, [6001] = 7, [6002] = 7, [6003] = 7, [6200] = 7, [7010] = 7, [7020] = 7, [7500] = 7, [4872] = 15 }
+for id = 6004, 6009 do itemClasses[id] = 7 end
+local fullItems, fullCommodities, requests, replicateCalls = true, true, {}, 0
+local secret = {}
+local realPrint = print
+function print(message) messages[#messages + 1] = message end
+function time() return math.floor(now) end
+function GetTime() return now end
+function date(_, stamp) return tostring(stamp) end
+function issecretvalue(value) return value == secret end
+function canaccesstable() return true end
+function wipe(t) for key in pairs(t) do t[key] = nil end end
+function GetLocale() return locale end
+function GetCurrentRegion() return 1 end
+function GetRealmName() return "" end
+function UnitFactionGroup() return faction end
+function RegionalUniqueNamesEnabled() return true end
+function InCombatLockdown() return combat end
+Enum = { GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 },
+    BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 },
+    ItemBind = { None = 0, OnPickup = 1, OnEquip = 2, OnUse = 3 },
+    ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
+    TooltipComparisonMethod = {}, TooltipDataType = { Item = 0 },
+    TooltipDataLineType = { ItemName = 22, ItemLevel = 31, SellPrice = 11 } }
+C_GameRules = { IsGameRuleActive = function() return false end }
+
+local frameMethods = {}
+function frameMethods:SetScript(event, fn) self.scripts[event] = fn end
+function frameMethods:RegisterEvent(event) self.events[event] = true end
+function frameMethods:RegisterUnitEvent(event) self.events[event] = true end
+function frameMethods:UnregisterAllEvents() self.events = {} end
+function frameMethods:SetSize() end
+function frameMethods:SetPoint() end
+function frameMethods:SetText(value) self.label = value end
+function frameMethods:SetEnabled(value) self.enabled = value end
+function frameMethods:IsShown() return self.shown end
+function frameMethods:SetShown(value)
+    value = not not value
+    if self.shown == value then return end
+    self.shown = value
+    local fn = self.scripts[value and "OnShow" or "OnHide"]
+    if fn then fn(self) end
+end
+function frameMethods:Show() self:SetShown(true) end
+function frameMethods:Hide() self:SetShown(false) end
+function CreateFrame(_, name)
+    local frame = setmetatable({ events = {}, scripts = {}, shown = false }, { __index = frameMethods })
+    frames[#frames + 1] = frame
+    if name then _G[name] = frame end
+    return frame
+end
+AuctionHouseFrame = CreateFrame()
+AuctionHouseFrame.TitleContainer = CreateFrame()
+AuctionHouseFrame.CloseButton = CreateFrame()
+local function fire(event, ...)
+    if event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
+        assert(select("#", ...) == 0, "Forever's commodity RECEIVED event has no payload")
+    end
+    for _, frame in ipairs(frames) do
+        if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event, ...) end
+    end
+end
+local function timer(delay, fn, interval)
+    local value = { at = now + delay, fn = fn, interval = interval }
+    function value:Cancel() self.cancelled = true end
+    timers[#timers + 1] = value
+    return value
+end
+C_Timer = {
+    NewTimer = function(delay, fn) return timer(delay, fn) end,
+    NewTicker = function(delay, fn) return timer(delay, fn, delay) end,
+}
+local function advance(seconds)
+    local limit, calls = now + seconds, 0
+    while true do
+        local nextTimer
+        for _, value in ipairs(timers) do
+            if not value.cancelled and value.at <= limit and (not nextTimer or value.at < nextTimer.at) then nextTimer = value end
+        end
+        if not nextTimer then break end
+        now = nextTimer.at
+        if nextTimer.interval then nextTimer.at = now + nextTimer.interval else nextTimer.cancelled = true end
+        nextTimer.fn()
+        calls = calls + 1
+        assert(calls < 20000, "timer loop")
+    end
+    now = limit
+end
+function hooksecurefunc(owner, name, hook)
+    local original = owner[name]
+    owner[name] = function(...) original(...); hook(...) end
+end
+local function key(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end
+C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return true end,
+    ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
+    GetNumReplicateItems = function() return #replicate end,
+    GetReplicateItemInfo = function(index) return unpack(replicate[index + 1], 1, 18) end,
+    GetReplicateItemLink = function(index)
+        local row = replicate[index + 1]
+        if row.link then return row.link end
+        if not row[1] then return end
+        local link = "item:" .. row[17] .. ":" .. row[1]
+        metadata[link] = { name = row[1] }
+        return link
+    end,
+    GetBrowseResults = function() return browse end,
+    GetItemKeyInfo = function(itemKey) return { itemName = names[itemKey.itemSuffix] or names[itemKey.itemID] } end,
+    HasFullCommoditySearchResults = function(id)
+        if type(fullCommodities) == "table" then return fullCommodities[id] == true end
+        return fullCommodities
+    end,
+    GetNumCommoditySearchResults = function(id) return #(commodities[id] or {}) end,
+    GetCommoditySearchResultInfo = function(id, index) return commodities[id][index] end,
+    HasFullItemSearchResults = function() return fullItems end,
+    GetNumItemSearchResults = function(id) return #(itemResults[id.itemID] or {}) end,
+    GetItemSearchResultInfo = function(id, index) return itemResults[id.itemID][index] end,
+}
+C_Item = {
+    DoesItemExistByID = function() return true end,
+    RequestLoadItemDataByID = function(id) requests[id] = (requests[id] or 0) + 1 end,
+    GetItemNameByID = function(id) return names[id] end,
+    IsItemDataCachedByID = function() return true end,
+    GetItemInfoInstant = function(link)
+        local id = type(link) == "number" and link or tonumber(link:match("item:(%d+)"))
+        return id, nil, nil, "", nil, itemClasses[id] or 4, 0
+    end,
+    GetItemInfo = function(link)
+        local info = metadata[link]
+        if not info then return end
+        return info.name, link, 1, 1, 1, nil, nil, 20, nil, nil, info.vendor, 7, 0, info.binding or 0
+    end,
+}
+local tooltipData, tooltipInfo, rows, shift, cachedCallback
+GameTooltip = {
+    IsOwned = function() return false end, IsForbidden = function() return false end,
+    IsShown = function() return true end, Hide = function() end,
+    GetPrimaryTooltipData = function() return tooltipData end,
+    GetPrimaryTooltipInfo = function() return tooltipInfo end,
+    GetProcessingTooltipInfo = function() return tooltipInfo end,
+    RebuildFromTooltipInfo = function() end,
+    RefreshDataNextUpdate = function(self) self.pending = true end,
+    AddLine = function(_, value) rows[#rows + 1] = { value } end,
+    AddDoubleLine = function(_, left, right) rows[#rows + 1] = { left, right } end,
+}
+ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
+ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end }
+assert(loadfile("Core.lua"))("LitePlus", ns)
+assert(loadfile("Locales.lua"))("LitePlus", ns)
+assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
+local saved = {}
+ns.AuctionPrices.Initialize(saved)
+local function open() AuctionHouseFrame:Show(); fire("AUCTION_HOUSE_SHOW") end
+local function close() fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide() end
+local function auction(id, name, count, buyout, ready)
+    return { [1] = name, [3] = count, [10] = buyout, [17] = id, [18] = ready ~= false }
+end
+local function start()
+    advance(901)
+    open()
+    LitePlusAuctionScanButton.scripts.OnClick()
+end
+local function price(id, name) return ns.AuctionPrices.GetPrice(id, name) end
+
+open()
+assert(replicateCalls == 0, "opening AH must not start a scan")
+replicate = { auction(1, "Ore", 20, 500), auction(1, "Ore", 5, 200), auction(1, "Ore", 1, 0),
+    auction(2, "Sword of the Bear", 1, 900), auction(2, "Sword of the Eagle", 1, 500), auction(9, "Empty", 0, 900) }
+replicate[7] = auction(10, "Flagless ore", 2, 120)
+replicate[7][18] = nil
+replicate[8] = auction(11, "Partial metadata ore", 2, 140, false)
+metadata["item:12:bear"] = { name = "Linked armor of the Bear" }
+replicate[9] = auction(12, nil, 1, 800, false)
+replicate[9].link = "item:12:bear"
+LitePlusAuctionScanButton.scripts.OnClick()
+assert(replicateCalls == 1 and not price(1, "Ore"), "manual scan stages data")
+fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(price(10, "Flagless ore") and price(10, "Flagless ore").price == 60,
+    "complete price fields must not wait for optional hasAllInfo")
+assert(price(11, "Partial metadata ore").price == 70, "unneeded missing metadata must not block price collection")
+assert(price(12, "Linked armor of the Bear").price == 800, "a loaded replicate link can supply the exact missing name")
+assert(saved.auctionPrices.lastScanAttempt.status == "complete" and saved.auctionPrices.lastScanAttempt.read == #replicate,
+    "a successful scan retains its outcome independently of the cooldown")
+assert(price(1, "Ore").price == 25, "lowest buyout is divided by stack size; bid-only is skipped")
+assert(price(2, "Sword of the Bear").price == 900 and price(2, "Sword of the Eagle").price == 500, "suffixes stay separate")
+local baseSword, anySuffix = ns.AuctionPrices.GetPrice(2, "Sword")
+assert(baseSword.price == 500 and anySuffix and not price(9, "Empty"), "gear base fallback is explicitly distinguished from an exact match")
+assert(LitePlusAuctionScanButton.label:match("15:00") and not LitePlusAuctionScanButton.enabled, "button cooldown")
+advance(61)
+assert(LitePlusAuctionScanButton.label:match("13:59"), "cooldown ticks while open")
+ns.AuctionPrices.Initialize(saved)
+assert(LitePlusAuctionScanButton.label:match("13:59"), "cooldown survives initialization with saved data")
+names[1] = "Ore"
+browse = { { itemKey = key(1), minPrice = 30, totalQuantity = 50 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
+assert(price(1, "Ore").price == 30, "native browsing refreshes price")
+commodities[1] = { { quantity = 3, unitPrice = 40 }, { quantity = 10, unitPrice = 35 } }
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1); advance(0.2)
+assert(price(1, "Ore").price == 35, "commodity search minimum ignores sort order")
+commodities[1] = { { quantity = 1, unitPrice = 70 } }; fullCommodities = false
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1); advance(0.2)
+assert(price(1, "Ore").price == 35, "partial detail results do not replace a known minimum")
+fullCommodities = true
+names[21], names[22] = "Sword of the Bear", "Sword of the Eagle"
+itemResults[2] = { { itemKey = { itemID = 2, itemSuffix = 21 }, quantity = 1, buyoutAmount = 700 },
+    { itemKey = { itemID = 2, itemSuffix = 22 }, quantity = 1, buyoutAmount = 400 },
+    { itemKey = { itemID = 2, itemSuffix = 21 }, quantity = 1, bidAmount = 1 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(2)); advance(0.2)
+assert(price(2, "Sword of the Bear").price == 700, "native item detail updates the actual suffix, not bid-only rows")
+
+replicate = { auction(2, nil, 1, 1, false) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+close(); advance(70)
+assert(price(1, "Ore").price == 35, "closing AH discards partial scan and pending callbacks")
+assert(saved.auctionPrices.lastScanAttempt.status == "cancelled", "closing during a scan records the interruption")
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(61)
+assert(price(1, "Ore").price == 35 and price(2, "Sword of the Bear").price == 700,
+    "missing suffix data preserves unrelated prices and previous exact variants")
+local attempt = saved.auctionPrices.lastScanAttempt
+assert(attempt.status == "partial" and attempt.total == 1 and attempt.read == 0 and attempt.unread == 1
+    and attempt.reason == "item_name" and attempt.itemID == 2 and attempt.baseItems == 1,
+    "missing suffix data still saves the base quote and its diagnostic")
+assert(attempt.phase == "item_names" and attempt.visited == 1 and attempt.pending == 0 and attempt.skipped == 1,
+    "diagnostics identify unread names after the bounded final pass")
+assert(LitePlusAuctionScanButton.label:match("Partly updated"), "partial variant coverage is visibly different from full coverage")
+replicate = { auction(1, nil, 1, 80, false) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+replicate[1][1], replicate[1][18] = "Ore", true
+advance(1)
+assert(price(1, "Ore").price == 80, "cold item data is retried")
+
+replicate = {}
+for i = 1, 401 do replicate[i] = auction(1, "Ore", 1, 90) end
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(price(1, "Ore").price == 80, "first batch does not publish partial snapshot")
+advance(1)
+assert(price(1, "Ore").price == 90, "multi-batch complete snapshot is published")
+
+-- A large valid response can arrive late and still be making steady progress
+-- when the old request-to-finish 60-second deadline would discard it.
+replicate = {}
+local largeRow = auction(7010, "Large scan ore", 1, 100)
+for i = 1, 200000 do replicate[i] = largeRow end
+start(); advance(55); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(6)
+assert(saved.auctionPrices.lastScanAttempt.status ~= "timeout" and not price(7010, "Large scan ore"),
+    "a large scan must continue beyond 60 seconds while batches are progressing")
+advance(10)
+assert(price(7010, "Large scan ore") and price(7010, "Large scan ore").price == 100,
+    "the complete large snapshot is committed after its last batch")
+local largeAttempt = saved.auctionPrices.lastScanAttempt
+assert(largeAttempt.received - largeAttempt.started == 55 and largeAttempt.visited == 200000 and largeAttempt.pending == 0,
+    "diagnostics separate server wait from local work")
+replicate = {}
+local coldRow = auction(7011, nil, 1, 101)
+for i = 1, 50000 do replicate[i] = coldRow end
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(2.5)
+coldRow[1] = "Loaded large scan ore"
+advance(7)
+assert(price(7011, coldRow[1]) and price(7011, coldRow[1]).price == 101,
+    "large pending queues drain in batches as soon as their names become readable")
+
+local originalRequest = C_Item.RequestLoadItemDataByID
+local originalCached = C_Item.IsItemDataCachedByID
+local retryRow = auction(7012, nil, 1, 102)
+C_Item.IsItemDataCachedByID = function(id)
+    if id == 7012 then return retryRow[1] ~= nil end
+    return originalCached(id)
+end
+C_Item.RequestLoadItemDataByID = function(id)
+    originalRequest(id)
+    if id == 7012 and requests[id] >= 2 then retryRow[1] = "Retried item" end
+end
+replicate = { retryRow }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+assert(price(7012, "Retried item") and price(7012, "Retried item").price == 102,
+    "missing item data requests are retried within the short grace period")
+C_Item.RequestLoadItemDataByID = originalRequest
+C_Item.IsItemDataCachedByID = originalCached
+
+-- A late item behind a large unresolved queue must get its load retry before
+-- its listing is reached by the final pass, rather than only during that pass.
+local blockedRow = auction(7013, nil, 1, 103)
+local lateRow = auction(7014, nil, 1, 104)
+C_Item.IsItemDataCachedByID = function(id)
+    if id == 7013 then return false end
+    if id == 7014 then return lateRow[1] ~= nil end
+    return originalCached(id)
+end
+C_Item.RequestLoadItemDataByID = function(id)
+    originalRequest(id)
+    if id == 7014 and requests[id] >= 2 then lateRow[1] = "Late queued item" end
+end
+replicate = {}
+for i = 1, 50000 do replicate[i] = blockedRow end
+replicate[50001] = lateRow
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(10)
+assert(price(7014, "Late queued item") and price(7014, "Late queued item").price == 104,
+    "load retries must reach items behind a large pending-listing queue")
+local stoppedRequests = requests[7013]
+advance(2)
+assert(requests[7013] == stoppedRequests, "metadata retries stop after scan finalization")
+replicate = { blockedRow }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.2)
+close()
+stoppedRequests = requests[7013]
+advance(1)
+assert(requests[7013] == stoppedRequests, "closing the AH also stops active metadata retries")
+C_Item.RequestLoadItemDataByID = originalRequest
+C_Item.IsItemDataCachedByID = originalCached
+
+replicate = { auction(7500, "Ready trickle item", 1, 120) }
+for i = 1, 8 do
+    local row, label = auction(7500 + i, nil, 1, 121), "Slow name " .. i
+    replicate[#replicate + 1] = row
+    -- Schedule after starting below, so the manual-scan cooldown advance does
+    -- not load every name before the scan.
+    row.readyName, row.delay = label, i * 0.5
+end
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+for _, row in ipairs(replicate) do
+    if row.delay then C_Timer.NewTimer(row.delay, function() row[1] = row.readyName end) end
+end
+advance(3)
+assert(saved.auctionPrices.lastScanAttempt.status == "partial"
+    and saved.auctionPrices.lastScanAttempt.finished - saved.auctionPrices.lastScanAttempt.started <= 3,
+    "a trickle of arriving names must not extend finalization indefinitely")
+
+-- Reproduce the live market's shape: about 270k listings with tens of thousands
+-- still missing names at the tail. The useful prices must not wait for minutes.
+names[7021], names[70210] = "Base armor", "Preserved variant"
+local preservedKey = key(7021)
+preservedKey.itemSuffix = 70210
+browse = { { itemKey = preservedKey, minPrice = 25, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+local lastFullScan = saved.auctionPrices.markets["1:PvE:Alliance:enUS"].lastScan
+replicate = {}
+local readyRow = auction(7020, "Ready ore", 1, 100)
+local missingRow = auction(7021, nil, 1, 1)
+for i = 1, 220000 do replicate[i] = readyRow end
+replicate[220001] = auction(7021, "Preserved variant", 1, 999)
+for i = 220002, 269382 do replicate[i] = missingRow end
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(30)
+local partial = saved.auctionPrices.lastScanAttempt
+assert(partial.status == "partial" and partial.visited == 269382 and partial.skipped == 49381,
+    "large unresolved tails finish with an explicit partial result")
+assert(partial.saved == 2 and partial.baseItems == 2 and partial.excludedItems == 0 and partial.missingVariants == 1
+    and price(7020, "Ready ore").price == 100, "both base minima survive missing suffix data")
+assert(price(7021, "Preserved variant").price == 25,
+    "an unread cheaper listing prevents replacing any old variants of the same itemID")
+local unknownVariant, unclassified = ns.AuctionPrices.GetPrice(7021, "Another variant")
+assert(unknownVariant.price == 1 and unclassified, "unresolved gear retains its ID-based reference quote")
+assert(saved.auctionPrices.markets["1:PvE:Alliance:enUS"].lastScan == lastFullScan,
+    "a partial scan does not claim to be the last complete scan")
+assert(LitePlusAuctionScanButton.label:match("Partly updated"), "partial success is distinct from both complete and failed scans")
+realPrint("Large unresolved-tail replay: " .. partial.visited .. " visited, " .. partial.skipped .. " skipped; other prices saved.")
+
+start(); advance(61)
+assert(saved.auctionPrices.lastScanAttempt.status == "timeout" and saved.auctionPrices.lastScanAttempt.phase == "response",
+    "a server that never responds still times out")
+
+replicate = { auction(1, nil, 1, 100, false) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+browse = { { itemKey = key(1), minPrice = 120, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(1.1)
+replicate[1][1], replicate[1][18] = "Ore", true
+advance(1)
+assert(price(1, "Ore").price == 120, "older snapshot does not overwrite concurrent native search")
+
+local reviewFailures = {}
+local function reviewCheck(condition, message)
+    if not condition then reviewFailures[#reviewFailures + 1] = message end
+end
+local cooldownEnd = saved.auctionPrices.nextScanAt
+C_AuctionHouse.ReplicateItems() -- A second addon can attempt a scan while throttled.
+reviewCheck(saved.auctionPrices.nextScanAt == cooldownEnd, "a repeated request during cooldown must not restart its timer")
+
+advance(901); open()
+names[5] = "Same-second ore"
+browse = { { itemKey = key(5), minPrice = 40, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.1)
+replicate = { auction(5, names[5], 1, 50) }
+LitePlusAuctionScanButton.scripts.OnClick(); fire("REPLICATE_ITEM_LIST_UPDATE")
+reviewCheck(price(5, names[5]).price == 50, "a newer scan must replace a search recorded earlier in the same second")
+
+names[3] = "Quick ore"
+browse = { { itemKey = key(3), minPrice = 333, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); close(); advance(0.2)
+reviewCheck(price(3, names[3]) and price(3, names[3]).price == 333, "closing immediately after a response must retain that observed quote")
+open()
+itemResults[4] = { { itemKey = key(4), quantity = 1, buyoutAmount = 250 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(4)); advance(0.2)
+browse = { { itemKey = key(1), minPrice = 190, totalQuantity = 10 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
+commodities[1] = { { quantity = 10, unitPrice = 200 } }
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1); advance(0.2)
+local observedAt = price(1, "Ore").updated
+advance(2)
+names[4] = "Delayed recipe"
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 4); advance(0.2)
+reviewCheck(price(4, names[4]) and price(4, names[4]).price == 250, "delayed item names must finish the original detail-price update")
+reviewCheck(price(1, "Ore").price == 200 and price(1, "Ore").updated == observedAt,
+    "a metadata event must not replay stale browse prices or refresh their timestamps")
+if #reviewFailures > 0 then error(table.concat(reviewFailures, "\n")) end
+
+local feedbackFailures = {}
+local function feedbackCheck(condition, message)
+    if not condition then feedbackFailures[#feedbackFailures + 1] = message end
+end
+names[5001] = "Readable herb"
+browse = { { itemKey = key(5001), minPrice = 100, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+browse = {
+    { itemKey = key(5001), minPrice = 120, totalQuantity = 1 },
+    { itemKey = key(5002), minPrice = 200, totalQuantity = 1 },
+}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+feedbackCheck(price(5001, names[5001]).price == 120, "one missing name must not block another item's ready quote")
+close()
+feedbackCheck(price(5001, names[5001]).price == 120, "ready quotes beside missing names must survive closing the AH")
+open()
+names[6001] = "Paged ore"
+browse = { { itemKey = key(6001), minPrice = 30, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+commodities[6001] = { { quantity = 1, unitPrice = 50 } }
+fullCommodities = false
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6001)
+feedbackCheck(price(6001, names[6001]).price == 30, "incomplete commodity results retain the previous quote")
+fullCommodities = true
+fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+feedbackCheck(price(6001, names[6001]).price == 50, "payload-free RECEIVED must finish the observed commodity search")
+commodities[6001] = { { quantity = 1, unitPrice = 55 } }
+fullCommodities = false
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6001)
+commodities[6001][2] = { quantity = 1, unitPrice = 60 }
+fullCommodities = true
+fire("COMMODITY_SEARCH_RESULTS_ADDED", 6001)
+feedbackCheck(price(6001, names[6001]).price == 55, "commodity ADDED must save the newly complete minimum")
+
+do
+    local originalCount, reads = C_AuctionHouse.GetNumCommoditySearchResults, 0
+    C_AuctionHouse.GetNumCommoditySearchResults = function(id)
+        assert(type(id) == "number", "an unkeyed completion must resolve to an observed itemID")
+        reads = reads + 1
+        return originalCount(id)
+    end
+    commodities[6001] = { { quantity = 1, unitPrice = 999 } }
+    local completed = price(6001, names[6001])
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(reads == 0 and price(6001, names[6001]) == completed, "completed searches leave the pending set")
+
+    -- Two searches can have buffered results at once. A payload-free notification must not mix their IDs.
+    names[6002], names[6003] = "Other ore", "Unobserved ore"
+    commodities[6001] = { { quantity = 1, unitPrice = 70 } }
+    commodities[6002] = { { quantity = 1, unitPrice = 80 } }
+    commodities[6003] = { { quantity = 1, unitPrice = 90 } }
+    fullCommodities = { [6003] = true }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6001)
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    fullCommodities[6002] = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6001, names[6001]).price == 55 and price(6002, names[6002]).price == 80 and not price(6003, names[6003]),
+        "switching commodities only completes previously observed searches that are ready")
+    local second = price(6002, names[6002])
+    fullCommodities[6001] = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6001, names[6001]).price == 70 and price(6002, names[6002]) == second)
+
+    -- Keep the partial search's observation order across completion and missing-name callbacks.
+    fullCommodities = false
+    commodities[6001] = { { quantity = 1, unitPrice = 40 } }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6001)
+    advance(1)
+    browse = { { itemKey = key(6001), minPrice = 95, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local newer = price(6001, names[6001])
+    fullCommodities = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6001, names[6001]) == newer, "a delayed complete search cannot overwrite a newer browse quote")
+
+    fullCommodities = false
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6001)
+    replicate = { auction(6001, names[6001], 1, 110) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    fullCommodities = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6001, names[6001]).price == 110, "a delayed complete search cannot overwrite a newer full scan")
+
+    names[6004] = nil
+    commodities[6004] = { { quantity = 1, unitPrice = 60 } }
+    fullCommodities = false
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6004)
+    fullCommodities = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6004, "Late herb").price == 60, "completed commodities do not need a loaded name")
+    names[6004] = "Late herb"
+    browse = { { itemKey = key(6004), minPrice = 120, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    newer = price(6004, names[6004])
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", 6004)
+    assert(price(6004, names[6004]) == newer, "late metadata keeps the original commodity response serial")
+
+    -- An UPDATED event replaces an earlier pending query of the same commodity; ADDED continues it.
+    fullCommodities = false
+    commodities[6002] = { { quantity = 1, unitPrice = 50 } }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    commodities[6002] = { { quantity = 1, unitPrice = 90 } }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    fullCommodities = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(price(6002, names[6002]).price == 90)
+    commodities[6002][2] = { quantity = 1, unitPrice = 85 }
+    fire("COMMODITY_SEARCH_RESULTS_ADDED", 6002)
+    assert(price(6002, names[6002]).price == 85, "a new appended response can refresh a completed search")
+
+    fullCommodities = false
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    close(); fullCommodities = true; reads = 0
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED"); open(); fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(reads == 0, "closing clears partial search IDs before another auction session")
+    fullCommodities = false
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    ns.AuctionPrices.SetEnabled(false)
+    fullCommodities = true; reads = 0
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    ns.AuctionPrices.SetEnabled(true); fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(reads == 0 and price(6002, names[6002]).price == 85, "disabled searches cannot resume after re-enabling")
+    commodities[6002] = { { quantity = 1, unitPrice = 88 } }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6002)
+    assert(price(6002, names[6002]).price == 88)
+    C_AuctionHouse.GetNumCommoditySearchResults = originalCount
+    realPrint("Passed payload-free commodity completion, paging, switching, observation order and session cleanup.")
+end
+
+local getKeyInfo, nameLookups = C_AuctionHouse.GetItemKeyInfo, 0
+C_AuctionHouse.GetItemKeyInfo = function(itemKey) nameLookups = nameLookups + 1; return getKeyInfo(itemKey) end
+browse = {}
+for i = 1, 100 do browse[i] = { itemKey = key(8000 + i), minPrice = i, totalQuantity = 1 } end
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+nameLookups = 0
+for i = 1, 100 do names[8000 + i] = "Loaded " .. i; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 8000 + i) end
+feedbackCheck(nameLookups == 100, "100 name arrivals should retry only their own items, not reread the whole batch")
+C_AuctionHouse.GetItemKeyInfo = getKeyInfo
+if #feedbackFailures > 0 then error(table.concat(feedbackFailures, "\n")) end
+
+-- Several auction item keys can map to one itemID/full-name price record.
+-- Resolving another part of the same response must preserve its lowest price.
+names[9101] = "Shared armor"
+local knownKey, delayedKey = key(9100), key(9100)
+knownKey.itemSuffix, delayedKey.itemSuffix = 9101, 9102
+browse = {
+    { itemKey = knownKey, minPrice = 100, totalQuantity = 1 },
+    { itemKey = delayedKey, minPrice = 200, totalQuantity = 1 },
+}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(price(9100, "Shared armor").price == 100, "a ready variant is immediately usable")
+local batchTime = price(9100, "Shared armor").updated
+advance(1)
+names[9102] = "Shared armor"
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 9100)
+assert(price(9100, "Shared armor").price == 100 and price(9100, "Shared armor").updated == batchTime,
+    "a later higher quote from the same response must not replace its minimum")
+names[9102], browse[2].minPrice = nil, 80
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+names[9102] = "Shared armor"
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 9100)
+assert(price(9100, "Shared armor").price == 80, "a delayed lower quote contributes to the same response minimum")
+browse = { { itemKey = knownKey, minPrice = 150, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(price(9100, "Shared armor").price == 150, "a genuinely newer response can raise the cached price")
+
+-- An old unnamed response may resolve after a more recent full scan.
+itemResults[7] = { { itemKey = key(7), quantity = 1, buyoutAmount = 600 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key(7))
+replicate = { auction(7, "Late armor", 1, 700) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+names[7] = "Late armor"
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 7)
+assert(price(7, names[7]).price == 700, "late metadata cannot let an older response overwrite a newer scan")
+replicate = {}
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(price(7, names[7]).price == 700, "a valid empty scan retains previous quotes with their original dates")
+local retainedAt = price(1, "Ore").updated
+names[8] = "Next browse page"
+fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = key(8), minPrice = 80, totalQuantity = 1 } })
+assert(price(8, names[8]).price == 80 and price(1, "Ore").updated == retainedAt,
+    "added browse pages update only newly received quotes")
+advance(1)
+browse = { { itemKey = key(1), minPrice = 120, totalQuantity = 50 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
+
+faction = "Horde"; close(); open()
+assert(not price(1, "Ore"), "faction markets are separate")
+faction = "Alliance"; locale = "zhCN"; close(); open()
+assert(not price(1, "Ore"), "localized full names cannot cross locales")
+locale = "enUS"; close(); open()
+assert(price(1, "Ore").price == 120, "returning to same market restores cache")
+ns.AuctionPrices.SetEnabled(false)
+assert(not LitePlusAuctionScanButton.shown and not price(1, "Ore"), "disabled hides UI and prices")
+ns.AuctionPrices.Initialize(saved)
+assert(not ns.AuctionPrices.IsEnabled(), "saved false remains false")
+ns.AuctionPrices.SetEnabled(true)
+assert(price(1, "Ore").price == 120, "re-enabling preserves records")
+
+-- Exercise the real ItemTips callbacks with scores disabled and prices enabled.
+local beforeVendor, afterVendor, afterItem, afterName, afterLevel
+local postCalls = 0
+TooltipDataProcessor = {
+    AddLinePreCall = function(kind, fn)
+        assert(kind ~= Enum.TooltipDataLineType.ItemLevel, "native level must not be intercepted")
+        beforeVendor = fn
+    end,
+    AddLinePostCall = function(kind, fn)
+        if kind == Enum.TooltipDataLineType.ItemLevel then afterLevel = fn
+        elseif kind == Enum.TooltipDataLineType.ItemName then afterName = fn
+        else afterVendor = fn end
+    end,
+    AddTooltipPostCall = function(_, fn) afterItem = fn; postCalls = postCalls + 1 end,
+}
+ns.Inventory = { IsEnabled = function() return false end, AddItemTooltip = function() end }
+function IsShiftKeyDown() return shift end
+function GetMoneyString(amount) return tostring(amount) .. "c" end
+C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
+Item = { CreateFromItemLink = function() return { ContinueOnItemLoad = function(_, fn) cachedCallback = fn end } end }
+metadata["item:1"] = { name = "Ore", vendor = 5 }
+metadata["item:2:bear"] = { name = "Sword of the Bear", vendor = 10, binding = 2 }
+metadata["item:3"] = { name = "Soulbound", vendor = 5, binding = 1 }
+assert(loadfile("Modules/GearScore.lua"))("LitePlus", ns)
+assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
+saved.showGearScore = false
+ns.ItemTips.Initialize(saved)
+local replayedLevel
+function GameTooltip:AddLineDataText(line)
+    replayedLevel = line
+    self:AddLine(line.leftText)
+end
+local function show(link, count, nativeLevel, maxVendor)
+    rows = {}
+    tooltipData = { type = 0, hyperlink = link, id = C_Item.GetItemInfoInstant(link) }
+    tooltipInfo = { getterName = count and "GetBagItem" or "GetHyperlink", getterArgs = count and {0, 1} or {link}, tooltipData = tooltipData }
+    tooltipData.lines = { { type = Enum.TooltipDataLineType.ItemName } }
+    if nativeLevel then tooltipData.lines[2] = { type = Enum.TooltipDataLineType.ItemLevel } end
+    afterName(GameTooltip)
+    if nativeLevel then
+        local line = type(nativeLevel) == "table" and nativeLevel or { leftText = ITEM_LEVEL:format(60) }
+        GameTooltip:AddLineDataText(line)
+        afterLevel(GameTooltip)
+        GameTooltip:AddLine("Native stats")
+    elseif saved.showGearScore then
+        GameTooltip:AddLine("Native stats")
+    end
+    local nativePrice = { price = metadata[link] and metadata[link].vendor, maxPrice = maxVendor }
+    local consumed = beforeVendor(GameTooltip, nativePrice)
+    if not consumed then
+        rows[#rows + 1] = { maxVendor and "Native vendor range" or "Native vendor" }
+        afterVendor(GameTooltip, nativePrice)
+    end
+    afterItem(GameTooltip, tooltipData)
+    return consumed
+end
+shift = false
+do
+    names[6200] = "Tooltip ore"
+    metadata["item:6200"] = { name = names[6200], vendor = 1 }
+    browse = { { itemKey = key(6200), minPrice = 30, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    show("item:6200")
+    assert(rows[3][1] == "Auction" and rows[3][2] == "30c")
+    commodities[6200] = { { quantity = 1, unitPrice = 50 } }
+    fullCommodities = false
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 6200)
+    fullCommodities = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(GameTooltip.pending, "the matching tooltip should refresh next update")
+    GameTooltip.pending = nil
+    show("item:6200")
+    assert(rows[3][1] == "Auction" and rows[3][2] == "50c", "the real item-tip callbacks show the completed commodity quote")
+end
+do
+    local oldRef, oldRebuild = ItemRefTooltip, GameTooltip.RebuildFromTooltipInfo
+    local function unexpected() error("a price update must not rebuild a tooltip immediately") end
+    GameTooltip.RebuildFromTooltipInfo = unexpected
+    ItemRefTooltip = {
+        IsForbidden = function() return false end, IsShown = function() return true end,
+        GetPrimaryTooltipData = function() return { type = 0, id = 6200 } end,
+        GetPrimaryTooltipInfo = function() return { getterName = "GetHyperlink", getterArgs = {"item:77001"} } end,
+        RebuildFromTooltipInfo = unexpected, RefreshDataNextUpdate = GameTooltip.RefreshDataNextUpdate,
+    }
+    local function browsePrice(id, amount)
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = key(id), minPrice = amount, totalQuantity = 1 } })
+    end
+    for i = 1, 100 do browsePrice(78000 + i, i) end
+    assert(not GameTooltip.pending and not ItemRefTooltip.pending, "unrelated prices must not refresh either tooltip")
+    browsePrice(6200, 50)
+    assert(GameTooltip.pending and not ItemRefTooltip.pending, "a recipe link must ignore its crafted item's price")
+    GameTooltip.pending = nil
+    browsePrice(77001, 120)
+    assert(not GameTooltip.pending and ItemRefTooltip.pending, "the recipe ID should refresh only the item link")
+    ItemRefTooltip.pending = nil
+    names[77001] = "Review armor of the Owl"
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", 77001)
+    assert(not GameTooltip.pending and ItemRefTooltip.pending, "deferred variant-only write should refresh the open link")
+    ItemRefTooltip, GameTooltip.RebuildFromTooltipInfo = oldRef, oldRebuild
+    realPrint("PASS: targeted delayed tooltip refresh, independent open links and variant-only writes")
+end
+assert(show("item:1", true), "native vendor is replaced only when data is readable")
+assert(#rows == 3 and rows[1][1] == " " and rows[2][1] == "Vendor" and rows[2][2] == "5c"
+    and rows[3][1] == "Auction" and rows[3][2] == "120c", "one spacer and two adjacent price rows")
+shift = true; show("item:1", true)
+assert(rows[2][2] == "100c" and rows[3][2] == "2400c" and #rows == 4, "Shift uses stack count and shows record time")
+shift = false; show("item:2:bear")
+assert(rows[3][2] == "700c", "tooltip exact suffix lookup")
+show("item:3")
+assert(#rows == 2 and rows[2][1] == "Vendor", "bind-on-pickup items do not claim auctionability")
+metadata["item:40004"] = { name = "Unseen", vendor = 1 }
+show("item:40004")
+assert(rows[3][2] == "Unknown", "unknown item is not priced at zero")
+local cached = true
+C_Item.IsItemDataCachedByID = function() return cached end
+cached = false; show("item:1")
+assert(#rows == 1 and rows[1][1] == "Native vendor" and cachedCallback, "cold tooltip retains native price")
+cached = true; cachedCallback(1, true); show("item:1")
+assert(#rows == 3, "cold tooltip eventually gets both prices")
+ns.AuctionPrices.SetEnabled(false)
+show("item:1")
+assert(#rows == 1 and rows[1][1] == "Native vendor", "disabled price feature restores native tooltip")
+
+-- Use the real inventory renderer, first enabled after ItemTips has registered.
+Enum.TooltipComparisonMethod.Single = 0
+function IsLoggedIn() return false end
+EventUtil = { ContinueOnAddOnLoaded = function() end }
+local function color(r, g, b)
+    return { r = r, g = g, b = b, GetRGB = function() return r, g, b end,
+        WrapTextInColorCode = function(_, value) return value end }
+end
+NORMAL_FONT_COLOR, WHITE_FONT_COLOR = color(1, 0.82, 0), color(1, 1, 1)
+LIGHTGRAY_FONT_COLOR, LINK_FONT_COLOR = color(0.75, 0.75, 0.75), color(1, 1, 1)
+GREEN_FONT_COLOR, RED_FONT_COLOR = color(0, 1, 0), color(1, 0, 0)
+RAID_CLASS_COLORS = { WARRIOR = color(0.78, 0.61, 0.43) }
+saved.inventory = { enabled = true, characters = { Test = {
+    name = "Test", realm = "PvE", classFile = "WARRIOR", bags = { [0] = { [2] = 1 } }, bankTabs = {},
+} } }
+assert(loadfile("Modules/Inventory.lua"))("LitePlus", ns)
+ns.Inventory.Initialize(saved)
+function UnitClass() return "Warrior", "WARRIOR" end
+function UnitLevel() return 60 end
+ITEM_LEVEL = "Item Level %d"
+ns.GearWeights = { WARRIOR = {} }
+for _, spec in ipairs({ "arms", "fury", "protection" }) do
+    ns.GearWeights.WARRIOR[#ns.GearWeights.WARRIOR + 1] = { name = spec, [7] = { str = 1 } }
+end
+metadata["item:2:bear"].stats = { ITEM_MOD_STRENGTH_SHORT = 20 }
+metadata["item:6"] = { name = "Old armor", stats = { ITEM_MOD_STRENGTH_SHORT = 10 } }
+C_Item.GetDetailedItemLevelInfo = function() return 60 end
+C_Item.GetItemInfoInstant = function(link)
+    local id = type(link) == "number" and link or tonumber(link:match("item:(%d+)"))
+    return id, nil, nil, "INVTYPE_HEAD", nil, metadata[link] and metadata[link].classID or itemClasses[id] or 4, 0
+end
+C_Item.GetItemStats = function(link) return metadata[link].stats end
+C_PlayerInfo = { CanUseItem = function() return true end }
+local equippedLink = "item:6"
+C_TooltipComparison = { GetItemComparisonInfo = function() return { item = { hyperlink = equippedLink }, method = 0 } end }
+ns.ItemTips.SetEnabled(true)
+ns.AuctionPrices.SetEnabled(true)
+local function findRow(label)
+    for index, row in ipairs(rows) do if row[1] == label then return index end end
+end
+local function assertLayout(nativeLevel)
+    show("item:2:bear", false, nativeLevel)
+    local vendor, auctionRow = findRow("Vendor"), findRow("Auction")
+    local levelRow, arms, fury, protection = findRow(ITEM_LEVEL:format(60)), findRow("Arms"), findRow("Fury"), findRow("Protection")
+    local inventory = findRow("Character inventory")
+    assert(vendor and auctionRow == vendor + 1 and rows[vendor - 1][1] == " ", "adjacent prices start the added sections")
+    assert(levelRow == 1 and rows[2][1] == "Native stats", "native or supplemental level precedes item stats and prices")
+    assert(arms == auctionRow + 2, "scores follow prices with one spacer")
+    assert(fury == arms + 1 and protection == fury + 1, "score rows are consecutive")
+    assert(inventory == protection + 2 and rows[inventory - 1][1] == " " and #rows == inventory + 1, "inventory is the last section")
+    local levels = 0
+    for index, row in ipairs(rows) do
+        if row[1] == ITEM_LEVEL:format(60) then levels = levels + 1 end
+        assert(index == 1 or row[1] ~= " " or rows[index - 1][1] ~= " ", "no doubled section spacers")
+    end
+    assert(levels == 1, "item level appears exactly once")
+end
+assertLayout(false)
+assertLayout(true)
+equippedLink = "item:2:bear"
+show("item:2:bear", true)
+assert(findRow(ITEM_LEVEL:format(60)) == 1 and findRow("Vendor") and not findRow("Arms")
+    and findRow("Character inventory") == findRow("Auction") + 2 and rows[findRow("Auction") + 1][1] == " ",
+    "comparing the same item leaves one spacer between prices and inventory")
+metadata["item:2:tiger"] = { name = "Sword of the Tiger", vendor = 10, binding = 2, stats = { ITEM_MOD_STRENGTH_SHORT = 25 } }
+show("item:2:tiger", true)
+assert(rows[findRow("Arms")][2] == "+25%", "same ID with different stats still shows the change")
+equippedLink = "item:6"
+-- Like the reported consumable: no native level and no equipment scores.
+local detailedLevel = C_Item.GetDetailedItemLevelInfo
+metadata["item:40004"].classID = 0
+C_Item.GetDetailedItemLevelInfo = function(link) return link == "item:40004" and 5 or detailedLevel(link) end
+show("item:40004", true)
+assert(findRow(ITEM_LEVEL:format(5)) == 1 and findRow("Vendor") > findRow(ITEM_LEVEL:format(5))
+    and findRow("Auction") > findRow("Vendor") and not findRow("Arms"),
+    "a consumable's supplemental level must appear before prices")
+C_Item.GetDetailedItemLevelInfo = detailedLevel
+local annotatedLevel = { leftText = "Item Level 60 (preview)", leftColor = color(0.2, 0.8, 1), wrapText = true }
+show("item:2:bear", false, annotatedLevel)
+assert(replayedLevel == annotatedLevel and findRow(annotatedLevel.leftText) == 1,
+    "native level text, color and layout metadata stay in their original place")
+assert(not findRow(ITEM_LEVEL:format(60)), "native annotations are not replaced with a second numeric level")
+local primaryInfo = tooltipInfo.tooltipData
+tooltipInfo.tooltipData = { type = 0, hyperlink = "item:6" }
+afterLevel(GameTooltip)
+tooltipInfo.tooltipData = primaryInfo
+rows = {}
+afterItem(GameTooltip, tooltipData)
+assert(findRow(ITEM_LEVEL:format(60)), "a nested level does not suppress the primary item's missing level")
+cached = false
+show("item:2:bear", false, annotatedLevel)
+assert(findRow(annotatedLevel.leftText) == 1 and not findRow("Arms"),
+    "native level stays in place while item data is loading")
+cached = true
+local secretLevel = { leftText = secret }
+show("item:2:bear", false, secretLevel)
+assert(rows[1][1] == secret and not findRow(ITEM_LEVEL:format(60)), "restricted native level stays in place once")
+ns.ItemTips.SetEnabled(false)
+show("item:2:bear", false, true)
+assert(findRow(ITEM_LEVEL:format(60)) == 1 and not findRow("Arms"), "disabled enhancement keeps the native level")
+ns.ItemTips.SetEnabled(true)
+ns.AuctionPrices.SetEnabled(false)
+show("item:2:bear", false, true)
+assert(findRow(ITEM_LEVEL:format(60)) == 1 and findRow("Arms") > findRow("Native vendor"),
+    "native level stays above prices and scores stay below when auction prices are disabled")
+show("item:2:bear")
+assert(findRow(ITEM_LEVEL:format(60)) == 1 and findRow("Arms") > findRow("Native vendor"),
+    "supplemental level also precedes the native vendor row when auction prices are disabled")
+ns.AuctionPrices.SetEnabled(true)
+assertLayout(true)
+ns.Inventory.SetEnabled(false)
+show("item:2:bear")
+assert(not findRow("Character inventory") and rows[#rows][1] == "Protection", "disabled inventory leaves no trailing spacer")
+ns.Inventory.SetEnabled(true)
+assertLayout(false)
+assert(postCalls == 1, "inventory toggles do not register independent tooltip callbacks")
+ns.AuctionPrices.SetEnabled(false)
+ns.ItemTips.SetEnabled(false)
+show("item:2:bear")
+assert(#rows == 4 and rows[2][1] == " " and rows[3][1] == "Character inventory", "inventory works on its own")
+-- Also cover a fresh login where both optional ItemTips features start disabled.
+assert(loadfile("Modules/GearScore.lua"))("LitePlus", ns)
+assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
+ns.ItemTips.Initialize(saved)
+show("item:2:bear")
+assert(#rows == 4 and rows[3][1] == "Character inventory", "inventory-only initialization still registers the shared renderer")
+ns.AuctionPrices.SetEnabled(true)
+ns.ItemTips.SetEnabled(true)
+assertLayout(false)
+ns.ItemTips.Initialize(saved)
+assertLayout(true)
+metadata["item:20"] = { name = "Recipe: Armor", vendor = 1, classID = 9 }
+metadata["item:21"] = { name = "Crafted armor", vendor = 99, stats = { ITEM_MOD_STRENGTH_SHORT = 50 } }
+rows = {}
+tooltipData = { type = 0, hyperlink = "item:21", id = 20 }
+tooltipInfo = { getterName = "GetItemKey", getterArgs = { 20, 0, 0 }, tooltipData = tooltipData }
+beforeVendor(GameTooltip, { price = 1 })
+afterItem(GameTooltip, tooltipData)
+assert(not findRow("Arms"), "recipe browse tips must not show the crafted item's equipment scores")
+assert(findRow(ITEM_LEVEL:format(60)) < findRow("Vendor"), "tips without a name callback still add the level before custom prices")
+do
+    local function renderEntry(getter, args, link, id)
+        rows = {}
+        tooltipData = { type = 0, hyperlink = link, id = id }
+        tooltipInfo = { getterName = getter, getterArgs = args, tooltipData = tooltipData }
+        beforeVendor(GameTooltip, { price = metadata[link].vendor })
+        afterItem(GameTooltip, tooltipData)
+    end
+    local function assertPrices(vendor, auction, count)
+        local vendorRow = findRow(count and count > 1 and ns.L.AUCTION_STACK:format("Vendor", count) or "Vendor")
+        local auctionRow = findRow(count and count > 1 and ns.L.AUCTION_STACK:format("Auction", count) or "Auction")
+        assert(vendorRow and rows[vendorRow][2] == vendor .. "c",
+            tooltipInfo.getterName .. " vendor: " .. tostring(vendorRow and rows[vendorRow][2]) .. " expected " .. vendor .. "c")
+        assert(auctionRow and rows[auctionRow][2] == auction .. "c",
+            tooltipInfo.getterName .. " auction: " .. tostring(auctionRow and rows[auctionRow][2]) .. " expected " .. auction .. "c")
+    end
+
+    -- The original chat link is the recipe, even when native data links the result.
+    names[20], names[21] = metadata["item:20"].name, metadata["item:21"].name
+    browse = { { itemKey = key(20), minPrice = 30, totalQuantity = 1 },
+        { itemKey = key(21), minPrice = 300, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local originalLevel = C_Item.GetDetailedItemLevelInfo
+    C_Item.GetDetailedItemLevelInfo = function(link) return link == "item:20" and 5 or originalLevel(link) end
+    for _, getter in ipairs({ "GetHyperlink", "GetItemKey" }) do
+        renderEntry(getter, { getter == "GetHyperlink" and "item:20" or 20 }, "item:21", 20)
+        assertPrices(1, 30)
+        assert(findRow(ITEM_LEVEL:format(5)) and not findRow(ITEM_LEVEL:format(60)) and not findRow("Arms"),
+            getter .. " must use the recipe's level and omit crafted equipment scores")
+    end
+    C_Item.GetDetailedItemLevelInfo = originalLevel
+
+    -- Preserve suffixes and the equipped item's identity when normalizing the primary link.
+    local fullLink = "|cff1eff00|Hitem:2:bear|h[Sword of the Bear]|h|r"
+    metadata[fullLink] = metadata["item:2:bear"]
+    for _, link in ipairs({ "item:2:bear", fullLink }) do
+        renderEntry("GetHyperlink", { link }, "item:21", 2)
+        assertPrices(10, 700)
+        assert(rows[findRow("Arms")][2] == "+100%", "comparison must retain the equipped item, not the chat link")
+    end
+
+    local originalCreate = Item.CreateFromItemLink
+    local requested
+    Item.CreateFromItemLink = function(self, link) requested = link; return originalCreate(self, link) end
+    cached = false
+    renderEntry("GetHyperlink", { "item:20" }, "item:21", 20)
+    assert(requested == "item:20" and not findRow("Vendor") and not findRow("Arms"),
+        "a cold recipe requests recipe data without publishing the crafted item's price or score")
+    cached = true
+    cachedCallback(20, true)
+    renderEntry("GetHyperlink", { "item:20" }, "item:21", 20)
+    assertPrices(1, 30)
+    Item.CreateFromItemLink = originalCreate
+
+    metadata["item:1"].classID = 7
+    local count, mailCalls = 20, 0
+    function GetSendMailItem(index)
+        assert(index == 1)
+        mailCalls = mailCalls + 1
+        return "Ore", 1, 1, count
+    end
+    function GetInboxItem(index, attachment)
+        assert(index == 1 and attachment == 1)
+        mailCalls = mailCalls + 1
+        return "Ore", 1, 1, count
+    end
+    for _, held in ipairs({ false, true }) do
+        shift = held
+        for _, entry in ipairs({ { "GetSendMailItem", { 1 } }, { "GetInboxItem", { 1 } },
+            { "GetInboxItem", { 1, 1 } }, { "GetBagItem", { 0, 1 } }, { "GetHyperlink", { "item:1" } } }) do
+            local before = mailCalls
+            renderEntry(entry[1], entry[2], "item:1", 1)
+            local multiplier = held and entry[1] ~= "GetHyperlink" and 20 or 1
+            assertPrices(5 * multiplier, 120 * multiplier, multiplier)
+            assert(held or mailCalls == before, "unshifted tips do not read attachment counts")
+        end
+    end
+    for _, invalid in ipairs({ false, 0, -1, "20", secret }) do
+        count = invalid or nil
+        for _, getter in ipairs({ "GetSendMailItem", "GetInboxItem" }) do
+            renderEntry(getter, { 1 }, "item:1", 1)
+            assertPrices(5, 120)
+        end
+    end
+    local before = mailCalls
+    renderEntry("GetSendMailItem", { secret }, "item:1", 1)
+    assertPrices(5, 120)
+    assert(mailCalls == before, "restricted attachment indices must not reach the mail API")
+    shift = false
+
+    -- Invalid or restricted original arguments must not reach item APIs unchecked.
+    local originalInstant, originalAccess = C_Item.GetItemInfoInstant, canaccesstable
+    C_Item.GetItemInfoInstant = function(link)
+        assert(not issecretvalue(link), "restricted link passed to item API")
+        return originalInstant(link)
+    end
+    for _, arg in ipairs({ secret, false, "", "spell:123" }) do
+        renderEntry("GetHyperlink", { arg }, "item:1", 1)
+        assertPrices(5, 120)
+    end
+    local inaccessible = { "item:21" }
+    canaccesstable = function(value) return value ~= inaccessible end
+    renderEntry("GetHyperlink", inaccessible, "item:1", 1)
+    assertPrices(5, 120)
+    C_Item.GetItemInfoInstant = function(link) return link == "item:20" and secret or originalInstant(link) end
+    renderEntry("GetHyperlink", { "item:20" }, "item:21", 20)
+    assert(not findRow("Vendor") and not findRow("Arms"), "restricted resolved IDs must not publish derived rows")
+    C_Item.GetItemInfoInstant, canaccesstable = originalInstant, originalAccess
+    realPrint("Passed recipe chat identity, cold recipe loading, suffix/comparison isolation, restricted arguments and mail/bag/chat Shift quantities.")
+end
+ns.ItemTips.SetEnabled(false)
+show("item:1", false, false, 20)
+assert(rows[1][1] == "Native vendor range" and not findRow("Vendor"), "native vendor price ranges must not be replaced with a single static value")
+local instantBeforeCoverage = C_Item.GetItemInfoInstant
+C_Item.GetItemInfoInstant = function(link)
+    local id = type(link) == "number" and link or tonumber(link:match("item:(%d+)"))
+    if id == 4872 then return id, nil, nil, "", nil, 15, 0 end
+    return instantBeforeCoverage(link)
+end
+replicate = { auction(4872, nil, 10, 2000, false) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+local eye = ns.AuctionPrices.GetPrice(4872, "蝎眼")
+assert(eye and eye.price == 200, "Scorpid Eye must retain its auction price without waiting for an item name")
+assert(saved.auctionPrices.lastScanAttempt.baseItems == 1 and saved.auctionPrices.lastScanAttempt.skipped == 0,
+    "ordinary unnamed items are fully recorded, not counted as missing variants")
+metadata["item:4872"] = { name = "蝎眼", vendor = 10 }
+show("item:4872")
+assert(findRow("Auction") and rows[findRow("Auction")][2] == "200c", "the real tooltip reads the ID-only Scorpid Eye quote")
+C_Item.GetItemInfoInstant = instantBeforeCoverage
+
+metadata["item:7021:new"] = { name = "Unseen suffix", vendor = 1, binding = 2 }
+show("item:7021:new")
+local fallbackRow = findRow("Auction")
+assert(fallbackRow and rows[fallbackRow][2] == "1c", "base gear prices use the same Auction label")
+
+-- Existing name-keyed saved prices remain readable without rewriting or clearing them.
+itemClasses[99001] = 7
+local legacyPrices = saved.auctionPrices.markets["1:PvE:Alliance:enUS"].prices
+local legacy = { price = 321, updated = 1234 }
+legacyPrices["99001:Legacy material"] = legacy
+assert(ns.AuctionPrices.GetPrice(99001, "Legacy material") == legacy, "legacy name keys remain compatible")
+replicate = { auction(99001, nil, 2, 800) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+assert(ns.AuctionPrices.GetPrice(99001, "Legacy material").price == 400
+    and legacyPrices["99001:Legacy material"] == legacy and legacy.updated == 1234,
+    "new ID prices supersede legacy material quotes without deleting old records")
+
+replicate = { auction(99001, nil, 1, 1), auction(99001, nil, nil, 20), auction(4872, nil, 2, 1000) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+assert(ns.AuctionPrices.GetPrice(99001, "Legacy material").price == 400
+    and ns.AuctionPrices.GetPrice(4872, "蝎眼").price == 500,
+    "unreadable numeric fields protect the affected item's old minimum without blocking other IDs")
+
+local classReady, beforeUnknownClass = false, C_Item.GetItemInfoInstant
+C_Item.GetItemInfoInstant = function(link)
+    local id = type(link) == "number" and link or tonumber(link:match("item:(%d+)"))
+    if id == 99002 then
+        if classReady then return id, nil, nil, "", nil, 7, 0 end
+        return id
+    end
+    return beforeUnknownClass(link)
+end
+replicate = { auction(99002, nil, 1, 123) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+local unknownClass, unknownScope = ns.AuctionPrices.GetPrice(99002, "Loaded later")
+assert(unknownClass.price == 123 and unknownScope, "unloaded item classes cannot prevent the numeric base quote")
+classReady = true
+unknownClass, unknownScope = ns.AuctionPrices.GetPrice(99002, "Loaded later")
+assert(unknownClass.price == 123 and not unknownScope, "ordinary items use their base quote once their class loads")
+C_Item.GetItemInfoInstant = beforeUnknownClass
+
+-- Numeric fields alone cover a large market even when every name is absent.
+replicate = {}
+for i = 1, 300803 do
+    local id = 1000000 + (i % 6890)
+    itemClasses[id] = i % 2 == 0 and 7 or 4
+    replicate[i] = auction(id, nil, 2, 400)
+end
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(40)
+local coverage = saved.auctionPrices.lastScanAttempt
+assert(coverage.baseItems == 6890 and coverage.saved >= 6890 and coverage.visited == 300803,
+    "300803 unnamed listings retain all 6890 valid base item prices")
+assert(ns.AuctionPrices.GetPrice(1000001, "Loaded later").price == 200, "names loaded later do not require another AH search")
+realPrint("Coverage replay: " .. coverage.visited .. " unnamed listings, " .. coverage.baseItems .. " base item prices saved.")
+-- Review regressions: a fixed-name armor must use its fresh base ID quote, and
+-- a partially named item group must not publish an unproven variant minimum.
+local reviewPrices = saved.auctionPrices.markets["1:PvE:Alliance:enUS"].prices
+local delegatedFailures = {}
+names[120020] = "Fixed Armor"
+local fixedLegacy = { price = 100, updated = time() - 100 }
+reviewPrices["120020:Fixed Armor"] = fixedLegacy
+replicate = { auction(120020, "Fixed Armor", 1, 10), auction(120020, nil, 1, 20) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+assert(reviewPrices["120020"].price == 10, "mixed scan must collect the numeric item-ID minimum")
+if ns.AuctionPrices.GetPrice(120020, "Fixed Armor").price ~= 10 then
+    delegatedFailures[#delegatedFailures + 1] = "fixed-name armor returned an old name quote instead of its new ID quote"
+end
+
+local reviewName, nameReady = "Review armor of the Bear", false
+names[120010], names[120011], names[120012] = "Review armor", reviewName, reviewName
+local firstKey, secondKey = key(120010), key(120010)
+firstKey.itemSuffix, secondKey.itemSuffix = 120011, 120012
+local originalReviewInfo = C_AuctionHouse.GetItemKeyInfo
+C_AuctionHouse.GetItemKeyInfo = function(k)
+    if k.itemID == 120010 and k.itemSuffix == 120012 and not nameReady then return nil end
+    return originalReviewInfo(k)
+end
+local variantLegacy = { price = 80, updated = time() - 100 }
+reviewPrices["120010:" .. reviewName] = variantLegacy
+browse = {
+    { itemKey = firstKey, minPrice = 100, totalQuantity = 1 },
+    { itemKey = secondKey, minPrice = 10, totalQuantity = 1 },
+}
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+assert(reviewPrices["120010"].price == 10, "base ID quotes must still save immediately")
+if reviewPrices["120010:" .. reviewName] ~= variantLegacy then
+    delegatedFailures[#delegatedFailures + 1] = "an incomplete item group published a higher partial variant price"
+end
+close(); nameReady = true; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+if reviewPrices["120010:" .. reviewName] ~= variantLegacy then
+    delegatedFailures[#delegatedFailures + 1] = "closing the AH left the partially resolved variant price saved"
+end
+if #delegatedFailures > 0 then error(table.concat(delegatedFailures, "\n")) end
+
+assert(reviewPrices["120020:Fixed Armor"] == fixedLegacy, "fixed armor lookup must not delete legacy saved records")
+names[120021] = "Legacy Fixed Armor"
+local onlyLegacy = { price = 35, updated = time() - 50 }
+reviewPrices["120021:Legacy Fixed Armor"] = onlyLegacy
+assert(ns.AuctionPrices.GetPrice(120021, names[120021]) == onlyLegacy, "fixed armor without an ID quote still reads old name keys")
+names[120020] = nil
+assert(ns.AuctionPrices.GetPrice(120020, "Fixed Armor") == fixedLegacy, "an uncached base name must not be guessed")
+names[120020] = secret
+assert(ns.AuctionPrices.GetPrice(120020, "Fixed Armor") == fixedLegacy, "restricted base names must not be compared")
+names[120020] = "Fixed Armor"
+assert(ns.AuctionPrices.GetPrice(120010, reviewName) == variantLegacy,
+    "true suffix matches remain preferred over the newer base quote")
+
+names[120030], names[120031] = "Other armor", "Other armor of the Owl"
+local otherKey = key(120030)
+otherKey.itemSuffix = 120031
+local function beginVariantBatch(priceLater)
+    nameReady = false
+    browse = {
+        { itemKey = firstKey, minPrice = 100, totalQuantity = 1 },
+        { itemKey = secondKey, minPrice = priceLater, totalQuantity = 1 },
+        { itemKey = otherKey, minPrice = 90, totalQuantity = 1 },
+    }
+    local stamp = time()
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(reviewPrices["120030:" .. names[120031]].price == 90, "another itemID's ready exact quote must not wait")
+    return stamp
+end
+open()
+local highStamp = beginVariantBatch(200)
+assert(reviewPrices["120010:" .. reviewName] == variantLegacy, "the old exact quote remains until every name for its itemID is ready")
+advance(2); nameReady = true; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+assert(price(120010, reviewName).price == 100 and price(120010, reviewName).updated == highStamp,
+    "a later higher alias must merge with the already-readable lower quote using the original observation time")
+local beforeLower = reviewPrices["120010:" .. reviewName]
+local lowStamp = beginVariantBatch(10)
+assert(reviewPrices["120010:" .. reviewName] == beforeLower and reviewPrices["120010"].price == 10,
+    "a cheap unnamed alias updates only the base price immediately")
+advance(1); nameReady = true; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+assert(price(120010, reviewName).price == 10 and price(120010, reviewName).updated == lowStamp,
+    "a later lower alias publishes the full group's exact minimum")
+
+local beforeDisable = reviewPrices["120010:" .. reviewName]
+beginVariantBatch(9)
+ns.AuctionPrices.SetEnabled(false)
+nameReady = true
+ns.AuctionPrices.SetEnabled(true)
+fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+assert(reviewPrices["120010:" .. reviewName] == beforeDisable, "disabling drops unfinished exact groups without losing old records")
+
+beginVariantBatch(5)
+advance(1)
+browse = { { itemKey = firstKey, minPrice = 300, totalQuantity = 1 } }
+fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+local newerExact = reviewPrices["120010:" .. reviewName]
+nameReady = true; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+assert(reviewPrices["120010:" .. reviewName] == newerExact and newerExact.price == 300,
+    "an older delayed item group cannot replace a newer exact search quote")
+
+beginVariantBatch(4)
+replicate = { auction(120010, reviewName, 1, 400) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+local scannedExact = reviewPrices["120010:" .. reviewName]
+nameReady = true; fire("ITEM_KEY_ITEM_INFO_RECEIVED", 120010)
+assert(reviewPrices["120010:" .. reviewName] == scannedExact and scannedExact.price == 400,
+    "an older delayed item group cannot replace a newer exact full-scan quote")
+C_AuctionHouse.GetItemKeyInfo = originalReviewInfo
+do
+    local market = saved.auctionPrices.markets["1:PvE:Alliance:enUS"]
+    local last, previous = market.lastScan, price(1, "Ore")
+    for _, listings in ipairs({ {}, { auction(1, "Ore", 3, 0) }, { auction(1, "Ore", 0, 15) } }) do
+        replicate = listings
+        start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+        local a = saved.auctionPrices.lastScanAttempt
+        assert(a.status == "unresolved" and a.saved == 0 and a.reason == "no_prices")
+        assert(market.lastScan == last and price(1, "Ore") == previous and saved.auctionPrices.nextScanAt > time())
+    end
+    replicate = { auction(1, "Ore", 2, 100) }
+    start()
+    browse = { { itemKey = key(1), minPrice = 111, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    local a = saved.auctionPrices.lastScanAttempt
+    assert(a.status == "complete" and a.saved == 0 and a.baseItems == 0 and market.lastCount == 0)
+    assert(price(1, "Ore").price == 111 and market.lastScan > last)
+    local reads, get = 0, C_AuctionHouse.GetReplicateItemInfo
+    C_AuctionHouse.GetReplicateItemInfo = function(i) reads = reads + 1; return get(i) end
+    replicate = { auction(2, nil, 1, 20) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1.9)
+    assert(reads == 1)
+    advance(0.2)
+    assert(reads == 2 and saved.auctionPrices.lastScanAttempt.status == "partial")
+    C_AuctionHouse.GetReplicateItemInfo = get
+    realPrint("PASS: empty/zero/bid-only failures, effective writes, two reads per missing listing")
+end
+realPrint("Passed fixed-name armor priority and complete per-item exact-name merging, cancellation and observation ordering.")
+realPrint("Passed scans, cooldown, synchronous and delayed price updates, observation ordering, tooltip sections, recipe identity and native price ranges.")
+
+do
+    local prices, button = ns.AuctionPrices, LitePlusAuctionScanButton
+    local settings = saved.auctionPrices
+    assert(prices.GetShowScanButton() and button.shown, "existing installations keep the scan button")
+    prices.SetShowScanButton(false)
+    prices.Initialize(saved)
+    assert(prices.IsEnabled() and not prices.GetShowScanButton() and not button.shown)
+    advance(901)
+    local calls = replicateCalls
+    button.scripts.OnClick()
+    assert(replicateCalls == calls, "a hidden button cannot send requests")
+
+    -- One external request. Searches made while waiting and during processing must win.
+    local stamp = time()
+    C_AuctionHouse.ReplicateItems()
+    local deadline = settings.nextScanAt
+    assert(deadline == stamp + 900)
+    prices.SetShowScanButton(true)
+    assert(button.shown and not button.enabled and button.label == ns.L.AUCTION_SCAN_WAITING)
+    prices.SetShowScanButton(false)
+    advance(90)
+    browse = { { itemKey = key(3), minPrice = 303, totalQuantity = 10 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    local recent = price(3, names[3])
+    show("item:1", true)
+    GameTooltip.pending = nil
+    replicate = { auction(3, nil, 1, 50), auction(5, nil, 1, 60), auction(2, "Sword of the Bear", 1, 123) }
+    for i = 4, 251 do replicate[i] = auction(1, nil, 20, 500) end
+    replicate[251] = auction(1, nil, 10, 190)
+    local before = #messages
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(#messages == before + 1 and messages[#messages]:find(ns.L.AUCTION_SCAN_READING, 1, true))
+    assert(not GameTooltip.pending, "do not publish the first batch")
+    commodities[5] = { { quantity = 2, unitPrice = 305 } }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", 5)
+    advance(1)
+    local attempt = settings.lastScanAttempt
+    assert(attempt.status == "complete" and attempt.started == stamp and attempt.visited == 251)
+    assert(replicateCalls == calls + 1 and not button.shown and GameTooltip.pending)
+    assert(recent and recent.price == 303 and price(3, names[3]) == recent and price(5, names[5]).price == 305)
+    assert(price(2, "Sword of the Bear").price == 123 and price(1, "Ore").updated == stamp)
+    show("item:1", true)
+    assert(rows[findRow("Auction")][2] == "19c", "hidden scan button still feeds the actual tooltip")
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(settings.lastScanAttempt == attempt and settings.nextScanAt == deadline, "never replay a finished scan")
+
+    -- Hiding the control during a manual scan only stops its display ticker.
+    prices.SetShowScanButton(true)
+    assert(button.shown and not button.enabled)
+    start()
+    prices.SetShowScanButton(false)
+    replicate = { auction(1, "Ore", 10, 270) }
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(price(1, "Ore").price == 27 and replicateCalls == calls + 2 and not button.shown)
+    local previous = price(1, "Ore")
+    advance(901)
+    C_AuctionHouse.ReplicateItems()
+    close(); open()
+    replicate = { auction(1, "Ore", 10, 10) }
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(settings.lastScanAttempt.status == "cancelled" and price(1, "Ore") == previous)
+    advance(901)
+    C_AuctionHouse.ReplicateItems()
+    prices.SetEnabled(false)
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    prices.SetEnabled(true)
+    assert(price(1, "Ore") == previous and not button.shown)
+
+    close(); advance(901)
+    AuctionHouseFrame:Show()
+    C_AuctionHouse.ReplicateItems() -- Auctionator can start from OnShow.
+    fire("AUCTION_HOUSE_SHOW")
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(price(1, "Ore").price == 1 and not button.shown)
+    advance(901)
+    replicate = { auction(1, "Ore", 1, 76) }
+    calls = replicateCalls
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(price(1, "Ore").price == 76 and replicateCalls == calls, "accept a fresh result when the request hook was missed")
+    realPrint("PASS: shared full scan, delayed server response, hidden button, tooltip refresh, price order and cancellation")
+end
+
+do
+    local prices, settings = ns.AuctionPrices, saved.auctionPrices
+    -- This replay only mocks auction events, not the inventory login APIs.
+    ns.Inventory.SetEnabled(false)
+    local function browseOre(amount)
+        browse = { { itemKey = key(1), minPrice = amount, totalQuantity = 2 } }
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+        return price(1, "Ore")
+    end
+    local function receive(ore, other)
+        replicate = { auction(1, "Ore", 2, ore * 2), auction(5, names[5], 1, other) }
+        fire("REPLICATE_ITEM_LIST_UPDATE")
+    end
+
+    -- DF starts at t=0. Only its reply is visible after tracking resumes.
+    advance(901)
+    prices.SetEnabled(false)
+    local calls, deadline = replicateCalls, settings.nextScanAt
+    C_AuctionHouse.ReplicateItems()
+    advance(5)
+    prices.SetEnabled(true)
+    advance(15)
+    local newer = browseOre(75)
+    assert(newer.price == 75)
+    advance(70)
+    receive(25, 45)
+    assert(price(1, "Ore") == newer and price(5, names[5]).price == 45, "unknown request must protect live searches")
+    assert(settings.nextScanAt == deadline, "receiving a snapshot does not start a fresh cooldown")
+    local attempt = settings.lastScanAttempt
+    assert(attempt.saved == 1 and not attempt.started and attempt.received == time())
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(settings.lastScanAttempt == attempt)
+    advance(811)
+    local nextRequest = time()
+    C_AuctionHouse.ReplicateItems()
+    advance(7)
+    receive(90, 46)
+    assert(replicateCalls == calls + 2 and price(1, "Ore").price == 90 and price(1, "Ore").updated == nextRequest)
+    assert(settings.nextScanAt == nextRequest + 900 and settings.lastScanAttempt.started == nextRequest)
+
+    -- A late reply retains the original ordering, even across the first-response timeout.
+    advance(901)
+    local stamp = time()
+    C_AuctionHouse.ReplicateItems()
+    advance(181)
+    attempt = settings.lastScanAttempt
+    assert(attempt.status == "timeout" and attempt.phase == "response")
+    replicate = {}
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(settings.lastScanAttempt == attempt, "empty notification cannot consume the late response")
+    newer = browseOre(67)
+    receive(35, 47)
+    assert(price(1, "Ore") == newer and price(5, names[5]).price == 47 and price(5, names[5]).updated == stamp)
+    attempt = settings.lastScanAttempt
+    assert(attempt.status == "complete" and attempt.started == stamp and attempt.received == time())
+    assert(settings.nextScanAt == stamp + 900)
+    advance(1)
+    C_AuctionHouse.ReplicateItems()
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(settings.lastScanAttempt == attempt and price(1, "Ore") == newer and settings.nextScanAt == stamp + 900)
+
+    for _, action in ipairs({"close", "disable", "world"}) do
+        advance(901)
+        C_AuctionHouse.ReplicateItems()
+        advance(181)
+        if action == "close" then close(); open()
+        elseif action == "disable" then prices.SetEnabled(false); prices.SetEnabled(true)
+        else fire("PLAYER_ENTERING_WORLD"); open() end
+        C_AuctionHouse.ReplicateItems()
+        receive(2, 3)
+        assert(price(1, "Ore") == newer and settings.lastScanAttempt.status == "timeout", action)
+    end
+    prices.SetShowScanButton(true)
+    start()
+    stamp = time()
+    advance(61)
+    assert(settings.lastScanAttempt.status == "timeout")
+    receive(73, 48)
+    assert(price(1, "Ore").price == 73 and price(1, "Ore").updated == stamp)
+    assert(settings.lastScanAttempt.status == "complete" and settings.nextScanAt == stamp + 900)
+
+    -- A previous installation could have saved a deadline based on arrival time.
+    advance(901)
+    stamp = time()
+    settings.nextScanAt = stamp + 89
+    settings.lastScanAttempt = { status = "complete", started = stamp - 811, received = stamp - 811,
+        finished = stamp - 810, market = "1:PvE:Alliance:enUS" }
+    prices.Initialize(saved)
+    C_AuctionHouse.ReplicateItems()
+    assert(settings.nextScanAt == stamp + 89, "an attempted scan alone cannot extend the cooldown")
+    newer = browseOre(83)
+    advance(7)
+    receive(30, 51)
+    assert(price(1, "Ore") == newer and price(5, names[5]).price == 51 and price(5, names[5]).updated == stamp)
+    assert(settings.nextScanAt == stamp + 900 and settings.lastScanAttempt.started == stamp)
+    realPrint("PASS: mid-scan enable, following full scan, late manual/external replies and session boundaries")
+end
+
+do
+    close()
+    local market = "1:PvE:Alliance:enUS"
+    local data = {enabled="false", showScanButton=false, nextScanAt="bad", lastScanAttempt={status="partial"},
+        markets={[market]={lastScan="bad"}}}
+    ns.AuctionPrices.Initialize({auctionPrices=data})
+    assert(ns.AuctionPrices.IsEnabled()==true and not ns.AuctionPrices.GetShowScanButton())
+    assert(not data.lastScanAttempt and data.nextScanAt==0 and not price(1,"Ore"))
+    open()
+    local function browsePrice(id, value)
+        fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {{itemKey=key(id),minPrice=value,totalQuantity=1}})
+    end
+    browsePrice(1,120)
+    local records=data.markets[market].prices
+    local good=records["1"]
+    for _, invalid in ipairs({false,5,"bad",{}, {price=3}, {price=-1,updated=time()},
+        {price=math.huge,updated=time()}, {price=5,updated="bad"}}) do
+        records["5"]=invalid
+        assert(not price(5,"Other") and price(1,"Ore")==good)
+    end
+    browsePrice(5,82)
+    assert(price(5,"Other").price==82)
+    realPrint("PASS: malformed markets, quotes and scan metadata cannot break valid prices")
+
+    -- No request hook. An item key seen in the same second may finish resolving after the scan.
+    local delayed=key(88001)
+    delayed.itemSuffix=88002
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{{itemKey=delayed,minPrice=91,totalQuantity=1}})
+    replicate={auction(1,"Ore",1,20),auction(88001,"Armor of the Owl",1,33),auction(3,"Other",1,47)}
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(price(1,"Ore")==good and price(3,"Other").price==47 and data.nextScanAt==0)
+    names[88002]="Armor of the Owl"
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED",88001)
+    assert(records["88001"].price==91 and records["88001:Armor of the Owl"].price==91)
+    realPrint("PASS: untracked scan preserves same-second browse and deferred variants")
+
+    local refresh=GameTooltip.RefreshDataNextUpdate
+    tooltipData={id=1,type=Enum.TooltipDataType.Item}
+    tooltipInfo={getterName="GetHyperlink",getterArgs={"item:1"},tooltipData=tooltipData}
+    GameTooltip.RefreshDataNextUpdate=function() error("simulated tooltip fault") end
+    local ok,err=pcall(fire,"AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{
+        {itemKey=key(1),minPrice=61,totalQuantity=1}, {itemKey=key(5),minPrice=62,totalQuantity=1}})
+    assert(not ok and err:find("simulated tooltip fault",1,true))
+    assert(records["1"].price==61 and records["5"].price==62)
+    advance(901)
+    C_AuctionHouse.ReplicateItems()
+    replicate={auction(1,"Ore",1,30),auction(5,"Other",1,40)}
+    ok,err=pcall(fire,"REPLICATE_ITEM_LIST_UPDATE")
+    assert(not ok and err:find("simulated tooltip fault",1,true))
+    assert(records["1"].price==30 and records["5"].price==40)
+    assert(data.lastScanAttempt.status=="complete" and data.lastScanAttempt.saved==2)
+    GameTooltip.RefreshDataNextUpdate=refresh
+    advance(181)
+    assert(data.lastScanAttempt.status=="complete")
+    realPrint("PASS: tooltip errors cannot interrupt batch writes or leave scan timeouts active")
+end

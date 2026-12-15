@@ -19,7 +19,9 @@ python -B GearWeightSource/build.py --check
 
 第一条从快照生成 [Data/GearWeights.lua](../Data/GearWeights.lua) 和 [Data/GearSets.lua](../Data/GearSets.lua)。第二条只读检查原始文件摘要、覆盖范围和两份生成物的字节一致性。游戏会为当前职业读取三个天赋树的对应行。1–10、11–20、21–30、31–40、41–50、51–59 级取 `specs[class/spec].brackets[].weights`，60 级取 `cap.pve`。
 
-修改物品属性读取或提示布局后，若环境已提供 Lua 5.1，可在仓库根目录运行 `lua GearWeightSource/check-tooltips.lua`。回放通过实际提示回调检查 API 字段映射、单位、法伤与治疗累加、不同语言提示内容的独立性和缺失数据，同时检查原生及补充物品等级两种布局。
+[GearScore.lua](../Modules/GearScore.lua) 读取属性、选择权重、计算装备和套装变化，并缓存已穿戴的套装部件。[ItemTips.lua](../Modules/ItemTips.lua) 负责加载缺失的物品、刷新缓存和绘制提示。评分模块返回未缓存的对照物品链接时，提示模块只在原物品仍显示时刷新。
+
+修改评分或提示布局后，在仓库根目录运行 `lua GearWeightSource/check-tooltips.lua`（Lua 5.1）。回放先独立检查评分，再通过实际提示回调检查 API 字段映射、单位、法伤与治疗累加、对照物品延迟加载、不同语言及原生和补充物品等级布局。其余回放见[回归测试说明](../tests/README.md)。
 
 ## 更新到新提交
 
@@ -33,8 +35,8 @@ python -B GearWeightSource/build.py --check
    python -B GearWeightSource/build.py --check
    ```
 
-3. 对比 `GearWeightSource/snapshot.json`、原始数据和生成物。预期为 9 职业、27 专精、162 行练级权重和 27 行满级 PvE 权重。脚本遇到新专精、等级区间或属性键会报错。先查明上游定义，再同步调整转换脚本、[物品Tips增强模块](../Modules/ItemTips.lua)、本地化与本文。新键需要确认单位以及客户端能否读到对应数据。
-4. 对照过滤后的套装部件、激活件数和奖励属性。当前有 172 套、1,109 个物品 ID 和 311 档可评分奖励。用两三个实物链接复核换装方向。更新 `NOTICES.txt` 中的修改日期、固定来源与适用声明，按需更新 changelog。玩家包须包含 `Data/GearWeights.lua`、`Data/GearSets.lua` 和 `Modules/ItemTips.lua`。对应源码 ZIP 还包含完整 `GearWeightSource/`，应能离线执行上面的检查。[发行命令](../AGENTS.md)
+3. 对比 `GearWeightSource/snapshot.json`、原始数据和生成物。预期为 9 职业、27 专精、162 行练级权重和 27 行满级 PvE 权重。脚本遇到新专精、等级区间或属性键会报错。先查明上游定义，再同步调整转换脚本、[装备评分模块](../Modules/GearScore.lua)、本地化与本文。新键需要确认单位以及客户端能否读到对应数据。
+4. 对照过滤后的套装部件、激活件数和奖励属性。当前有 172 套、1,109 个物品 ID 和 311 档可评分奖励。用两三个实物链接复核换装方向。更新 `NOTICES.txt` 中的修改日期、固定来源与适用声明，按需更新 changelog。玩家包须包含 `Data/GearWeights.lua`、`Data/GearSets.lua`、`Modules/GearScore.lua` 和 `Modules/ItemTips.lua`，并按此顺序加载。对应源码 ZIP 还包含完整 `GearWeightSource/`，应能离线执行上面的检查。[发行命令](../AGENTS.md)
 
 ## 评分口径
 

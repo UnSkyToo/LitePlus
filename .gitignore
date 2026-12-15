@@ -1,1 +1,3 @@
-/tests/
+/tests/*
+!/tests/check-*.lua
+!/tests/README.md

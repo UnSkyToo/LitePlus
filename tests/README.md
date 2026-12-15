@@ -1,0 +1,30 @@
+# LitePlus regression checks
+
+Run each script from the repository root in a separate Lua 5.1 process. The scripts simulate the game client and use synthetic data. They do not read or write your WoW saved variables.
+
+```sh
+lua tests/check-inventory-gold.lua
+lua tests/check-auction-prices.lua
+lua GearWeightSource/check-tooltips.lua
+```
+
+These cover inventory snapshots and gold, auction scans and price ordering, and gear comparisons and tooltip layout. The gear check uses the bundled weights and sets.
+
+To verify the two offline datasets in a Git checkout, run the following checks with Python 3.10 or later.
+
+```sh
+python -B QuestDBSource/update.py --verify-included
+python -B GearWeightSource/build.py --check
+```
+
+## Backpack
+
+This replay executes parts of Blizzard's UI code. Use a local checkout of [Forever 1.60.1.71427](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f). Pass the path to the **Mainline** container implementation inside the complete checkout so the script can also read its supporting templates.
+
+```sh
+lua tests/check-backpack.lua "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"
+```
+
+For an optional comparison of bag grouping and section order, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 874.
+
+Verify protected actions, combat transitions and taint in Forever itself. Git archives exclude `tests/`. The player package also excludes `GearWeightSource/` through the [release command](../AGENTS.md).
