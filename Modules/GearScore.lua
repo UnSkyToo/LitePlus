@@ -4,6 +4,18 @@ local gearScore = {}
 ns.GearScore = gearScore
 
 local method = Enum.TooltipComparisonMethod
+local MAIN, OFF = 16, 17
+-- Flexible weapons start under the main-hand heading until the comparison
+-- identifies their actual slot. Two-handers always occupy both slots.
+local hands = {
+    INVTYPE_WEAPONMAINHAND = { slot = MAIN },
+    INVTYPE_WEAPONOFFHAND = { slot = OFF },
+    INVTYPE_SHIELD = { slot = OFF },
+    INVTYPE_HOLDABLE = { slot = OFF },
+    INVTYPE_WEAPON = { slot = MAIN, flexible = true },
+    INVTYPE_2HWEAPON = { slot = MAIN, twoHanded = true },
+}
+gearScore.hands = hands
 local ranged = { INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_THROWN = true }
 local wornPieces
 local setByItem = {}
@@ -45,8 +57,12 @@ end
 local function readItem(link, overrideItemLevel, isCandidate, forFinder)
     if issecretvalue(overrideItemLevel) then return end
     local id, _, _, equipLoc, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
-    if issecretvalue(id) or not id or issecretvalue(equipLoc) or issecretvalue(classID) or issecretvalue(subclassID)
-        or not equipLoc or (classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor)
+    if issecretvalue(id) or issecretvalue(equipLoc) or issecretvalue(classID) or issecretvalue(subclassID) then return end
+    if not id or not equipLoc then
+        if forFinder then return nil, link end
+        return
+    end
+    if (classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor)
         or equipLoc == "" or equipLoc == "INVTYPE_BODY" or equipLoc == "INVTYPE_TABARD" then return end
     if isCandidate then
         local usable = C_PlayerInfo.CanUseItem(id)
@@ -82,7 +98,7 @@ local function readItem(link, overrideItemLevel, isCandidate, forFinder)
     local dpsKey = "dps"
     if subclassID == Enum.ItemWeaponSubclass.Wand and weapon then dpsKey = "wand"
     elseif ranged[equipLoc] then dpsKey = "rdps" end
-    return { id = id, stats = stats, dps = dps, dpsKey = dpsKey, equipLoc = equipLoc, link = link }
+    return { id = id, stats = stats, dps = dps, dpsKey = dpsKey, hand = hands[equipLoc], link = link }
 end
 
 function gearScore.ReadOffer(link)
@@ -108,8 +124,8 @@ local function statScore(stats, weights, setCrit)
     return total
 end
 
-local function score(item, weights, offHand)
-    local key = offHand and item.dpsKey == "dps" and "ohdps" or item.dpsKey
+local function score(item, weights, slot)
+    local key = slot == OFF and item.dpsKey == "dps" and "ohdps" or item.dpsKey
     return (item.dps or 0) * (weights[key] or 0) + statScore(item.stats, weights)
 end
 
@@ -187,34 +203,6 @@ local function setChanges(candidate, equipped, pair, how)
     return true, gained, lost
 end
 
-local function offHandEquipped(item, guid)
-    if item.equipLoc == "INVTYPE_WEAPONOFFHAND" or item.equipLoc == "INVTYPE_SHIELD"
-        or item.equipLoc == "INVTYPE_HOLDABLE" then return true end
-    if item.equipLoc ~= "INVTYPE_WEAPON" then return false end
-    local offHand = ItemLocation:CreateFromEquipmentSlot(INVSLOT_OFFHAND)
-    local exists = C_Item.DoesItemExist(offHand)
-    if issecretvalue(exists) then return nil end
-    if not exists then return false end
-    if guid then
-        local equipped = C_Item.GetItemGUID(offHand)
-        if not issecretvalue(equipped) and equipped then return guid == equipped end
-    else
-        local link = C_Item.GetItemLink(offHand)
-        if not issecretvalue(link) and link then return item.link == link end
-    end
-end
-
-local function comparisonScores(weights, candidate, equipped, offHand, pair, how)
-    if how == method.WithBothHands then
-        return score(candidate, weights), score(equipped, weights, offHand)
-            + (pair and score(pair, weights, not offHand) or 0)
-    elseif how == method.WithBagMainHandItem or how == method.WithBagOffHandItem then
-        local newOffHand = how == method.WithBagMainHandItem
-        return score(candidate, weights, newOffHand) + score(pair, weights, not newOffHand), score(equipped, weights)
-    end
-    return score(candidate, weights, offHand), score(equipped, weights, offHand)
-end
-
 local function scoreChange(new, old)
     if old <= 0 then return nil end
     local percent = (new - old) / old * 100
@@ -223,19 +211,132 @@ local function scoreChange(new, old)
     return percent
 end
 
-local function compare(candidate, guid, overrideItemLevel, class, level, gains)
+-- False is an empty slot. Nil means its contents could not be verified.
+local function equippedLink(slot)
+    local location = ItemLocation:CreateFromEquipmentSlot(slot)
+    local exists = C_Item.DoesItemExist(location)
+    if issecretvalue(exists) or exists == nil then return end
+    if not exists then return false end
+    local link = C_Item.GetItemLink(location)
+    if issecretvalue(link) then return end
+    if type(link) == "string" and link ~= "" then return link end
+    -- The slot can already identify the item while its full link is loading.
+    local id = C_Item.GetItemID(location)
+    if not issecretvalue(id) and type(id) == "number" and id > 0 then return nil, id end
+end
+
+local function otherHand(slot)
+    return slot == MAIN and OFF or MAIN
+end
+
+-- Blizzard identifies the primary equipped item by GUID or by link.
+-- A link shared by both hands cannot place a flexible one-handed swap.
+local function equippedHand(item, guid)
+    local hand = item.hand
+    if not hand then return end
+    if not hand.flexible then return hand.slot end
+    if guid then
+        local location = ItemLocation:CreateFromEquipmentSlot(OFF)
+        local exists = C_Item.DoesItemExist(location)
+        if issecretvalue(exists) or exists == nil then return end
+        if not exists then return MAIN end
+        local other = C_Item.GetItemGUID(location)
+        if not issecretvalue(other) and other then return guid == other and OFF or MAIN end
+        return
+    end
+    local off, pending = equippedLink(OFF)
+    if off == nil then return nil, pending end
+    if not off then return MAIN end
+    local main, missing = equippedLink(MAIN)
+    if main == nil then return nil, missing end
+    if main == off then return end
+    if item.link == main then return MAIN end
+    if item.link == off then return OFF end
+end
+
+-- Return the candidate's slot and the primary worn item's slot. The paired
+-- item, when present, takes the opposite hand on its side of the comparison.
+local function comparisonHands(hand, equipped, info, pair, knownSlot)
+    local how = info.method
+    if how == method.WithBagMainHandItem then return OFF, MAIN end
+    if how == method.WithBagOffHandItem then return MAIN, MAIN end
+    if knownSlot then return knownSlot, knownSlot end
+    if how == method.Single and not hand.flexible then
+        return hand.slot, equipped.hand and equipped.hand.twoHanded and MAIN or hand.slot
+    end
+    if how == method.WithBothHands and pair then
+        local other = pair.hand
+        if other and not other.flexible then return MAIN, otherHand(other.slot) end
+        -- Both identical items contribute once, so their order has no effect.
+        if pair.link == equipped.link then return MAIN, MAIN end
+    end
+    local slot, pending = equippedHand(equipped, info.item.guid)
+    if not slot then return nil, nil, pending end
+    return how == method.WithBothHands and MAIN or slot, slot
+end
+
+local function empty(slot)
+    local exists = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
+    return not issecretvalue(exists) and exists == false
+end
+
+local function oneHandedMain(link)
+    local loc = select(4, C_Item.GetItemInfoInstant(link))
+    if issecretvalue(loc) then return false end
+    if not loc then return false, link end
+    local hand = hands[loc]
+    return hand and hand.slot == MAIN and not hand.twoHanded
+end
+
+local function emptySlot(slot)
+    if slot == OFF then
+        if not empty(OFF) then return false end
+        local main, pending = equippedLink(MAIN)
+        if not main then return false, pending end
+        return oneHandedMain(main)
+    end
+    if slot == MAIN then return empty(MAIN) and empty(OFF) end
+    return empty(slot) or ((slot == 11 or slot == 13) and empty(slot + 1))
+end
+
+-- Higher-level gear may lack a native comparison. Only infer unambiguous
+-- replacements, including both equipped hands when previewing a two-hander.
+local function previewComparison(slot, candidate)
+    if slot == 11 or slot == 13 then return end
+    local link, pending = equippedLink(slot)
+    if not link then return nil, pending end
+    local info = { method = method.Single, item = { hyperlink = link } }
+    local hand = candidate.hand
+    if hand and hand.twoHanded then
+        local other, missing = equippedLink(OFF)
+        if other == nil then return nil, missing end
+        info.method = method.WithBothHands
+        info.additionalItems = other and { { hyperlink = other } } or {}
+    elseif hand and slot == MAIN then
+        local single, missing = oneHandedMain(link)
+        if not single then return nil, missing end
+        if hand.flexible and equippedLink(OFF) ~= false then return end
+    end
+    return info
+end
+
+local function compare(candidate, guid, overrideItemLevel, class, level, gains, previewSlot)
     local profiles = ns.GearWeights[class]
     if not profiles then return end
     local comparison = guid and { guid = guid } or { hyperlink = candidate.link }
     comparison.overrideItemLevel = overrideItemLevel
     local info = C_TooltipComparison.GetItemComparisonInfo(comparison)
     if issecretvalue(info) then return end
+    local knownSlot = not info and previewSlot
+    if knownSlot then
+        local missing
+        info, missing = previewComparison(knownSlot, candidate)
+        if missing then return nil, missing end
+    end
     if not info then return { noComparison = true } end
     if not readable(info) or issecretvalue(info.method) then return end
     local equipped, pending = readComparison(info.item, gains ~= nil)
     if not equipped then return nil, pending end
-    local offHand = offHandEquipped(equipped, info.item.guid)
-    if offHand == nil then return end
     local how, pair = info.method
     if how ~= method.Single then
         if how ~= method.WithBothHands and how ~= method.WithBagMainHandItem and how ~= method.WithBagOffHandItem then return end
@@ -247,22 +348,36 @@ local function compare(candidate, guid, overrideItemLevel, class, level, gains)
             if not pair then return nil, pending end
         elseif how ~= method.WithBothHands then return end
     end
+    local hand = candidate.hand
+    local newSlot, oldSlot
+    if hand then
+        newSlot, oldSlot, pending = comparisonHands(hand, equipped, info, pair, knownSlot)
+        if not newSlot then return nil, gains and pending end
+    end
     local valid, gained, lost = setChanges(candidate, equipped, pair, how)
     if not valid then return end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
     local changes = { class = class, profiles = profiles }
-    if gains and candidate.equipLoc == "INVTYPE_WEAPON" then
-        -- Keep the recommendation in the hand whose DPS weight was applied.
-        changes.offHand = how == method.WithBagMainHandItem or (how == method.Single and offHand)
+    if gains then
+        changes.bases = {}
+        changes.slot = newSlot
+        changes.bothHands = how ~= method.Single or (hand and hand.twoHanded) or (equipped.hand and equipped.hand.twoHanded)
     end
     local allEqual = true
     for i, profile in ipairs(profiles) do
         local weights = profile[bracket]
-        local new, old = comparisonScores(weights, candidate, equipped, offHand, pair, how)
+        local new, old = score(candidate, weights, newSlot), score(equipped, weights, oldSlot)
+        if pair then
+            if how == method.WithBothHands then old = old + score(pair, weights, otherHand(oldSlot))
+            else new = new + score(pair, weights, otherHand(newSlot)) end
+        end
         new = new + statScore(gained, weights, profile.setCrit)
         old = old + statScore(lost, weights, profile.setCrit)
         changes[i] = scoreChange(new, old)
-        if gains then gains[i] = changes[i] == 0 and 0 or new - old end
+        if gains then
+            gains[i] = changes[i] == 0 and 0 or new - old
+            changes.bases[i] = old
+        end
         if changes[i] ~= 0 then allEqual = false end
     end
     if gains or not allEqual then return changes end
@@ -278,17 +393,18 @@ function gearScore.Compare(link, guid, overrideItemLevel)
     if candidate then return compare(candidate, guid, overrideItemLevel, class, level) end
 end
 
-function gearScore.CompareOffer(candidate, class, level, gains)
-    return compare(candidate, nil, nil, class, level, gains)
-end
-
--- Call only for a confirmed empty slot. There is no percentage baseline.
-function gearScore.ScoreEmpty(candidate, class, level, gains, offHand)
+function gearScore.CompareOffer(candidate, class, level, gains, slot, future)
+    local changes, pending = compare(candidate, nil, nil, class, level, gains, future and slot)
+    if not changes or not changes.noComparison then return changes, pending end
+    -- Only the finder scores a confirmed empty slot. There is no percentage baseline.
+    local free, missing = emptySlot(slot)
+    if not free then return changes, missing end
     local valid, bonus = setChanges(candidate, {})
-    if not valid then return end
+    if not valid then return changes end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
     for i, profile in ipairs(ns.GearWeights[class]) do
         local weights = profile[bracket]
-        gains[i] = score(candidate, weights, offHand) + statScore(bonus, weights, profile.setCrit)
+        gains[i] = score(candidate, weights, slot) + statScore(bonus, weights, profile.setCrit)
     end
+    return changes
 end

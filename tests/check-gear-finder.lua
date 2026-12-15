@@ -2,6 +2,7 @@
 local ns, secret, timers = {}, {}, {}
 local combat, throttled, open, active = false, false, true, true
 local snapshot, locale, level = nil, "zhCN", 35
+local money = 100000
 local function noop() end
 function issecretvalue(value) return value == secret end
 function canaccesstable() return true end
@@ -10,25 +11,38 @@ function GetLocale() return locale end
 function UnitLevel() return level end
 function UnitClass() return "Warrior", "WARRIOR" end
 function GetMoneyString(price) return tostring(price) end
+function GetMoney() return money end
+function wipe(t) for k in pairs(t) do t[k] = nil end end
 function date() return "01-01 12:00" end
 function debugprofilestop() return 0 end
+local method = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 }
 Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 },
-    ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 }, TooltipComparisonMethod = { Single = 1 } }
+    ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 }, TooltipComparisonMethod = method }
+-- A short event batch can run before an older, longer fallback timer.
+local now = 0
+function GetTime() return now end
 local function tick()
     local t = table.remove(timers, 1)
-    if not t.cancelled then t.fn() end
+    if not t.cancelled then
+        now = t.at
+        t.fn()
+    end
 end
-local function drain()
+local function drain(seconds)
+    local untilTime = seconds and now + seconds
     local count = 0
-    while #timers > 0 do
+    while #timers > 0 and (not untilTime or timers[1].at <= untilTime) do
         count = count + 1
         assert(count < 5000, "unbounded timer")
         tick()
     end
+    if untilTime then now = untilTime end
 end
-C_Timer = { NewTimer = function(_, fn)
-    local t = { fn = fn, Cancel = function(self) self.cancelled = true end }
-    timers[#timers + 1] = t
+C_Timer = { NewTimer = function(delay, fn)
+    local t = { at = now + delay, fn = fn, Cancel = function(self) self.cancelled = true end }
+    local i = #timers + 1
+    while i > 1 and timers[i-1].at > t.at do i = i - 1 end
+    table.insert(timers, i, t)
     return t
 end }
 
@@ -37,7 +51,9 @@ local widget = {}
 for _, method in ipairs({"SetPoint", "SetSize", "SetWidth", "SetFrameStrata", "SetToplevel", "SetTitle",
     "SetClampedToScreen", "SetMovable", "EnableMouse", "EnableMouseWheel", "RegisterForDrag",
     "SetJustifyH", "SetWordWrap", "SetAutoFocus", "SetMaxLetters", "SetColorTexture", "SetAllPoints",
-    "SetHighlightTexture", "SetTexture", "SetTextColor", "StopMovingOrSizing", "ClearFocus"}) do widget[method] = noop end
+    "SetHighlightTexture", "SetTexture", "SetTextColor", "StopMovingOrSizing", "SetHitRectInsets", "ClearFocus"}) do widget[method] = noop end
+function widget:SetChecked(value) self.checked = value end
+function widget:GetChecked() return self.checked or false end
 function widget:SetScript(event, fn) self.scripts[event] = fn end
 widget.HookScript = widget.SetScript
 function widget:RegisterEvent(event) self.events[event] = true end
@@ -92,9 +108,11 @@ C_AuctionHouse = { IsThrottledMessageSystemReady = function() return not throttl
 
 local items, cold, loads, reads = {}, {}, {}, 0
 local bag, equipment, linkNames = {}, {}, {}
+local bagItemID
 C_Container = {
     GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
     GetContainerItemLink = function(_, slot) return bag[slot] end,
+    GetContainerItemID = function() return bagItemID end,
 }
 INVSLOT_OFFHAND = 17
 local function offer(id, price, strength, agility, required, quality, slot)
@@ -108,9 +126,10 @@ ItemLocation = {CreateFromEquipmentSlot = function(_,slot) return slot end}
 C_Item = {
     GetItemInfoInstant = function(ref)
         local i = assert(items[ref])
-        return i.id, nil, nil, i.slot, 123, i.class or 4, 1
+        return i.id, nil, i.kind or "Cloth", i.slot, 123, i.class or 4, i.subclass or 1
     end,
     GetItemLink = function(slot) return equipment[slot] end,
+    GetItemID = function(slot) return equipment[slot] and items[equipment[slot]].id end,
     GetItemNameByID = function(ref) return linkNames[ref] or items[ref].name end,
     DoesItemExist = function(slot) return slot ~= 1 end,
     GetItemInfo = function(ref)
@@ -129,10 +148,12 @@ end }
 local old = offer(100, 0, 10, 10)
 C_TooltipComparison = {GetItemComparisonInfo = function(input)
     if input.hyperlink == "item:9" then return end
-    return {method = 1, item = { hyperlink = old.link }}
+    return {method = method.Single, item = { hyperlink = old.link }}
 end}
 ns.GearWeights = {WARRIOR = {
-    {name="arms", [4]={str=1}}, {name="fury", [4]={agi=1}}, {name="protection", [4]={str=1,agi=1}},
+    {name="arms", [4]={str=1}, [5]={str=2,agi=1}, [6]={str=1}, [7]={agi=3}},
+    {name="fury", [4]={agi=1}, [5]={str=2}, [6]={agi=1}, [7]={str=2}},
+    {name="protection", [4]={str=1,agi=1}, [5]={str=1}, [6]={str=1}, [7]={str=1}},
 }}
 for _, path in ipairs({"Core", "Locales", "Modules/AuctionPrices", "Modules/GearScore", "Modules/AuctionGear", "Modules/GearFinder"}) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
@@ -183,6 +204,109 @@ assert(#gear.Filter(evaluated, {mode="future", spec=1, minLevel=36, maxLevel=38}
 assert(#gear.Filter(evaluated, {mode="all", spec=1, quality=3}, level)==1)
 assert(#gear.Filter(evaluated, {mode="all", spec=1, name="armor ["}, level)==0)
 assert(#gear.Filter(evaluated, {mode="usable", spec=1}, level)==4, "exclude class, red requirements, level and unconfirmed rolls")
+do
+    local function score(list, playerLevel)
+        local output
+        gear.Evaluate({rows=list}, "WARRIOR", playerLevel or level, noop, function(r) output=r end)
+        drain()
+        return output
+    end
+    -- At 41, both sides use 2 Strength + 1 Agility. At 60 the PvE
+    -- profile values Agility alone. Neither is wearable at the current level.
+    local upcoming = offer(51, 1000, 20, 5, 41)
+    local cap = offer(52, 2500, 1, 15, 60)
+    local future = score({cap, upcoming})
+    local list, n = gear.Filter(future, {mode="future", spec=1}, level)
+    assert(n==0 and #list==2 and list[1].level==41 and list[1].gain==15 and list[1].percent==50)
+    assert(not list[1].usable and not list[1].best and not list[1].value)
+    assert(#gear.Filter(future, {mode="upgrades", spec=1}, level)==0)
+    assert(#gear.Filter(future, {mode="future", spec=2, minGain=40}, level)==1)
+    local capped = score({cap},59)
+    list = gear.Filter(capped, {mode="future", spec=1}, 59)
+    assert(list[1].gain==15 and list[1].percent==50 and list[1].future)
+    local near, strong, cheaper = offer(70,1000,9,0,36), offer(71,1000,30,0,38), offer(72,50,20,0,37)
+    future = score({near, strong, cheaper})
+    list = gear.Filter(future, {mode="future", spec=1, limit=1}, level)
+    assert(#list==1 and list[1].gain==20, "choose the best forecast before ordering by required level")
+    list = gear.Filter(future, {mode="future", spec=1, limit=2, hideWorse=true}, level)
+    assert(#list==2 and list[1].level==37 and list[2].level==38)
+    local sameLevel = offer(78,900,22,0,38)
+    local current = offer(79,500,15,0,35)
+    future = score({near, strong, sameLevel, cheaper, current})
+    list = gear.Filter(future, {mode="all", spec=1, limit=3, hideWorse=true}, level)
+    assert(#list==3 and list[1].best and list[2].level==37 and list[3].gain==20,
+        "keep the current pick and compare future deals only at their own level")
+    local original = C_TooltipComparison.GetItemComparisonInfo
+    C_TooltipComparison.GetItemComparisonInfo = noop
+    equipment[5] = old.link
+    assert(score({upcoming})[1].gains[1]==15, "a higher-level chest can use the equipped chest without a tooltip comparison")
+    local getLink, waiting = C_Item.GetItemLink
+    C_Item.GetItemLink = noop
+    local requested = loads[old.id] or 0
+    gear.Evaluate({rows={upcoming,cap}}, "WARRIOR", level, noop, function(r,w) future,waiting=r,w end)
+    drain()
+    assert(waiting and not future[1].gains and loads[old.id]==requested+1, "one request for the missing equipped link")
+    C_Item.GetItemLink = getLink
+    gear.ItemLoaded(old.id,true)
+    drain()
+    assert(not waiting and future[1].gains[1]==15 and future[2].gains[1]==15, "retry both forecasts without reopening")
+
+    -- A full link can precede both the instant lookup and the item cache.
+    local instant = C_Item.GetItemInfoInstant
+    local chest = offer(80,0,99,99)
+    local link = "|cff1eff00|Hitem:80:0:0:0:0:0:123|h[Armor 80]|h|r"
+    items[link] = {id=chest.id,slot="INVTYPE_CHEST",stats=items[old.link].stats}
+    equipment[5], cold[link] = link, true
+    C_Item.GetItemInfoInstant = function(ref)
+        if ref ~= link then return instant(ref) end
+    end
+    gear.Evaluate({rows={upcoming,cap}}, "WARRIOR", level, noop, function(r,w) future,waiting=r,w end)
+    drain()
+    assert(waiting and not future[1].gains and loads[chest.id]==1, "track the ID in a pending comparison link once")
+    cold[link] = nil
+    gear.ItemLoaded(chest.id,true); drain(0.15)
+    assert(waiting and not future[1].gains, "cached data can still lack the equipment type")
+    C_Item.GetItemInfoInstant = instant
+    drain()
+    assert(not waiting and future[1].gains[1]==15 and future[2].gains[1]==15 and loads[chest.id]==1,
+        "the ID identifies the load event, but the equipped variant supplies the stats")
+    equipment[5] = nil
+    C_TooltipComparison.GetItemComparisonInfo = original
+
+    -- A late success moves only that ID's deadline. The other ID still gets
+    -- its initial check at one second even without a load notification.
+    local a, b = offer(87,10,40,0), offer(88,10,35,0)
+    cold[a.id], cold[b.id] = true, true
+    local delayed
+    gear.Evaluate({rows={a,b}}, "WARRIOR", level, noop, function(r,w) delayed,waiting=r,w end)
+    drain(0.95)
+    gear.ItemLoaded(a.id,true)
+    gear.ItemLoaded(a.id,true)
+    cold[b.id] = nil
+    drain(0.20)
+    assert(waiting and not delayed[1].gains and delayed[2].gains[1]==25)
+    cold[a.id] = nil
+    drain()
+    assert(not waiting and delayed[1].gains[1]==30 and loads[a.id]==1 and loads[b.id]==1)
+
+    local high, weak, value = offer(53,1000,30,10), offer(54,900,25,10), offer(55,200,20,10)
+    local limited = score({weak,value,high})
+    local options = {mode="upgrades",spec=1,limit=2}
+    list=gear.Filter(limited,options,level)
+    assert(#list==2 and list[1].best and list[2].value and list[2].price==200)
+    options.limit=1
+    list=gear.Filter(limited,options,level)
+    assert(#list==1 and list[1].best)
+    options.limit,options.hideWorse=nil,true
+    list=gear.Filter(limited,options,level)
+    assert(#list==2 and list[1].price==1000 and list[2].price==200)
+    options.price=900
+    list=gear.Filter(limited,options,level)
+    assert(#list==2 and list[1].price==900 and list[1].best, "remove worse deals only after applying other filters")
+    assert(#gear.Filter(limited,{mode="upgrades",spec=1,minGain=150},level)==2)
+    assert(#gear.Filter(evaluated,{mode="picks",slot=1,spec=1,minGain=50},level)==1,
+        "a confirmed empty slot has points, not a percentage")
+end
 local pendingOffer = offer(15, 50, 18, 0)
 cold[old.link] = true
 gear.Evaluate({rows={pendingOffer}}, "WARRIOR", level, noop, function(r) evaluated=r end)
@@ -231,7 +355,7 @@ do
     equipment[16], equipment[17] = main.link, off.link
     C_Item.DoesItemExist = function(slot) return equipment[slot] ~= nil end
     C_TooltipComparison.GetItemComparisonInfo = function(ref)
-        return {method = 1, item = {hyperlink = ref.hyperlink == either.link and off.link or main.link}}
+        return {method = method.Single, item = {hyperlink = ref.hyperlink == either.link and off.link or main.link}}
     end
     compare({either, betterMain})
     local function pick(slot)
@@ -239,20 +363,140 @@ do
     end
     assert(pick(16).name == betterMain.name and pick(16).gain == 6)
     assert(pick(17).name == either.name and pick(17).gain == 10, "do not rank an off-hand gain as main hand")
+    items[either.id].level = 37
+    compare({either})
+    assert(evaluated[1].slot==17 and evaluated[1].gains[1]==10, "native placement takes priority for forecasts")
+    items[either.id].level = 30
 
-    Enum.TooltipComparisonMethod.WithBagMainHandItem = 2
+    local spare = weapon(81, "INVTYPE_WEAPON", 25)
+    local native, stats = C_TooltipComparison.GetItemComparisonInfo, items[spare.id].stats
+    C_TooltipComparison.GetItemComparisonInfo = function(ref)
+        if ref.hyperlink == spare.link then return {method=method.Single,item={hyperlink=off.link}} end
+        if ref.hyperlink == offers[1].link then return original(ref) end
+        return native(ref)
+    end
+    bag, items[spare.id].stats = {spare.link}, nil
+    compare({either,betterMain,offers[1]})
+    assert(not pick(16) and not pick(17) and pick(5), "only hand upgrades should wait for a flexible weapon")
+    items[spare.id].stats = stats
+    gear.ItemLoaded(spare.id,true); drain()
+    assert(pick(16).gain==6 and not pick(17) and evaluated[1].gain==-5, "release the other hand after placement")
+    bag = {}
+
     C_TooltipComparison.GetItemComparisonInfo = function()
-        return {method=2, item={hyperlink=two.link}, additionalItems={{hyperlink=main.link}}}
+        return {method=method.WithBagMainHandItem, item={hyperlink=two.link}, additionalItems={{hyperlink=main.link}}}
     end
     compare({either})
     assert(not pick(16) and pick(17).gain == 10, "the bag partner is main hand, so the offer goes off hand")
     C_TooltipComparison.GetItemComparisonInfo = noop
+    -- An explicit main-hand forecast always uses main-hand DPS, even with
+    -- identical equipped links or a temporarily unreadable off hand.
+    local equipped = weapon(82, "INVTYPE_WEAPON", 20)
+    local laterMain = weapon(83, "INVTYPE_WEAPONMAINHAND", 22)
+    items[equipped.id].stats.ITEM_MOD_STRENGTH_SHORT = 3
+    items[laterMain.id].level = 37
+    equipment[16], equipment[17] = equipped.link, equipped.link
+    compare({laterMain})
+    assert(evaluated[1].gains[1]==1, "identical links must not turn a main-hand upgrade into a downgrade")
+    do
+        -- Same worn links, no GUID. +2 DPS and -3 Strength is +1 in the
+        -- main hand and -1 in the off hand. All consumers must agree.
+        local comparison = {method=method.Single, item={hyperlink=equipped.link}}
+        C_TooltipComparison.GetItemComparisonInfo = function() return comparison end
+        local mainOnly = weapon(84, "INVTYPE_WEAPONMAINHAND", 22)
+        local secondary = weapon(85, "INVTYPE_WEAPONOFFHAND", 22)
+        local flexible = weapon(86, "INVTYPE_WEAPON", 22)
+        compare({mainOnly,secondary,laterMain,flexible})
+        assert(pick(16).gain==1 and evaluated[2].gain==-1 and evaluated[3].gain==1)
+        assert(not evaluated[4].gain, "an identical link cannot identify which hand a flexible weapon replaces")
+        assert(math.abs(ns.GearScore.Compare(mainOnly.link)[1]-100/43)<1e-8)
+        assert(math.abs(ns.GearScore.Compare(secondary.link)[1]+100/23)<1e-8)
+        bag = {mainOnly.link}
+        compare({mainOnly,laterMain})
+        assert(not pick(16) and evaluated[1].gain==0 and evaluated[2].gain==1,
+            "compare wearable upgrades with bags and forecasts with worn gear")
+        bag = {}
+        C_Item.GetItemGUID = function(slot) return slot==17 and "off" or "main" end
+        C_Item.GetItemLinkByGUID = function() return equipped.link end
+        for _, test in ipairs({{"main",16,1},{"off",17,-1}}) do
+            comparison.item.guid = test[1]
+            compare({flexible})
+            assert(evaluated[1].slot==test[2] and evaluated[1].gains[1]==test[3])
+        end
+        C_Item.GetItemGUID, C_Item.GetItemLinkByGUID = nil, nil
+        C_TooltipComparison.GetItemComparisonInfo = noop
+    end
+    local getLink, instant = C_Item.GetItemLink, C_Item.GetItemInfoInstant
+    C_Item.GetItemLink = function(slot) if slot ~= 17 then return getLink(slot) end end
+    compare({laterMain})
+    assert(evaluated[1].gains[1]==1, "a main-hand-only replacement does not need the off-hand link")
+    C_Item.GetItemLink = getLink
+    equipment[17] = nil
+    C_Item.GetItemInfoInstant = function(ref)
+        if ref ~= equipped.link then return instant(ref) end
+    end
+    compare({laterMain,shield})
+    assert(not evaluated[1].gains and not evaluated[2].gains and loads[equipped.id]==1)
+    C_Item.GetItemInfoInstant = instant
+    gear.ItemLoaded(equipped.id,true); drain()
+    assert(evaluated[1].gains[1]==1 and evaluated[2].gains[1]==5, "both forecasts and free slots need the main-hand type")
+    equipment[16], equipment[17] = main.link, off.link
+    items[two.id].level = 38
+    compare({two})
+    assert(evaluated[1].future and evaluated[1].gains[1] == 0,
+        "a future two-hander must replace both equipped weapons even without a native comparison")
+    C_Item.GetItemLink = function(slot) if slot ~= 17 then return getLink(slot) end end
+    compare({two})
+    assert(not evaluated[1].gains and loads[off.id]==1, "a missing off-hand link is not an empty hand")
+    C_Item.GetItemLink = getLink
+    gear.ItemLoaded(off.id,true); drain()
+    assert(evaluated[1].gains[1]==0)
+    items[two.id].level = 30
     equipment[17] = nil
     compare({shield, offOnly})
     assert(evaluated[1].gains[1] == 5 and evaluated[2].gains[1] == 7, "confirmed free hand uses off-hand weights")
+    items[shield.id].level = 38
+    C_Item.GetItemLink = noop
+    compare({shield})
+    assert(not evaluated[1].gains and loads[main.id]==1, "confirm the main hand before scoring a free off hand")
+    C_Item.GetItemLink = getLink
+    gear.ItemLoaded(main.id,true); drain()
+    assert(evaluated[1].gains[1]==5)
+    items[shield.id].level = 30
     equipment[16] = two.link
     compare({shield})
     assert(not pick(17), "a two-hander occupies the off hand")
+
+    -- 30 + 20 equipped, 60 in bags, 50 + 20 after buying the new main hand.
+    weights.dps = 1
+    local carried = weapon(73, "INVTYPE_2HWEAPON", 60)
+    local upgrade = weapon(74, "INVTYPE_WEAPONMAINHAND", 50)
+    local wornShield = offer(75,0,20,0,30,2,"INVTYPE_SHIELD")
+    local nextShield = offer(76,10,30,0,30,2,"INVTYPE_SHIELD")
+    equipment[16],equipment[17] = main.link,wornShield.link
+    C_TooltipComparison.GetItemComparisonInfo = function(ref)
+        if ref.hyperlink == carried.link then
+            return {method=method.WithBothHands,item={hyperlink=main.link},additionalItems={{hyperlink=wornShield.link}}}
+        end
+        return {method=method.Single,item={hyperlink=ref.hyperlink==nextShield.link and wornShield.link or main.link}}
+    end
+    bag = {carried.link}
+    compare({upgrade,nextShield})
+    local winner = pick(16)
+    assert(winner.gain==10 and math.abs(winner.percent-100/6)<1e-8 and not pick(17))
+    assert(#gear.Filter(evaluated,{mode="picks",spec=1,minGain=20},level)==0)
+    items[carried.id].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 80
+    compare({upgrade,nextShield})
+    assert(not pick(16) and not pick(17), "a free two-hander replaces both hands")
+    bag = {nextShield.link}
+    compare({carried,upgrade})
+    local both = gear.Filter(evaluated,{mode="upgrades",spec=1},level)
+    assert(#both==2 and pick(16) and not pick(17))
+    for _, row in ipairs(both) do
+        if row.name==carried.name then assert(row.gain==20 and math.abs(row.percent-100/3)<1e-8)
+        else assert(row.gain==20 and not row.alternative, "a spare shield does not replace a main hand") end
+    end
+    bag, equipment[16], equipment[17] = {}, nil, nil
     C_TooltipComparison.GetItemComparisonInfo, C_Item.DoesItemExist = original, exists
     weights.dps, weights.ohdps = nil, nil
 end
@@ -289,6 +533,135 @@ target.scripts.OnClick(target)
 assert(searches==1 and AuctionHouseFrame.query==expected and not panel.visible)
 
 do
+    local savedStats = items[old.id].stats
+    items[old.id].stats = { ITEM_MOD_STRENGTH_SHORT=30, ITEM_MOD_AGILITY_SHORT=5 }
+    local spare, locked, later = offer(61,0,50,1), offer(7,0,99,99), offer(62,0,88,88,41)
+    local lesser, better = offer(63,600,45,18), offer(64,900,60,10)
+    local staff = offer(65,400,35,8,30,2,"INVTYPE_2HWEAPON")
+    items[65].kind, items[65].class = "Staves", Enum.ItemClass.Weapon
+    items[65].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 15
+    items[64].kind = "Mail"
+    bag = {spare.link, locked.link, later.link}
+    snapshot = {rows={lesser,better,staff}, time=64}
+    ui.Toggle()
+    panel.menus[2].options[L.GEAR_SPECS.arms]()
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    drain()
+    local first = panel.rows[1].offer
+    assert(first.name==better.name and first.gain==10 and first.percent==20 and first.alternative==spare.name)
+    assert(panel.rows[2].offer.name==staff.name and not panel.rows[3].offer)
+    panel.menus[1].options[L.FINDER_MODES.all]()
+    assert(panel.rows[2].offer.gain==-5 and panel.rows[2].pick.text==L.FINDER_OWNED)
+    panel.menus[2].options[L.GEAR_SPECS.fury]()
+    assert(panel.rows[1].offer.name==lesser.name and panel.rows[1].offer.gain==13,
+        "only a wearable, better bag item on this spec can replace the current baseline")
+    panel.menus[2].options[L.GEAR_SPECS.arms]()
+    panel.minGain:SetText("21"); drain()
+    assert(panel.empty.visible, "percentage threshold uses incremental gain over the bag upgrade")
+    panel.minGain:SetText("20"); drain()
+    assert(panel.rows[1].offer.name==better.name and not panel.rows[2].offer)
+    panel.minGain:SetText(""); drain()
+    panel.kind.options["Staves"]()
+    assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
+    panel.kind.options["Mail"]()
+    assert(panel.rows[1].offer.name==better.name and not panel.rows[2].offer)
+    panel.kind.options[L.FINDER_ANY]()
+    before = reads
+    panel.limit:SetText("1"); drain()
+    assert(panel.rows[2].offer.name==staff.name and not panel.rows[3].offer)
+    panel.affordable:SetChecked(true)
+    money=400
+    panel.affordable.scripts.OnClick()
+    assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
+    money=0
+    panel.scripts.OnEvent(panel,"PLAYER_MONEY")
+    assert(panel.empty.visible)
+    money=secret
+    panel.scripts.OnEvent(panel,"PLAYER_MONEY")
+    assert(panel.empty.text==L.FINDER_MONEY_UNKNOWN)
+    money=900
+    panel.gold:SetText("0.05"); drain()
+    assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
+    panel.gold:SetText(""); panel.limit:SetText(""); drain()
+    assert(panel.rows[1].offer.name==better.name and reads==before, "price and money changes only refilter")
+    panel.affordable:SetChecked(false)
+    panel.menus[1].options[L.FINDER_MODES.upgrades]()
+    bag={locked.link, later.link, spare.link}
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(reads==before, "rearranging carried armor should not re-evaluate it")
+    bag={}
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.rows[1].offer.gain==30 and panel.rows[2].offer.name==lesser.name)
+    bag={spare.link}
+    cold[61]=true
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
+    cold[61]=nil
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",61,true); drain()
+    assert(panel.rows[1].offer.gain==10)
+    bag, bagItemID = {false}, 61
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain(0.95)
+    assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer, "an ID alone must not score a bag roll")
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",61,true)
+    drain(0.15)
+    assert(panel.rows[1].offer.name==staff.name, "the link can arrive after the first refresh and the old timer")
+    bag, bagItemID = {spare.link}, nil
+    drain()
+    assert(panel.rows[1].offer.gain==10 and panel.rows[1].offer.alternative==spare.name)
+
+    local instant = C_Item.GetItemInfoInstant
+    local material = offer(77,0,0,0,1,1,"")
+    C_Item.GetItemInfoInstant = function(ref)
+        if ref ~= material.link then return instant(ref) end
+    end
+    bag={material.link,spare.link}
+    panel.scripts.OnEvent(panel,"PLAYER_EQUIPMENT_CHANGED"); drain()
+    assert(panel.rows[1].offer.gain==10 and panel.rows[2].offer.name==staff.name,
+        "unrelated loot with incomplete link data must not discard the other bag slots")
+    bag={material.link}
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.rows[1].offer.gain==30 and not panel.rows[1].offer.alternative, "remove stale bag alternatives")
+    C_Item.GetItemInfoInstant = function(ref)
+        if ref ~= spare.link then return instant(ref) end
+    end
+    bag, bagItemID = {spare.link}, spare.id
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.rows[1].offer.name==staff.name and panel.status.text:find(L.FINDER_PENDING,1,true))
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",spare.id,true)
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",spare.id,true)
+    assert(#timers==1, "batch duplicate notifications before the bag link is readable")
+    C_Item.GetItemInfoInstant, bagItemID = instant, nil
+    drain()
+    assert(panel.rows[1].offer.gain==10 and not panel.status.text:find(L.FINDER_PENDING,1,true))
+
+    bag={secret,spare.link}
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.status.text:find(L.FINDER_PENDING,1,true) and panel.rows[1].offer.gain==10)
+    before = reads
+    bag={material.link,spare.link}
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",material.id,true); drain()
+    assert(reads==before and not panel.status.text:find(L.FINDER_PENDING,1,true), "clear incomplete status without rescoring armor")
+
+    local lockedStats = items[locked.id].stats
+    items[locked.id].stats = nil
+    bag, bagItemID = {locked.link, false}, later.id
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.rows[1].offer.gain==30 and not panel.status.text:find(L.FINDER_PENDING,1,true),
+        "known class and level restrictions need neither stats nor the full bag link")
+    items[locked.id].stats = lockedStats
+    bag, bagItemID = {false}, spare.id
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); tick()
+    local retry = assert(timers[1], "a newly added bag item can need a late link check")
+    panel.menus[1].options[L.FINDER_MODES.all]()
+    ui.Toggle()
+    bag, bagItemID = {}, nil
+    drain()
+    assert(retry.cancelled, "closing the finder cancels the late link check")
+    items[old.id].stats = savedStats
+    print("PASS: bag upgrades, spec changes, target-level scoring, budget, type, minimum gain and per-slot filters")
+end
+
+do
     -- Keep the window open while an equipped comparison and a candidate
     -- arrive after the fallback. Each event must update only its own rows.
     local delayed = offer(40, 700, 40, 0)
@@ -311,7 +684,8 @@ do
     cold[40], cold[old.link] = nil, true
     event("ITEM_DATA_LOAD_RESULT", 40, true)
     event("ITEM_DATA_LOAD_RESULT", 40, true)
-    drain()
+    -- Resolve the equipped item between the event batch and its own fallback.
+    drain(0.15)
     assert(reads==before+1 and panel.rows[1].offer.name == offers[1].name)
     cold[old.link] = nil
     event("ITEM_DATA_LOAD_RESULT", old.id, true)
@@ -332,20 +706,47 @@ do
     local wep = offer(41, 500, 20, 0, 25, 2, "INVTYPE_WEAPONMAINHAND")
     local partner = offer(42, 1, 28, 0, 25, 2, "INVTYPE_SHIELD")
     local two = offer(43, 1, 40, 0, 25, 2, "INVTYPE_2HWEAPON")
-    Enum.TooltipComparisonMethod.WithBagOffHandItem = 3
-    local original = C_TooltipComparison.GetItemComparisonInfo
+    local spare = offer(45, 1, 22, 0, 25, 2, "INVTYPE_SHIELD")
+    local original, comparisons, alreadyPaired = C_TooltipComparison.GetItemComparisonInfo, 0, false
     C_TooltipComparison.GetItemComparisonInfo = function(ref)
+        if ref.hyperlink == partner.link or ref.hyperlink == spare.link then
+            -- The shield competes with the equipped two-hander, just like the main hand.
+            local paired = bag[1]==wep.link or bag[2]==wep.link
+            return {method=paired and method.WithBagMainHandItem or method.Single,
+                item={hyperlink=two.link}, additionalItems={{hyperlink=wep.link}}}
+        end
         if ref.hyperlink ~= wep.link then return original(ref) end
-        local paired = bag[1]==partner.link or bag[2]==partner.link
-        return {method=paired and 3 or 1, item={hyperlink=two.link}, additionalItems={{hyperlink=partner.link}}}
+        comparisons = comparisons + 1
+        local paired = (alreadyPaired or not cold[partner.id]) and (bag[1]==partner.link or bag[2]==partner.link)
+        return {method=paired and method.WithBagOffHandItem or method.Single,
+            item={hyperlink=two.link}, additionalItems={{hyperlink=partner.link}}}
     end
-    bag = {partner.link}
+    bag, cold[partner.id], cold[spare.id] = {partner.link,spare.link}, true, true
     snapshot = {rows={wep, offers[1]}, time=66}
     ui.Refresh(true, false)
     drain()
-    assert(panel.rows[2].offer.gain == 8)
+    local chest, previous = panel.rows[1].offer, comparisons
+    assert(chest.name==offers[1].name and not panel.rows[2].offer)
+    cold[partner.id], cold[spare.id] = nil, nil
+    event("ITEM_DATA_LOAD_RESULT",partner.id,true)
+    event("ITEM_DATA_LOAD_RESULT",partner.id,true)
+    event("ITEM_DATA_LOAD_RESULT",spare.id,true)
+    drain()
+    assert(comparisons==previous+1 and panel.rows[1].offer==chest and panel.rows[2].offer.gain==8,
+        "refresh the weapon once for a burst of partner loads with unchanged links")
+    alreadyPaired, cold[partner.id], cold[partner.link] = true, true, true
+    event("PLAYER_EQUIPMENT_CHANGED")
+    drain()
+    assert(not panel.rows[2].offer)
+    previous = comparisons
+    cold[partner.id], cold[partner.link] = nil, nil
+    event("ITEM_DATA_LOAD_RESULT", partner.id, true)
+    drain()
+    assert(comparisons==previous+1 and panel.rows[2].offer.gain==8,
+        "a weapon waiting for the same bag partner must be scored only once")
     before = reads
-    bag = {offers[1].link, partner.link}
+    local material = offer(44, 1, 0, 0, 1, 1, "")
+    bag = {material.link, partner.link, spare.link}
     event("BAG_UPDATE_DELAYED")
     drain()
     assert(reads == before, "moving a partner and adding unrelated loot must not rescore gear")
@@ -353,6 +754,14 @@ do
     event("BAG_UPDATE_DELAYED")
     drain()
     assert(not panel.rows[2].offer and reads == before+2, "removing a partner must invalidate only hand comparisons")
+    bag = {partner.link}
+    event("BAG_UPDATE_DELAYED")
+    drain()
+    assert(panel.rows[2].offer.gain == 8)
+    bag = {partner.link, wep.link}
+    event("BAG_UPDATE_DELAYED")
+    drain()
+    assert(not panel.rows[2].offer, "a matching hand combination already in bags must not be recommended")
     bag = {partner.link}
     event("BAG_UPDATE_DELAYED")
     drain()

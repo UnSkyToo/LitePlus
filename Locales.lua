@@ -84,6 +84,13 @@ local L = {
     FINDER_VIEW = "查看", FINDER_SPEC = "专精", FINDER_SLOT = "部位", FINDER_QUALITY = "最低品质",
     FINDER_NAME = "装备名称", FINDER_RANGE = "需求等级", FINDER_CAP = "单件上限（金币）",
     FINDER_STAT = "指定属性", FINDER_MIN = "最低数值", FINDER_ANY = "不限", FINDER_RESET = "重置筛选",
+    FINDER_KIND = "护甲 / 武器类型", FINDER_MIN_GAIN = "最低提升（%）", FINDER_LIMIT = "每部位最多",
+    FINDER_AFFORDABLE = "仅显示买得起的", FINDER_HIDE_WORSE = "隐藏性价比较差的",
+    FINDER_MONEY_UNKNOWN = "暂时无法读取当前角色的金币。",
+    FINDER_FORECAST = "预估", FINDER_OWNED = "已有替代",
+    FINDER_FORECAST_STATUS = "%s 扫描 · 按需求等级与当前穿戴比较，未确认届时能否穿戴",
+    FINDER_FORECAST_HINT = "预计在 %d 级时相对当前穿戴的评分变化。按该等级的权重估算，未确认届时能否穿戴。",
+    FINDER_BAG_HINT = "列表按背包中可穿戴的「%s」计算额外提升，物品提示仍与当前穿戴比较。",
     FINDER_LEVEL = "等级", FINDER_PRICE = "扫描一口价", FINDER_GAIN = "评分变化", FINDER_BADGE = "推荐",
     FINDER_BEST = "提升最大", FINDER_VALUE = "性价比最高", FINDER_BOTH = "双优",
     FINDER_LATER = "等级不足", FINDER_UNUSABLE = "无法穿戴", FINDER_UNRATED = "未评分",
@@ -93,7 +100,7 @@ local L = {
     FINDER_PENDING = "部分装备资料尚未就绪",
     FINDER_FIRST = "请在拍卖行完成一次全量扫描，并保持拍卖行开启直到读取结束。",
     FINDER_EMPTY = "没有符合条件的装备。可切换到「全部装备」或重置筛选。",
-    FINDER_INVALID = "请检查等级范围、金币上限和属性数值。",
+    FINDER_INVALID = "请检查等级、价格、属性和提升数值。每部位件数可填 1–99，留空不限。",
     FINDER_NO_LINK = "无法确认完整属性，可在拍卖行搜索此名称。",
     FINDER_SEARCH = "点击在原生拍卖行搜索，购买前请核对属性和当前一口价。",
     FINDER_AWAY = "仅供参考。打开拍卖行后可点击装备搜索当前挂单。",
@@ -250,6 +257,13 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_VIEW, L.FINDER_SPEC, L.FINDER_SLOT, L.FINDER_QUALITY = "View", "Spec", "Slot", "Min. quality"
     L.FINDER_NAME, L.FINDER_RANGE, L.FINDER_CAP = "Item name", "Required level", "Max. gold per item"
     L.FINDER_STAT, L.FINDER_MIN, L.FINDER_ANY, L.FINDER_RESET = "Required stat", "Minimum", "Any", "Reset filters"
+    L.FINDER_KIND, L.FINDER_MIN_GAIN, L.FINDER_LIMIT = "Armor / weapon type", "Min. gain (%)", "Max per slot"
+    L.FINDER_AFFORDABLE, L.FINDER_HIDE_WORSE = "Affordable only", "Hide worse deals"
+    L.FINDER_MONEY_UNKNOWN = "Your current balance is unavailable."
+    L.FINDER_FORECAST, L.FINDER_OWNED = "Estimate", "Bag option"
+    L.FINDER_FORECAST_STATUS = "Scanned %s · Estimates vs. worn gear at the required level. Eligibility unconfirmed."
+    L.FINDER_FORECAST_HINT = "Estimated change at level %d against your current gear, using that level's weights. Future eligibility is unconfirmed."
+    L.FINDER_BAG_HINT = "The list measures extra gain over %s in your bags. The item tooltip compares against equipped gear."
     L.FINDER_LEVEL, L.FINDER_PRICE, L.FINDER_GAIN, L.FINDER_BADGE = "Level", "Scan buyout", "Score change", "Pick"
     L.FINDER_BEST, L.FINDER_VALUE, L.FINDER_BOTH = "Best gain", "Best value", "Both"
     L.FINDER_LATER, L.FINDER_UNUSABLE, L.FINDER_UNRATED = "Later", "Unusable", "Unrated"
@@ -259,7 +273,7 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_PENDING = "Some item data is pending"
     L.FINDER_FIRST = "Complete a full scan at the auction house. Keep it open until reading finishes."
     L.FINDER_EMPTY = "No matching gear. Try All gear or reset the filters."
-    L.FINDER_INVALID = "Check the level range, price cap and stat minimum."
+    L.FINDER_INVALID = "Check the level, price, stat and gain limits. Enter 1–99 items per slot or leave it blank."
     L.FINDER_NO_LINK = "Stats unconfirmed. Search the auction house by name."
     L.FINDER_SEARCH = "Click to search. Check the item's stats and live buyout before purchasing."
     L.FINDER_AWAY = "Snapshot only. Open the auction house to search current listings."
