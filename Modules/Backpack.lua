@@ -95,24 +95,53 @@ local function bagKind(bag)
         end
         return
     end
-    if class == Enum.ItemClass.Quiver then return "quiver", icon end
-    if class == Enum.ItemClass.Container and special[subclass] then return subclass, icon end
-    return bag == Enum.BagIndex.ReagentBag and "reagentBag" or 0, icon
+    local kind = bag == Enum.BagIndex.ReagentBag and "reagentBag" or 0
+    if class == Enum.ItemClass.Quiver then kind = "quiver"
+    elseif class == Enum.ItemClass.Container and special[subclass] then kind = subclass end
+    return kind, icon, slot, id
+end
+
+-- A replacement can have the same capacity. While closed, check equipped IDs
+-- and only query sizes for the backpack, dynamic keyring and empty bag slots.
+local function bagsUnchanged()
+    for bag, info in pairs(snapshot) do
+        if info.slot then
+            local id = GetInventoryItemID("player", info.slot)
+            if issecretvalue(id) or id ~= info.id then return false end
+        else
+            local count = ns.GetBagSize(bag)
+            if issecretvalue(count) or count ~= info.count then return false end
+        end
+    end
+    return true
 end
 
 local function readLayout()
-    local state, groups, byKind = {}, {}, {}
+    local state = snapshot
     for _, bag in ipairs(bags) do
         local count = ns.GetBagSize(bag)
         if issecretvalue(count) or type(count) ~= "number" or (bag == Enum.BagIndex.Backpack and count == 0) then return end
-        local kind, icon = 0
-        if count > 0 then kind, icon = bagKind(bag) end
+        local kind, icon, slot, id = 0
+        if count > 0 then kind, icon, slot, id = bagKind(bag) end
         if kind == nil then return end
-        state[bag] = { count = count, kind = kind }
+        local old = snapshot[bag]
+        if not old or old.count ~= count or old.kind ~= kind or old.icon ~= icon or old.id ~= id then
+            -- Keep the last usable layout intact if a later bag is still loading.
+            if state == snapshot then state = CopyTable(snapshot, true) end
+            state[bag] = { count = count, kind = kind, icon = icon, slot = slot, id = id }
+        end
+    end
+    return state
+end
+
+local function groupBags(state)
+    local groups, byKind = {}, {}
+    for _, bag in ipairs(bags) do
+        local count, kind = state[bag].count, state[bag].kind
         if count > 0 then
             local group = byKind[kind]
             if not group then
-                group = { key = kind, bags = {}, icon = icon, count = 0 }
+                group = { key = kind, bags = {}, icon = state[bag].icon, count = 0 }
                 byKind[kind], groups[#groups + 1] = group, group
             end
             group.bags[#group.bags + 1] = bag
@@ -123,7 +152,7 @@ local function readLayout()
             end
         end
     end
-    return state, groups, byKind
+    return groups, byKind
 end
 
 local function dropPriority(bag, itemFamily, isReagent)
@@ -137,10 +166,19 @@ local function dropPriority(bag, itemFamily, isReagent)
 end
 
 local function firstEmptyButton(bag)
-    for slot = 1, snapshot[bag].count do
-        local occupied = C_Container.HasContainerItem(bag, slot)
-        if not issecretvalue(occupied) and occupied == false then return buttons[bag][slot] end
+    local slots = C_Container.GetContainerFreeSlots(bag)
+    if issecretvalue(slots) or not slots or not canaccesstable(slots) then return end
+    local first, count = nil, snapshot[bag].count
+    for _, slot in ipairs(slots) do
+        if not issecretvalue(slot) and slot >= 1 and slot <= count and (not first or slot < first) then
+            first = slot
+            if first == 1 then break end
+        end
     end
+    if not first then return end
+    -- A background drop must never swap with an occupied slot.
+    local occupied = C_Container.HasContainerItem(bag, first)
+    if not issecretvalue(occupied) and occupied == false then return buttons[bag][first] end
 end
 
 local function dropOnBackground(_, button)
@@ -249,7 +287,8 @@ local function getSection(group)
     return section
 end
 
-local function layout(state, groups, byKind)
+local function layout(state)
+    local groups, byKind = groupBags(state)
     wipe(layoutButtons)
     for key, section in pairs(window.Sections) do
         section.frame:Hide()
@@ -444,25 +483,24 @@ local function updateControls()
     window.CurrencyButton:SetEnabled(enabled)
 end
 
+local function updateContents()
+    window:SetScript("OnUpdate", nil)
+    updateControls()
+    updateItems()
+    updateMoney()
+end
+
 refresh = function()
     events:SetScript("OnUpdate", nil)
     if not active or not window then return false end
-    updateControls()
-    local state, groups, byKind = readLayout()
+    local state = readLayout()
     if not state then window:Hide(); return false end
-    for _, bag in ipairs(bags) do
-        local old = snapshot[bag]
-        if not old or state[bag].count ~= old.count or state[bag].kind ~= old.kind then layoutReady = false end
-    end
+    if state ~= snapshot then layoutReady = false end
     if not layoutReady then
         if InCombatLockdown() then window:Hide(); return false end
-        layout(state, groups, byKind)
+        layout(state)
     end
-    if window:IsShown() then
-        window:SetScript("OnUpdate", nil)
-        updateItems()
-        updateMoney()
-    end
+    if window:IsShown() then updateContents() end
     return true
 end
 
@@ -592,7 +630,8 @@ local function createWindow()
         else
             applySearch()
         end
-        refresh()
+        -- The opening action has already checked and prepared the layout.
+        updateContents()
         updateBagHighlights()
     end)
     window:SetScript("OnHide", function()
@@ -706,7 +745,8 @@ events:SetScript("OnEvent", function(_, event, id, success)
         if not next(requestedItems) then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
         if not issecretvalue(success) and success then queueRefresh() end
     else
-        if event == "BAG_CONTAINER_UPDATE" or event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then layoutReady = false end
+        if event == "BAG_UPDATE_DELAYED" and layoutReady and not window:IsShown() and bagsUnchanged() then return end
+        if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then layoutReady = false end
         if event == "PLAYER_ENTERING_WORLD" and window then updateTitle() end
         queueRefresh()
     end

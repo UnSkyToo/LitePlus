@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The unified backpack checks each bag once when opening and reuses its layout during routine item updates.
 - The unified backpack and bank now keep their search text and results in sync, whichever window you open first.
 - Auction price updates refresh only tooltips for the affected items. Closing the auction house releases temporary price tracking data and keeps saved quotes.
 - The leveling window sorts quest details when you first view a zone's list.
