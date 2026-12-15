@@ -5,7 +5,7 @@ ns.GearFinder = finder
 
 local PAGE_SIZE = 10
 local window, launcher, snapshot, rows, results, page, level, changeTimer
-local opened, scanning, resetting, pending
+local opened, scanning, resetting, pending, inputPending
 local filters = { mode = "picks", spec = 1 }
 local modes = { "picks", "upgrades", "usable", "future", "all" }
 
@@ -27,9 +27,7 @@ local function showTip(button)
         GameTooltip:SetText(row.name)
         GameTooltip:AddLine(L.FINDER_NO_LINK, 1, 0.82, 0, true)
     end
-    if row.future and row.gain then
-        GameTooltip:AddLine(L.FINDER_FORECAST_HINT:format(row.level), 1, 0.82, 0, true)
-    elseif row.alternative then
+    if row.alternative then
         GameTooltip:AddLine(L.FINDER_BAG_HINT:format(row.alternative), 1, 0.82, 0, true)
     end
     if row.best or row.value then GameTooltip:AddLine(L.FINDER_PICKS_HINT, 0.8, 0.8, 0.8, true) end
@@ -92,8 +90,7 @@ local function displayPage(number)
             button.price:SetText(GetMoneyString(math.floor(row.price), true))
             button.gain:SetText(gainText(row))
             local pick = row.best and (row.value and L.FINDER_BOTH or L.FINDER_BEST) or (row.value and L.FINDER_VALUE)
-            if row.future and row.gain then pick = L.FINDER_FORECAST
-            elseif row.alternative and row.gain <= 0 then pick = L.FINDER_OWNED end
+            if row.alternative and row.gain <= 0 then pick = L.FINDER_OWNED end
             button.pick:SetText(pick or "")
             if button:IsMouseOver() then showTip(button) end
         end
@@ -111,14 +108,18 @@ end
 local function filter(keepPage)
     if not rows or resetting then return end
     if changeTimer then changeTimer:Cancel(); changeTimer = nil end
+    if inputPending then keepPage, inputPending = false, nil end
     local name = window.name:GetText()
     filters.name = name ~= "" and name:lower() or nil
     local low, high = input(window.minLevel, 60), input(window.maxLevel, 60)
     local gold, minimum = input(window.gold, 99999999), input(window.minimum, 999999)
-    local minGain, limit = input(window.minGain, 99999), input(window.limit, 99)
+    local future = filters.mode == "future"
+    window.gainLabel:SetShown(not future)
+    window.minGain:SetShown(not future)
+    local minGain
+    if not future then minGain = input(window.minGain, 99999) end
     local invalid = low == false or high == false or gold == false or minimum == false
-        or minGain == false or limit == false or (limit and (limit < 1 or limit % 1 ~= 0))
-        or (low and high and low > high) or (minimum and minimum <= 0)
+        or minGain == false or (low and high and low > high) or (minimum and minimum <= 0)
     local affordable = window.affordable:GetChecked()
     local money = affordable and GetMoney()
     local noMoney = affordable and (issecretvalue(money) or type(money) ~= "number" or money < 0)
@@ -129,11 +130,14 @@ local function filter(keepPage)
         filters.minLevel, filters.maxLevel, filters.minimum = low, high, minimum
         filters.price = gold and math.floor(gold * 10000 + 0.5)
         if affordable then filters.price = math.min(money, filters.price or money) end
-        filters.minGain, filters.limit, filters.hideWorse = minGain, limit, window.hideWorse:GetChecked()
-        results, upgrades = gear.Filter(rows, filters, level)
+        filters.minGain = minGain
+        if filters.stat and (future or filters.mode == "all" and (minGain or 0) == 0) and gear.LoadBrowseStats() then
+            pending = true
+        end
+        results, upgrades = gear.Filter(rows, filters)
     end
     local stamp = date("%m-%d %H:%M", snapshot.time)
-    local status = filters.mode == "future" and L.FINDER_FORECAST_STATUS:format(stamp)
+    local status = future and L.FINDER_FUTURE_STATUS:format(stamp)
         or L.FINDER_SNAPSHOT:format(stamp, #rows, upgrades)
     if snapshot.partial then status = status .. "  |cffffa040" .. L.FINDER_PARTIAL .. "|r" end
     if pending then status = status .. "  " .. L.FINDER_PENDING end
@@ -145,9 +149,22 @@ local function filter(keepPage)
     displayPage(keepPage and page or 1)
 end
 
+local function scheduleFilter(keepPage)
+    if resetting or not rows or not window:IsShown() then return end
+    -- A pending edit already includes the latest rows. Keep its shorter delay.
+    if keepPage and inputPending then return end
+    if changeTimer then changeTimer:Cancel() end
+    inputPending = not keepPage
+    changeTimer = C_Timer.NewTimer(keepPage and 0.4 or 0.15, function()
+        changeTimer = nil
+        filter(keepPage)
+    end)
+end
+
 local function stop()
     gear.Cancel()
     if changeTimer then changeTimer:Cancel(); changeTimer = nil end
+    inputPending = nil
 end
 
 local function rebuild()
@@ -189,14 +206,10 @@ local function rebuild()
             table.sort(window.kinds)
             window.kind:GenerateMenu()
         end
-        filter(updating)
+        -- Show the first and final results immediately. Merge intermediate
+        -- item loads so a burst only needs one pass through the full list.
+        if updating and waiting then scheduleFilter(true) else filter(updating) end
     end)
-end
-
-local function scheduleFilter()
-    if resetting or not rows or not window:IsShown() then return end
-    if changeTimer then changeTimer:Cancel() end
-    changeTimer = C_Timer.NewTimer(0.15, function() changeTimer = nil; filter() end)
 end
 
 local function label(parent, text, x, y, width, font, align)
@@ -226,7 +239,7 @@ local function edit(x, y, width, length, searchBox)
     box:SetMaxLetters(length)
     box:SetScript("OnEnterPressed", function(self) self:ClearFocus(); filter() end)
     box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    box:HookScript("OnTextChanged", scheduleFilter)
+    box:HookScript("OnTextChanged", function() scheduleFilter(false) end)
     return box
 end
 
@@ -250,25 +263,13 @@ local function dropdown(field, title, x, y, width, values, labels, any)
     return menu
 end
 
-local function check(x, width, text)
-    local box = CreateFrame("CheckButton", nil, window, "UICheckButtonTemplate")
-    box:SetPoint("TOPLEFT", x, -144)
-    box:SetSize(24, 24)
-    box:SetHitRectInsets(0, -width, 0, 0)
-    label(box, text, 25, 6, width, "GameFontHighlightSmall")
-    box:SetScript("OnClick", function() filter() end)
-    return box
-end
-
 local function reset()
     resetting = true
     filters = { mode = filters.mode, spec = filters.spec }
-    for _, box in ipairs({window.name, window.minLevel, window.maxLevel, window.gold, window.minimum,
-        window.minGain, window.limit}) do
+    for _, box in ipairs({window.name, window.minLevel, window.maxLevel, window.gold, window.minimum, window.minGain}) do
         box:SetText("")
     end
     window.affordable:SetChecked(false)
-    window.hideWorse:SetChecked(false)
     for _, menu in ipairs(window.menus) do menu:GenerateMenu() end
     resetting = false
     filter()
@@ -313,15 +314,17 @@ local function build(profiles)
     dropdown("stat", L.FINDER_STAT, 307, 81, 195, gear.stats, L.FINDER_STATS, true)
     label(window, L.FINDER_MIN, 519, 81, 95)
     window.minimum = edit(520, 98, 77, 6)
-    button(window, L.FINDER_RESET, 620, 98, 121, reset)
     window.kinds = {}
-    window.kind = dropdown("kind", L.FINDER_KIND, 14, 131, 187, window.kinds, window.kinds, true)
-    label(window, L.FINDER_MIN_GAIN, 220, 131, 115)
-    window.minGain = edit(221, 148, 97, 6)
-    label(window, L.FINDER_LIMIT, 344, 131, 100)
-    window.limit = edit(345, 148, 77, 2)
-    window.affordable = check(442, 107, L.FINDER_AFFORDABLE)
-    window.hideWorse = check(583, 139, L.FINDER_HIDE_WORSE)
+    window.kind = dropdown("kind", L.FINDER_KIND, 14, 131, 288, window.kinds, window.kinds, true)
+    window.gainLabel = label(window, L.FINDER_MIN_GAIN, 312, 131, 119)
+    window.minGain = edit(313, 148, 110, 6)
+    window.affordable = CreateFrame("CheckButton", nil, window, "UICheckButtonTemplate")
+    window.affordable:SetPoint("TOPLEFT", 440, -146)
+    window.affordable:SetSize(24, 24)
+    window.affordable:SetHitRectInsets(0, -140, 0, 0)
+    label(window.affordable, L.FINDER_AFFORDABLE, 25, 6, 140, "GameFontHighlightSmall")
+    window.affordable:SetScript("OnClick", function() filter() end)
+    button(window, L.FINDER_RESET, 620, 148, 121, reset)
     window.status = label(window, "", 20, 184, 720, "GameFontHighlight")
     label(window, L.FINDER_SLOT, 21, 210, 85)
     label(window, L.FINDER_NAME, 138, 210, 200)
@@ -369,7 +372,6 @@ local function build(profiles)
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("PLAYER_MONEY")
         self:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-        self:RegisterEvent("SKILL_LINES_CHANGED")
         self:RegisterUnitEvent("UNIT_LEVEL", "player")
         self.hint:SetText(opened and L.FINDER_SEARCH or L.FINDER_AWAY)
         rebuild()

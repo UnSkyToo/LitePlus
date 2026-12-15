@@ -11,7 +11,7 @@ lua GearWeightSource/check-tooltips.lua
 
 These cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
-The Gear Finder replay also covers better items in bags, partially readable bags, changes to the player's balance, per-slot caps and value picks. It checks forecast ranking and comparisons across leveling brackets and at level 60.
+The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh.
 
 Weapon cases include fixed and flexible one-handers, dual wielding with identical links, GUID-based comparisons, empty slots, two-handed swaps and Blizzard's bag partners. The simulated clock runs timers in deadline order to check late links, a single success event before metadata is ready, overlapping retries, duplicate notifications and cancellation on close.
 

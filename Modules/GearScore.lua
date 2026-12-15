@@ -256,11 +256,10 @@ end
 
 -- Return the candidate's slot and the primary worn item's slot. The paired
 -- item, when present, takes the opposite hand on its side of the comparison.
-local function comparisonHands(hand, equipped, info, pair, knownSlot)
+local function comparisonHands(hand, equipped, info, pair)
     local how = info.method
     if how == method.WithBagMainHandItem then return OFF, MAIN end
     if how == method.WithBagOffHandItem then return MAIN, MAIN end
-    if knownSlot then return knownSlot, knownSlot end
     if how == method.Single and not hand.flexible then
         return hand.slot, equipped.hand and equipped.hand.twoHanded and MAIN or hand.slot
     end
@@ -280,59 +279,28 @@ local function empty(slot)
     return not issecretvalue(exists) and exists == false
 end
 
-local function oneHandedMain(link)
-    local loc = select(4, C_Item.GetItemInfoInstant(link))
-    if issecretvalue(loc) then return false end
-    if not loc then return false, link end
-    local hand = hands[loc]
-    return hand and hand.slot == MAIN and not hand.twoHanded
-end
-
 local function emptySlot(slot)
     if slot == OFF then
         if not empty(OFF) then return false end
         local main, pending = equippedLink(MAIN)
         if not main then return false, pending end
-        return oneHandedMain(main)
+        local loc = select(4, C_Item.GetItemInfoInstant(main))
+        if issecretvalue(loc) then return false end
+        if not loc then return false, main end
+        local hand = hands[loc]
+        return hand and hand.slot == MAIN and not hand.twoHanded
     end
     if slot == MAIN then return empty(MAIN) and empty(OFF) end
     return empty(slot) or ((slot == 11 or slot == 13) and empty(slot + 1))
 end
 
--- Higher-level gear may lack a native comparison. Only infer unambiguous
--- replacements, including both equipped hands when previewing a two-hander.
-local function previewComparison(slot, candidate)
-    if slot == 11 or slot == 13 then return end
-    local link, pending = equippedLink(slot)
-    if not link then return nil, pending end
-    local info = { method = method.Single, item = { hyperlink = link } }
-    local hand = candidate.hand
-    if hand and hand.twoHanded then
-        local other, missing = equippedLink(OFF)
-        if other == nil then return nil, missing end
-        info.method = method.WithBothHands
-        info.additionalItems = other and { { hyperlink = other } } or {}
-    elseif hand and slot == MAIN then
-        local single, missing = oneHandedMain(link)
-        if not single then return nil, missing end
-        if hand.flexible and equippedLink(OFF) ~= false then return end
-    end
-    return info
-end
-
-local function compare(candidate, guid, overrideItemLevel, class, level, gains, previewSlot, carried)
+local function compare(candidate, guid, overrideItemLevel, class, level, gains, carried)
     local profiles = ns.GearWeights[class]
     if not profiles then return end
     local comparison = guid and { guid = guid } or { hyperlink = candidate.link }
     comparison.overrideItemLevel = overrideItemLevel
     local info = C_TooltipComparison.GetItemComparisonInfo(comparison)
     if issecretvalue(info) then return end
-    local knownSlot = not info and previewSlot
-    if knownSlot then
-        local missing
-        info, missing = previewComparison(knownSlot, candidate)
-        if missing then return nil, missing end
-    end
     if not info then return { noComparison = true } end
     if not readable(info) or issecretvalue(info.method) then return end
     local equipped, pending = readComparison(info.item, gains ~= nil)
@@ -351,7 +319,7 @@ local function compare(candidate, guid, overrideItemLevel, class, level, gains, 
     local hand = candidate.hand
     local newSlot, oldSlot, identical
     if hand then
-        newSlot, oldSlot, pending, identical = comparisonHands(hand, equipped, info, pair, knownSlot)
+        newSlot, oldSlot, pending, identical = comparisonHands(hand, equipped, info, pair)
         if not newSlot and not (carried and identical and hand.flexible and how == method.Single) then
             return nil, gains and pending
         end
@@ -411,8 +379,8 @@ function gearScore.Compare(link, guid, overrideItemLevel)
     if candidate then return compare(candidate, guid, overrideItemLevel, class, level) end
 end
 
-function gearScore.CompareOffer(candidate, class, level, gains, slot, future, carried)
-    local changes, pending = compare(candidate, nil, nil, class, level, gains, future and slot, carried)
+function gearScore.CompareOffer(candidate, class, level, gains, slot, carried)
+    local changes, pending = compare(candidate, nil, nil, class, level, gains, carried)
     if not changes or not changes.noComparison then return changes, pending end
     -- Only the finder scores a confirmed empty slot. There is no percentage baseline.
     local free, missing = emptySlot(slot)

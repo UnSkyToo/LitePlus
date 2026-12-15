@@ -91,7 +91,7 @@ end
 
 -- Keep all named offers searchable, but never infer a roll's stats from the
 -- generic item ID. A second return value identifies data still loading.
-local function evaluate(offer, class, level, carried)
+local function evaluate(offer, class, level, carried, browseStats)
     local _, _, subtype, loc, icon, classID, subID = C_Item.GetItemInfoInstant(offer.id)
     if issecretvalue(loc) then return end
     if not loc then return nil, offer.id end
@@ -125,15 +125,14 @@ local function evaluate(offer, class, level, carried)
     elseif not carried then return row end
     local missing
     if row.level and row.level <= level then row.usable, missing = wearable(offer.id, link) end
-    if carried and not row.usable then return row, missing end
+    -- Browsing needs only the listing until the player requests a stat filter.
+    if not row.usable and (carried or not browseStats) then return row, missing end
     local candidate, pendingStats = gearScore.ReadOffer(link)
     if not candidate then return row, pendingStats or missing end
     row.stats, row.dps = candidate.stats, candidate.dps
-    if not row.usable and not (row.future and row.level <= 60) then return row, missing end
-    -- Forecast both sides with the same weights, without asserting future eligibility.
-    local scoreLevel = row.future and row.level or level
+    if not row.usable then return row, missing end
     local gains = {}
-    local changes, pending = gearScore.CompareOffer(candidate, class, scoreLevel, gains, slot, row.future, carried)
+    local changes, pending = gearScore.CompareOffer(candidate, class, level, gains, slot, carried)
     if pending then return row, pending end
     if changes and changes.slot then row.slot = changes.slot end
     if changes and changes.bothHands then row.bothHands = true end
@@ -195,47 +194,64 @@ local function bagGear()
     return items, table.concat(hands, "\n"), incomplete
 end
 
-function gear.BagsChanged()
-    if not job then return end
-    local current, hands, incomplete = bagGear()
-    local statusChanged = incomplete ~= job.incomplete
-    local changed = {}
-    for link in pairs(job.bags) do
-        if not current[link] then changed[link] = true end
+-- Changes are merged by index before the next batch. Bag links and numeric
+-- auction indices share one queue, including affected weapon combinations.
+local function enqueue(index)
+    if not job.queued[index] then
+        job.queued[index] = true
+        job.queue[#job.queue + 1] = index
     end
-    for link in pairs(current) do
-        if not job.bags[link] then changed[link] = true end
-    end
-    job.bags, job.incomplete = current, incomplete
-    if hands ~= job.partners then
-        job.partners = hands
-        job.refreshHands = true
-    end
-    job.queue(changed, statusChanged or job.refreshHands)
 end
 
-local function deferCheck(state, group)
-    group.retryAt = GetTime() + 1
-    state.checkPending = true
+function gear.BagsChanged()
+    if not job then return end
+    job.refreshBags = true
+    job.schedule()
+end
+
+local function collectBags()
+    local bags, partners, incomplete = bagGear()
+    local changed = incomplete ~= job.incomplete
+    for link in pairs(job.bags) do
+        if not bags[link] then enqueue(link) end
+    end
+    for link in pairs(bags) do
+        if not job.bags[link] then enqueue(link) end
+    end
+    if partners ~= job.partners then job.refreshHands = true end
+    job.bags, job.partners, job.incomplete = bags, partners, incomplete
+    return changed
+end
+
+-- Only an explicit stat search needs the attributes of unwearable listings.
+function gear.LoadBrowseStats()
+    if not job or job.browseStats then return end
+    job.browseStats = true
+    for index, position in pairs(job.positions) do
+        local row = job.result[position]
+        if row.link and not row.usable then enqueue(index) end
+    end
+    if #job.queue > 0 then job.schedule(); return true end
+end
+
+local function queueItem(id, group, retry)
+    if job.bags["pending:" .. id] then job.refreshBags = true end
+    if group.partner then
+        local ready = not retry or C_Item.IsItemDataCachedByID(id)
+        if not issecretvalue(ready) and ready then job.refreshHands = true end
+    end
+    for index in pairs(group.rows) do enqueue(index) end
+    job.schedule()
 end
 
 function gear.ItemLoaded(id, success)
     if not job or not number(id) or issecretvalue(success) or success ~= true then return end
-    -- The bag link can appear just after the notification. Read the bags once
-    -- in the next batch, even if several items finish loading together.
-    if job.incomplete or job.bags["pending:" .. id] then job.refreshBags = true end
     local group = job.waiting[id]
     if group then
-        -- A success can precede usable metadata. Give this ID one last check
-        -- after the notification, even if an older timer is about to fire.
-        if not group.notified then
-            group.notified = true
-            deferCheck(job, group)
-        end
-        job.queueGroup(group)
-    elseif job.refreshBags then
-        job.queue({}, true)
-    end
+        -- The event can precede the link or stats. Move only this item's check.
+        group.due = GetTime() + 1
+        queueItem(id, group)
+    elseif job.incomplete or job.bags["pending:" .. id] then gear.BagsChanged() end
 end
 
 function gear.Cancel()
@@ -244,156 +260,130 @@ function gear.Cancel()
     job = nil
 end
 
--- Scoring never runs on the scan event. A session may have many thousands
--- of variants; limit both work per tick and the time spent on a slow item.
+-- A single delayed check per outstanding load, without polling or resending.
+local function recheck(state)
+    if job ~= state then return end
+    state.retry = nil
+    local now, nextAt = GetTime()
+    for id, group in pairs(state.waiting) do
+        if group.due and group.due <= now then
+            group.due = nil
+            queueItem(id, group, true)
+        elseif group.due and (not nextAt or group.due < nextAt) then
+            nextAt = group.due
+        end
+    end
+    if state.incomplete then gear.BagsChanged() end
+    if nextAt then state.retry = C_Timer.NewTimer(nextAt - now, state.recheck) end
+end
+
+local function waitForItem(index, need, partner)
+    local id = need
+    if type(need) == "string" then
+        id = C_Item.GetItemInfoInstant(need)
+        if not issecretvalue(id) and (not id or id == 0) then
+            id = linkItemID(need)
+            need = id
+        end
+    end
+    if not number(id) or id == 0 then id = nil end
+    local previous = job.missing[index]
+    if id == previous then return end
+    if previous then
+        local rows = job.waiting[previous].rows
+        rows[index] = nil
+        if not next(rows) then job.waiting[previous] = nil end
+    end
+    job.missing[index] = id
+    if not id then return end
+    local group = job.waiting[id]
+    if group then
+        group.rows[index] = true
+        if partner then group.partner = true end
+    else
+        job.waiting[id] = { rows = { [index] = true }, partner = partner, due = GetTime() + 1 }
+        C_Item.RequestLoadItemDataByID(need)
+    end
+end
+
+local function update(index)
+    local carried = type(index) == "string"
+    local offer = carried and job.bags[index] or job.source[index]
+    local row, need
+    if offer then row, need = evaluate(offer, job.class, job.level, carried, job.browseStats) end
+    local result = job.result
+    if carried then
+        if row then row.pending = need ~= nil end
+        result.owned[index] = row
+    elseif row then
+        local position = job.positions[index] or #result + 1
+        job.positions[index], result[position] = position, row
+        if row.kind then result.kinds[row.kind] = true end
+    elseif job.positions[index] then
+        local position = job.positions[index]
+        result[position] = { slot = result[position].slot, name = offer.name, price = offer.price }
+    end
+    if row and row.usable and row.hand then job.hands[index] = true
+    elseif not offer then job.hands[index] = nil end
+    waitForItem(index, need, carried and offer and offer.link and row and row.hand and not row.hand.twoHanded)
+end
+
 function gear.Evaluate(snapshot, class, level, onProgress, onDone)
     gear.Cancel()
     gearScore.InvalidateEquipment()
     local bags, partners, incomplete = bagGear()
-    local state = { waiting = {}, hands = {}, bags = bags, partners = partners, incomplete = incomplete }
+    local state = {
+        source = snapshot.rows, class = class, level = level, result = { owned = {}, kinds = {} }, positions = {},
+        bags = bags, partners = partners, incomplete = incomplete, hands = {},
+        queue = {}, queued = {}, missing = {}, waiting = {},
+    }
     job = state
-    local source, result, positions = snapshot.rows, { owned = {}, kinds = {} }, {}
-    local missing, queue, queued = {}, {}, {}
-    local cursor, initial, lastIncomplete = 1, true, incomplete
-
-    -- One timer serves all outstanding IDs. Consuming a deadline never
-    -- requests the item again or schedules another check for the same load.
-    local function recheck()
-        state.retry = nil
-        if job ~= state then return end
-        local now, nextAt = GetTime()
-        local checkBags = state.incomplete
-        for id, group in pairs(state.waiting) do
-            local due = group.retryAt
-            if due and due <= now then
-                group.retryAt = nil
-                if state.bags["pending:" .. id] then checkBags = true end
-                state.queueGroup(group, id)
-            elseif due and (not nextAt or due < nextAt) then
-                nextAt = due
-            end
-        end
-        if checkBags then gear.BagsChanged() end
-        if nextAt then state.retry = C_Timer.NewTimer(nextAt - now, recheck) end
-    end
-
-    local function update(index)
-        -- Bag links and numeric auction indices share the bounded work queue.
-        local carried = type(index) == "string"
-        local offer = carried and state.bags[index] or source[index]
-        local row, need
-        if offer then row, need = evaluate(offer, class, level, carried) end
-        if row and row.hand then state.hands[index] = true
-        elseif not offer then state.hands[index] = nil end
-        local position = positions[index]
-        if carried then
-            if row then row.pending = need ~= nil end
-            result.owned[index] = row
-        elseif row then
-            position = position or #result + 1
-            positions[index], result[position] = position, row
-            if row.kind then result.kinds[row.kind] = true end
-        elseif position then
-            -- Do not leave an old gain visible while a bag item is loading.
-            result[position] = { slot = result[position].slot, name = offer.name, price = offer.price }
-        end
-
-        -- Comparisons can be waiting for the equipped or paired item instead.
-        local id = need
-        if type(need) == "string" then
-            id = C_Item.GetItemInfoInstant(need)
-            if not issecretvalue(id) and (not id or id == 0) then
-                id = linkItemID(need)
-                need = id
-            end
-        end
-        if not number(id) or id == 0 then id = nil end
-        local previous = missing[index]
-        if id == previous then return end
-        if previous then
-            local rows = state.waiting[previous].rows
-            rows[index] = nil
-            if not next(rows) then state.waiting[previous] = nil end
-        end
-        missing[index] = id
-        if not id then return end
-        local group = state.waiting[id]
-        local first = not group
-        if first then
-            group = { rows = {} }
-            state.waiting[id] = group
-            deferCheck(state, group)
-        end
-        group.rows[index] = true
-        if carried and offer.link and row and row.hand and not row.hand.twoHanded then group.partner = true end
-        if first then C_Item.RequestLoadItemDataByID(need) end
-    end
-
+    function state.recheck() recheck(state) end
+    local cursor, initial = 1, true
     local function step()
         if job ~= state then return end
         if state.refreshBags then
             state.refreshBags = nil
-            gear.BagsChanged()
-            -- An unidentified slot can get unrelated load events. Do not
-            -- refilter the auction list if the bag contents and status match.
-            if not initial and #queue == 0 and not state.refreshHands and state.incomplete == lastIncomplete then
+            local changed = collectBags()
+            if not changed and not initial and not state.refreshHands and #state.queue == 0 then
                 state.timer = nil
                 return
             end
         end
-        -- Merge pairing changes with direct dependencies before scoring. A
-        -- weapon waiting on its chosen partner must enter this batch only once.
         if state.refreshHands then
             state.refreshHands = nil
-            state.queue(state.hands)
+            for index in pairs(state.hands) do enqueue(index) end
         end
-        local started = debugprofilestop()
+        local started, total = debugprofilestop(), #state.source
         for _ = 1, 100 do
-            local index = table.remove(queue)
+            local index = table.remove(state.queue)
             if index then
-                queued[index] = nil
-            elseif cursor <= #source then
-                index = cursor
-                cursor = cursor + 1
+                state.queued[index] = nil
+            elseif cursor <= total then
+                index, cursor = cursor, cursor + 1
             else
                 break
             end
             update(index)
             if debugprofilestop() - started >= 4 then break end
         end
-        if cursor <= #source or #queue > 0 then
+        if cursor <= total or #state.queue > 0 then
             state.timer = C_Timer.NewTimer(0.01, step)
-            if initial then onProgress(cursor - 1, #source) end
+            if initial then onProgress(cursor - 1, total) end
             return
         end
         state.timer = nil
-        if not state.retry and ((state.checkPending and next(state.waiting)) or (initial and state.incomplete)) then
-            state.retry = C_Timer.NewTimer(1, recheck)
+        if not state.retry and (next(state.waiting) or (initial and state.incomplete)) then
+            state.retry = C_Timer.NewTimer(1, state.recheck)
         end
-        state.checkPending = nil
-        initial, lastIncomplete = false, state.incomplete
-        onDone(result, state.incomplete or next(missing) ~= nil)
+        initial = false
+        onDone(state.result, state.incomplete or next(state.waiting) ~= nil)
     end
-    function state.queue(indices, refresh)
-        for index in pairs(indices) do
-            if not queued[index] then
-                queued[index] = true
-                queue[#queue + 1] = index
-            end
-        end
-        if not state.timer and (#queue > 0 or refresh) then state.timer = C_Timer.NewTimer(0.05, step) end
-    end
-    function state.queueGroup(group, retryID)
-        if group.partner then
-            -- A timer can fire while the partner is still uncached. Only its
-            -- direct dependents need that check until the load completes.
-            local ready = not retryID or C_Item.IsItemDataCachedByID(retryID)
-            if not issecretvalue(ready) and ready then state.refreshHands = true end
-        end
-        state.queue(group.rows)
+    function state.schedule()
+        if not state.timer then state.timer = C_Timer.NewTimer(0.05, step) end
     end
     state.timer = C_Timer.NewTimer(0, step)
-    state.queue(state.bags)
+    for link in pairs(bags) do enqueue(link) end
 end
 
 local function amount(row, stat)
@@ -404,14 +394,14 @@ local function amount(row, stat)
     return stats[stat]
 end
 
-local function matches(row, f, level)
-    if f.mode == "future" and (not row.level or row.level <= level) then return false end
+local function matches(row, f)
+    if f.mode == "future" and not row.future then return false end
     if f.mode == "usable" and not row.usable then return false end
     if f.slot and row.slot ~= f.slot then return false end
     if f.kind and row.kind ~= f.kind then return false end
     if f.name and not row.name:lower():find(f.name, 1, true) then return false end
     if f.price and row.price > f.price then return false end
-    if f.minGain and f.minGain > 0 then
+    if f.mode ~= "future" and f.minGain and f.minGain > 0 then
         -- A positive upgrade into an empty or zero-score slot has no percentage.
         if not row.gain or row.gain <= 0 or (row.percent and row.percent + 1e-9 < f.minGain) then return false end
     end
@@ -422,30 +412,13 @@ local function matches(row, f, level)
     return true
 end
 
-local function isUpgrade(row)
-    return row.usable and row.gain and row.gain > 0 or false
-end
-
-local function forecastLevel(row)
-    return row.future and row.level or 0
-end
-
-local function rank(a, b)
-    -- In All gear, keep today's upgrades ahead of estimates.
-    local currentA, currentB = isUpgrade(a), isUpgrade(b)
-    if currentA ~= currentB then return currentA end
+local function order(a, b)
+    local levelA, levelB = a.future and a.level or 0, b.future and b.level or 0
+    if levelA ~= levelB then return levelA < levelB end
     local left, right = a.gain or -math.huge, b.gain or -math.huge
     if left ~= right then return left > right end
     if a.price ~= b.price then return a.price < b.price end
-    local levelA, levelB = forecastLevel(a), forecastLevel(b)
-    if levelA ~= levelB then return levelA < levelB end
     return a.name < b.name
-end
-
-local function order(a, b)
-    local levelA, levelB = forecastLevel(a), forecastLevel(b)
-    if levelA ~= levelB then return levelA < levelB end
-    return rank(a, b)
 end
 
 -- A two-hand swap competes with either hand. Independent one-hand swaps
@@ -493,10 +466,10 @@ local function bagAlternatives(rows, spec)
 end
 
 local function compareOwned(row, spec, best, pending)
-    row.gain = row.gains and row.gains[spec]
+    row.gain = row.gains[spec]
     row.percent = row.changes and row.changes[spec]
     row.alternative = nil
-    if not row.usable or not row.gain then return end
+    if not row.gain then return end
     if pending then
         row.gain, row.percent = nil, nil
     elseif best then
@@ -512,47 +485,21 @@ local function compareOwned(row, spec, best, pending)
     end
 end
 
--- In descending gain order, a weaker upgrade must improve the cost per
--- point. Future estimates are comparable only at the same required level.
-local function appendGroup(group, filters, results, value)
-    local limit = filters.limit or #group
-    -- Select by gain first, then display the retained forecasts in level order.
-    local capped = #group > limit
-    table.sort(group, capped and rank or order)
-    local count, cheapest = 0, {}
-    local selected = capped and {} or results
-    for _, row in ipairs(group) do
-        if count >= limit then break end
-        local level = forecastLevel(row)
-        local cost = row.gain and row.gain > 0 and row.price / row.gain
-        if not filters.hideWorse or not cost or cost < (cheapest[level] or math.huge) then
-            if cost then cheapest[level] = cost end
-            -- Reserve one of the available places for the value pick.
-            local chosen = limit > 1 and count == limit - 1 and value or row
-            selected[#selected + 1] = chosen
-            if chosen == value then value = nil end
-            count = count + 1
-        end
-    end
-    if capped then
-        table.sort(selected, order)
-        for _, row in ipairs(selected) do results[#results + 1] = row end
-    end
-end
-
 -- Recompute both picks inside the filtered set. A nearly free but negligible
 -- gain should not win over every meaningful upgrade for the slot.
-function gear.Filter(rows, filters, level)
+function gear.Filter(rows, filters)
     local groups, results, upgrades = {}, {}, 0
     local spec = filters.spec
     local picks = filters.mode == "picks"
     local alternatives, pending = bagAlternatives(rows, spec)
     for _, row in ipairs(rows) do
-        local slot = row.bothHands and "hands" or row.slot
-        compareOwned(row, spec, alternatives[slot], pending[slot])
-        row.best, row.value = nil, nil
-        local upgrade = isUpgrade(row)
-        if (upgrade or (not picks and filters.mode ~= "upgrades")) and matches(row, filters, level) then
+        if row.gains then
+            local slot = row.bothHands and "hands" or row.slot
+            compareOwned(row, spec, alternatives[slot], pending[slot])
+            row.best, row.value = nil, nil
+        end
+        local upgrade = row.usable and row.gain and row.gain > 0
+        if (upgrade or (not picks and filters.mode ~= "upgrades")) and matches(row, filters) then
             local group = groups[row.slot]
             if not group then group = {}; groups[row.slot] = group end
             group[#group + 1] = row
@@ -578,10 +525,13 @@ function gear.Filter(rows, filters, level)
                 value.value = true
                 if picks then
                     results[#results + 1] = best
-                    if value ~= best and filters.limit ~= 1 then results[#results + 1] = value end
+                    if value ~= best then results[#results + 1] = value end
                 end
             end
-            if not picks then appendGroup(group, filters, results, value) end
+            if not picks then
+                table.sort(group, order)
+                for _, row in ipairs(group) do results[#results + 1] = row end
+            end
         end
     end
     return results, upgrades

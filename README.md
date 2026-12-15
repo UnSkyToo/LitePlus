@@ -129,16 +129,14 @@ A two-handed weapon in your bags competes with upgrades for either hand. When ei
 
 If both equipped weapons have the same link and Blizzard cannot distinguish them, Gear Finder checks a usable one-handed weapon in your bags in each hand separately. A two-handed offer must beat the better of those two swaps. When bag upgrades tie, the finder prefers one that replaces the same slot or pair of slots as the offer.
 
-While the window is open, Gear Finder groups item loads by ID and refreshes the affected comparisons together. If the full link or stats are still missing after a successful load, it checks that item once more after a short delay. A potential bag upgrade holds recommendations for its slot while loading, including both hands for a weapon that can go in either hand. Items you cannot equip do not delay recommendations. If a bag item cannot be identified at all, the list marks data as pending and continues to use the items it can verify.
+Gear Finder scores wearable items in batches. It groups missing data by item ID and combines list updates as items load. A potential bag upgrade holds recommendations for its slot while loading, including both hands for a weapon that can go in either hand. Gear Finder updates when your bags, equipment or level change. If you learn or drop a skill while the window is open, reopen it to check the new requirements.
 
-**Higher levels** shows estimates against your current equipment. Both sides use the weights for the item's required level, including the PvE profile at 60. The estimate assumes your current gear and skills and does not confirm future eligibility. It stays outside current upgrades and picks. When the game provides no comparison, the finder uses an unambiguous equipment slot or leaves the offer unrated. Unconfirmed variants remain searchable by name without guessing their stats.
+**Higher levels** lists items above your level by slot, required level and price. You can search and inspect them without a predicted score. Gear Finder reads stats for items you cannot wear only when you use a stat filter in **Higher levels** or **All gear**. Unconfirmed variants remain searchable by name.
 
 Choose **All upgrades**, **Wearable now** or **All gear** to broaden the list. Filter by slot, name, level range, minimum quality, maximum gold per item (decimals allowed), a stat and its minimum, or an armor or weapon type found in the scan. Scroll with the mouse wheel or use the page buttons. Picks update after filtering.
 
 - **Affordable only** uses the current character's balance and respects any lower per-item price limit.
-- **Min. gain (%)** uses the unrounded increase. A positive gain from an empty or zero-score slot still qualifies.
-- **Max per slot** accepts 1–99. Leave it blank for no limit. Current upgrades take priority in **All gear**. One place keeps the biggest gain. Two or more also keep the current best value. The finder selects higher-level items by estimated gain, then displays them in required-level order.
-- **Hide worse deals** hides a positive upgrade when another offer for that slot gives at least as much gain at the same or lower cost per point. Future offers are compared only at the same required level.
+- **Min. gain (%)** uses the unrounded increase and is inactive in **Higher levels**. A positive gain from an empty or zero-score slot still qualifies.
 
 The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear. Check current availability and attributes before buying. Click a row at the auction house to search by name in Blizzard's Buy tab. The search clears the selected category and keeps Blizzard's saved filters. Purchases are manual.
 

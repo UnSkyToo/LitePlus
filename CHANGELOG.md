@@ -2,12 +2,11 @@
 
 ## Unreleased
 
-- Gear Finder now accounts for wearable upgrades in your bags, including two-handed alternatives to either hand. It estimates higher-level gear at its required level and filters by affordability, minimum gain, armor or weapon type, per-slot count and value.
+- Gear Finder scores wearable gear against your equipment and bag upgrades. Filter by affordability, minimum gain or armor and weapon type. Browse higher-level gear by required level and price.
 - Item tooltips and Gear Finder now give hit rating less weight while leveling as a Frost mage, Affliction warlock, Enhancement shaman or Shadow priest. Level 60 PvE scores are unchanged.
 - Open **Gear Finder** at the auction house or type `/lpgear` after a full scan. Compare upgrades and value by slot, filter gear for current or future levels, and click a result to search Blizzard's Buy tab.
 - Gear Finder excludes identified listings from your current character and refreshes affected offers together as item data and bag pairings become available.
-- Item tooltips and Gear Finder now agree on weapon slots even when both equipped weapons have identical links. Gear Finder leaves ambiguous swaps unrated.
-- Gear Finder accounts for usable bag weapons when dual wielding identical weapons. Tied bag upgrades now favor the same hand combination as the offer, keeping the minimum gain filter independent of item names.
+- Item tooltips and Gear Finder share weapon slot comparisons, including identical equipped weapons. Gear Finder leaves ambiguous swaps unrated.
 - Full auction scans now recheck missing gear names as each item loads. An incomplete listing with only a base name can still contribute to the correct variant's lowest price once it loads. Listings for the same item share a data request.
 - Auction scans now distinguish gear variants when only the listing or the item link shows the full name. Browse tooltips use the selected variant's price even when the sample link lacks its suffix.
 - An incomplete character record no longer prevents LitePlus settings from loading. Invalid auction quotes are ignored.

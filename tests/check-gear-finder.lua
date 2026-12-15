@@ -190,20 +190,20 @@ gear.Evaluate(snapshot, "WARRIOR", level, noop, function(result) evaluated=resul
 drain()
 assert(#evaluated==9 and not evaluated[5].stats and not evaluated[6].stats)
 local f = {mode="picks", spec=1}
-local result, upgrades = gear.Filter(evaluated, f, level)
+local result, upgrades = gear.Filter(evaluated, f)
 assert(#result==3 and upgrades==4 and result[1].gain==5 and result[1].value and result[1].best)
 assert(result[2].name=="Armor 1" and result[2].best and result[2].gain==20 and result[2].changes[1]==200)
 assert(result[3].name=="Armor 2" and result[3].value, "tiny upgrades must not win on price alone")
 f.slot, f.spec = 5, 2
-result = gear.Filter(evaluated, f, level)
+result = gear.Filter(evaluated, f)
 assert(#result==1 and result[1].name=="Armor 3" and result[1].value and result[1].best)
 f.mode, f.spec, f.price, f.stat, f.minimum = "usable", 1, 10000, "str", 12
-result = gear.Filter(evaluated, f, level)
+result = gear.Filter(evaluated, f)
 assert(#result==1 and result[1].name=="Armor 2" and result[1].best)
-assert(#gear.Filter(evaluated, {mode="future", spec=1, minLevel=36, maxLevel=38}, level)==1)
-assert(#gear.Filter(evaluated, {mode="all", spec=1, quality=3}, level)==1)
-assert(#gear.Filter(evaluated, {mode="all", spec=1, name="armor ["}, level)==0)
-assert(#gear.Filter(evaluated, {mode="usable", spec=1}, level)==4, "exclude class, red requirements, level and unconfirmed rolls")
+assert(#gear.Filter(evaluated, {mode="future", spec=1, minLevel=36, maxLevel=38})==1)
+assert(#gear.Filter(evaluated, {mode="all", spec=1, quality=3})==1)
+assert(#gear.Filter(evaluated, {mode="all", spec=1, name="armor ["})==0)
+assert(#gear.Filter(evaluated, {mode="usable", spec=1})==4, "exclude class, red requirements, level and unconfirmed rolls")
 do
     local function score(list, playerLevel)
         local output
@@ -211,73 +211,52 @@ do
         drain()
         return output
     end
-    -- At 41, both sides use 2 Strength + 1 Agility. At 60 the PvE
-    -- profile values Agility alone. Neither is wearable at the current level.
     local upcoming = offer(51, 1000, 20, 5, 41)
     local cap = offer(52, 2500, 1, 15, 60)
-    local future = score({cap, upcoming})
-    local list, n = gear.Filter(future, {mode="future", spec=1}, level)
-    assert(n==0 and #list==2 and list[1].level==41 and list[1].gain==15 and list[1].percent==50)
-    assert(not list[1].usable and not list[1].best and not list[1].value)
-    assert(#gear.Filter(future, {mode="upgrades", spec=1}, level)==0)
-    assert(#gear.Filter(future, {mode="future", spec=2, minGain=40}, level)==1)
-    local capped = score({cap},59)
-    list = gear.Filter(capped, {mode="future", spec=1}, 59)
-    assert(list[1].gain==15 and list[1].percent==50 and list[1].future)
-    local near, strong, cheaper = offer(70,1000,9,0,36), offer(71,1000,30,0,38), offer(72,50,20,0,37)
-    future = score({near, strong, cheaper})
-    list = gear.Filter(future, {mode="future", spec=1, limit=1}, level)
-    assert(#list==1 and list[1].gain==20, "choose the best forecast before ordering by required level")
-    list = gear.Filter(future, {mode="future", spec=1, limit=2, hideWorse=true}, level)
-    assert(#list==2 and list[1].level==37 and list[2].level==38)
-    local sameLevel = offer(78,900,22,0,38)
-    local current = offer(79,500,15,0,35)
-    future = score({near, strong, sameLevel, cheaper, current})
-    list = gear.Filter(future, {mode="all", spec=1, limit=3, hideWorse=true}, level)
-    assert(#list==3 and list[1].best and list[2].level==37 and list[3].gain==20,
-        "keep the current pick and compare future deals only at their own level")
-    local original = C_TooltipComparison.GetItemComparisonInfo
-    C_TooltipComparison.GetItemComparisonInfo = noop
-    equipment[5] = old.link
-    assert(score({upcoming})[1].gains[1]==15, "a higher-level chest can use the equipped chest without a tooltip comparison")
-    local getLink, waiting = C_Item.GetItemLink
-    C_Item.GetItemLink = noop
-    local requested = loads[old.id] or 0
-    gear.Evaluate({rows={upcoming,cap}}, "WARRIOR", level, noop, function(r,w) future,waiting=r,w end)
+    local cheaper = offer(72, 50, 15, 0, 41)
+    local before = reads
+    local future = score({cap, upcoming, cheaper})
+    local list, n = gear.Filter(future, {mode="future", spec=1, minGain=50})
+    assert(n==0 and #list==3 and list[1].name==cheaper.name and list[2].name==upcoming.name and list[3].level==60)
+    assert(reads==before and not list[1].stats and not list[1].gains and list[1].link==cheaper.link)
+    assert(#gear.Filter(future, {mode="upgrades", spec=1})==0)
+    assert(gear.LoadBrowseStats())
     drain()
-    assert(waiting and not future[1].gains and loads[old.id]==requested+1, "one request for the missing equipped link")
-    C_Item.GetItemLink = getLink
-    gear.ItemLoaded(old.id,true)
-    drain()
-    assert(not waiting and future[1].gains[1]==15 and future[2].gains[1]==15, "retry both forecasts without reopening")
+    list = gear.Filter(future, {mode="future", spec=1, stat="str", minimum=16})
+    assert(reads==before+3 and #list==1 and list[1].name==upcoming.name and not list[1].gain)
+    assert(not gear.LoadBrowseStats(), "each browsing stat is loaded only once per window")
+    assert(score({cap},60)[1].gains[1]==15, "use the PvE weights only once wearable")
 
     -- A full link can precede both the instant lookup and the item cache.
     local instant = C_Item.GetItemInfoInstant
     local chest = offer(80,0,99,99)
     local link = "|cff1eff00|Hitem:80:0:0:0:0:0:123|h[Armor 80]|h|r"
     items[link] = {id=chest.id,slot="INVTYPE_CHEST",stats=items[old.link].stats}
-    equipment[5], cold[link] = link, true
+    local original, waiting = C_TooltipComparison.GetItemComparisonInfo
+    C_TooltipComparison.GetItemComparisonInfo = function()
+        return {method=method.Single,item={hyperlink=link}}
+    end
+    cold[link] = true
     C_Item.GetItemInfoInstant = function(ref)
         if ref ~= link then return instant(ref) end
     end
-    gear.Evaluate({rows={upcoming,cap}}, "WARRIOR", level, noop, function(r,w) future,waiting=r,w end)
+    local delayed
+    gear.Evaluate({rows={offers[1],offers[2]}}, "WARRIOR", level, noop, function(r,w) delayed,waiting=r,w end)
     drain()
-    assert(waiting and not future[1].gains and loads[chest.id]==1, "track the ID in a pending comparison link once")
+    assert(waiting and not delayed[1].gains and loads[chest.id]==1, "track the ID in a pending comparison link once")
     cold[link] = nil
     gear.ItemLoaded(chest.id,true); drain(0.15)
-    assert(waiting and not future[1].gains, "cached data can still lack the equipment type")
+    assert(waiting and not delayed[1].gains, "cached data can still lack the equipment type")
     C_Item.GetItemInfoInstant = instant
     drain()
-    assert(not waiting and future[1].gains[1]==15 and future[2].gains[1]==15 and loads[chest.id]==1,
+    assert(not waiting and delayed[1].gains[1]==20 and delayed[2].gains[1]==10 and loads[chest.id]==1,
         "the ID identifies the load event, but the equipped variant supplies the stats")
-    equipment[5] = nil
     C_TooltipComparison.GetItemComparisonInfo = original
 
     -- A late success moves only that ID's deadline. The other ID still gets
     -- its initial check at one second even without a load notification.
     local a, b = offer(87,10,40,0), offer(88,10,35,0)
     cold[a.id], cold[b.id] = true, true
-    local delayed
     gear.Evaluate({rows={a,b}}, "WARRIOR", level, noop, function(r,w) delayed,waiting=r,w end)
     drain(0.95)
     gear.ItemLoaded(a.id,true)
@@ -290,21 +269,13 @@ do
     assert(not waiting and delayed[1].gains[1]==30 and loads[a.id]==1 and loads[b.id]==1)
 
     local high, weak, value = offer(53,1000,30,10), offer(54,900,25,10), offer(55,200,20,10)
-    local limited = score({weak,value,high})
-    local options = {mode="upgrades",spec=1,limit=2}
-    list=gear.Filter(limited,options,level)
-    assert(#list==2 and list[1].best and list[2].value and list[2].price==200)
-    options.limit=1
-    list=gear.Filter(limited,options,level)
-    assert(#list==1 and list[1].best)
-    options.limit,options.hideWorse=nil,true
-    list=gear.Filter(limited,options,level)
-    assert(#list==2 and list[1].price==1000 and list[2].price==200)
-    options.price=900
-    list=gear.Filter(limited,options,level)
-    assert(#list==2 and list[1].price==900 and list[1].best, "remove worse deals only after applying other filters")
-    assert(#gear.Filter(limited,{mode="upgrades",spec=1,minGain=150},level)==2)
-    assert(#gear.Filter(evaluated,{mode="picks",slot=1,spec=1,minGain=50},level)==1,
+    local current = score({weak,value,high})
+    list=gear.Filter(current,{mode="upgrades",spec=1})
+    assert(#list==3 and list[1].best and list[3].value)
+    list=gear.Filter(current,{mode="picks",spec=1,price=900})
+    assert(#list==2 and list[1].price==900 and list[2].value)
+    assert(#gear.Filter(current,{mode="upgrades",spec=1,minGain=150})==2)
+    assert(#gear.Filter(evaluated,{mode="picks",slot=1,spec=1,minGain=50})==1,
         "a confirmed empty slot has points, not a percentage")
 end
 local pendingOffer = offer(15, 50, 18, 0)
@@ -359,13 +330,13 @@ do
     end
     compare({either, betterMain})
     local function pick(slot)
-        return gear.Filter(evaluated, {mode="picks", spec=1, slot=slot}, level)[1]
+        return gear.Filter(evaluated, {mode="picks", spec=1, slot=slot})[1]
     end
     assert(pick(16).name == betterMain.name and pick(16).gain == 6)
     assert(pick(17).name == either.name and pick(17).gain == 10, "do not rank an off-hand gain as main hand")
     items[either.id].level = 37
     compare({either})
-    assert(evaluated[1].slot==17 and evaluated[1].gains[1]==10, "native placement takes priority for forecasts")
+    assert(evaluated[1].future and not evaluated[1].stats and not evaluated[1].gains)
     items[either.id].level = 30
 
     local spare = weapon(81, "INVTYPE_WEAPON", 25)
@@ -389,15 +360,11 @@ do
     compare({either})
     assert(not pick(16) and pick(17).gain == 10, "the bag partner is main hand, so the offer goes off hand")
     C_TooltipComparison.GetItemComparisonInfo = noop
-    -- An explicit main-hand forecast always uses main-hand DPS, even with
-    -- identical equipped links or a temporarily unreadable off hand.
     local equipped = weapon(82, "INVTYPE_WEAPON", 20)
     local laterMain = weapon(83, "INVTYPE_WEAPONMAINHAND", 22)
     items[equipped.id].stats.ITEM_MOD_STRENGTH_SHORT = 3
     items[laterMain.id].level = 37
     equipment[16], equipment[17] = equipped.link, equipped.link
-    compare({laterMain})
-    assert(evaluated[1].gains[1]==1, "identical links must not turn a main-hand upgrade into a downgrade")
     do
         -- Same worn links, no GUID. +2 DPS and -3 Strength is +1 in the
         -- main hand and -1 in the off hand. All consumers must agree.
@@ -407,14 +374,13 @@ do
         local secondary = weapon(85, "INVTYPE_WEAPONOFFHAND", 22)
         local flexible = weapon(86, "INVTYPE_WEAPON", 22)
         compare({mainOnly,secondary,laterMain,flexible})
-        assert(pick(16).gain==1 and evaluated[2].gain==-1 and evaluated[3].gain==1)
+        assert(pick(16).gain==1 and evaluated[2].gain==-1 and not evaluated[3].gain)
         assert(not evaluated[4].gain, "an identical link cannot identify which hand a flexible weapon replaces")
         assert(math.abs(ns.GearScore.Compare(mainOnly.link)[1]-100/43)<1e-8)
         assert(math.abs(ns.GearScore.Compare(secondary.link)[1]+100/23)<1e-8)
         bag = {mainOnly.link}
         compare({mainOnly,laterMain})
-        assert(not pick(16) and evaluated[1].gain==0 and evaluated[2].gain==1,
-            "compare wearable upgrades with bags and forecasts with worn gear")
+        assert(not pick(16) and evaluated[1].gain==0 and not evaluated[2].gain)
         bag = {}
         C_Item.GetItemGUID = function(slot) return slot==17 and "off" or "main" end
         C_Item.GetItemLinkByGUID = function() return equipped.link end
@@ -439,7 +405,7 @@ do
         compare({small,big,mainOnly,secondary,laterMain,flexible})
         assert(pick(16).name==big.name and pick(16).gain==7 and evaluated[1].gain==-5)
         assert(evaluated[3].gain==-6 and evaluated[4].gain==-3)
-        assert(evaluated[5].gain==1 and not evaluated[6].gain and not ns.GearScore.Compare(flexible.link))
+        assert(not evaluated[5].gain and not evaluated[6].gain and not ns.GearScore.Compare(flexible.link))
         bag = {off.link}
         compare({small})
         assert(pick(16).gain==2, "a weaker bag weapon must not hide a real upgrade")
@@ -447,42 +413,24 @@ do
         C_TooltipComparison.GetItemComparisonInfo = noop
     end
     local getLink, instant = C_Item.GetItemLink, C_Item.GetItemInfoInstant
-    C_Item.GetItemLink = function(slot) if slot ~= 17 then return getLink(slot) end end
-    compare({laterMain})
-    assert(evaluated[1].gains[1]==1, "a main-hand-only replacement does not need the off-hand link")
-    C_Item.GetItemLink = getLink
     equipment[17] = nil
     C_Item.GetItemInfoInstant = function(ref)
         if ref ~= equipped.link then return instant(ref) end
     end
-    compare({laterMain,shield})
-    assert(not evaluated[1].gains and not evaluated[2].gains and loads[equipped.id]==1)
+    compare({shield})
+    assert(not evaluated[1].gains and loads[equipped.id]==1)
     C_Item.GetItemInfoInstant = instant
     gear.ItemLoaded(equipped.id,true); drain()
-    assert(evaluated[1].gains[1]==1 and evaluated[2].gains[1]==5, "both forecasts and free slots need the main-hand type")
-    equipment[16], equipment[17] = main.link, off.link
-    items[two.id].level = 38
-    compare({two})
-    assert(evaluated[1].future and evaluated[1].gains[1] == 0,
-        "a future two-hander must replace both equipped weapons even without a native comparison")
-    C_Item.GetItemLink = function(slot) if slot ~= 17 then return getLink(slot) end end
-    compare({two})
-    assert(not evaluated[1].gains and loads[off.id]==1, "a missing off-hand link is not an empty hand")
-    C_Item.GetItemLink = getLink
-    gear.ItemLoaded(off.id,true); drain()
-    assert(evaluated[1].gains[1]==0)
-    items[two.id].level = 30
-    equipment[17] = nil
+    assert(evaluated[1].gains[1]==5, "a free off hand needs the main-hand type")
+    equipment[16] = main.link
     compare({shield, offOnly})
     assert(evaluated[1].gains[1] == 5 and evaluated[2].gains[1] == 7, "confirmed free hand uses off-hand weights")
-    items[shield.id].level = 38
     C_Item.GetItemLink = noop
     compare({shield})
     assert(not evaluated[1].gains and loads[main.id]==1, "confirm the main hand before scoring a free off hand")
     C_Item.GetItemLink = getLink
     gear.ItemLoaded(main.id,true); drain()
     assert(evaluated[1].gains[1]==5)
-    items[shield.id].level = 30
     equipment[16] = two.link
     compare({shield})
     assert(not pick(17), "a two-hander occupies the off hand")
@@ -506,12 +454,12 @@ do
     compare({upgrade,nextShield})
     local winner = pick(16)
     assert(winner.gain==10 and math.abs(winner.percent-100/6)<1e-8 and not pick(17))
-    assert(#gear.Filter(evaluated,{mode="picks",spec=1,minGain=20},level)==0)
+    assert(#gear.Filter(evaluated,{mode="picks",spec=1,minGain=20})==0)
     for _, names in ipairs({{"A","B"},{"B","A"}}) do
         items[spareMain.id].name, items[carried.id].name = names[1], names[2]
         bag = {spareMain.link,carried.link}
         compare({upgrade,bigger})
-        local list = gear.Filter(evaluated, {mode="upgrades",spec=1,minGain=20}, level)
+        local list = gear.Filter(evaluated, {mode="upgrades",spec=1,minGain=20})
         assert(#list==1 and list[1].name==upgrade.name and list[1].percent==25 and list[1].alternative==names[1])
         assert(evaluated[2].alternative==names[2] and math.abs(evaluated[2].percent-100/6)<1e-8)
     end
@@ -522,7 +470,7 @@ do
     assert(not pick(16) and not pick(17), "a free two-hander replaces both hands")
     bag = {nextShield.link}
     compare({carried,upgrade})
-    local both = gear.Filter(evaluated,{mode="upgrades",spec=1},level)
+    local both = gear.Filter(evaluated,{mode="upgrades",spec=1})
     assert(#both==2 and pick(16) and not pick(17))
     for _, row in ipairs(both) do
         if row.name==carried.name then assert(row.gain==20 and math.abs(row.percent-100/3)<1e-8)
@@ -547,19 +495,19 @@ do
     bag = {bagMain.link, bagTwo.link}
     local threshold = {mode="picks", spec=1, minGain=20}
     compare({buy})
-    local picks = gear.Filter(evaluated, threshold, level)
+    local picks = gear.Filter(evaluated, threshold)
     assert(#picks==1 and picks[1].alternative==bagMain.name and math.abs(picks[1].percent-25)<1e-9,
         "rounding noise must not change a 25% main-hand gain into an 18% gain")
     items[bagTwo.id].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 33.001
     compare({buy})
-    assert(#gear.Filter(evaluated, threshold, level)==0 and evaluated[1].alternative==bagTwo.name,
+    assert(#gear.Filter(evaluated, threshold)==0 and evaluated[1].alternative==bagTwo.name,
         "a genuinely stronger two-hander must still win")
     bag, equipment[16], equipment[17] = {}, nil, nil
     C_TooltipComparison.GetItemComparisonInfo, C_Item.DoesItemExist = original, exists
     weights.dps, weights.ohdps = nil, nil
 end
 
--- Changing filters must never trigger item reads or auction queries.
+-- Ordinary filters operate on the snapshot without any auction queries.
 ui.Refresh(open, false)
 LitePlusGearFinderButton.scripts.OnClick()
 local panel = LitePlusGearFinder
@@ -589,6 +537,86 @@ assert(searches==0 and panel.visible)
 throttled = false
 target.scripts.OnClick(target)
 assert(searches==1 and AuctionHouseFrame.query==expected and not panel.visible)
+
+do
+    -- Opening recommendations and browsing prices skip higher-level stats.
+    local current = offer(110,500,20,1)
+    local upcoming = offer(111,250,12,9,45)
+    snapshot = {rows={current,upcoming}, time=63}
+    before = reads
+    ui.Toggle()
+    panel.menus[2].options[L.GEAR_SPECS.arms]()
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    drain()
+    assert(reads==before+2 and not panel.events.SKILL_LINES_CHANGED)
+    panel.minGain:SetText("1000"); drain()
+    panel.menus[1].options[L.FINDER_MODES.future]()
+    assert(not panel.minGain.visible and panel.rows[1].offer.link==upcoming.link and reads==before+2)
+    assert(panel.rows[1].gain.text==L.FINDER_LATER and panel.rows[1].pick.text=="")
+    panel.menus[5].options[L.FINDER_STATS.str]()
+    drain()
+    assert(panel.rows[1].offer.stats.str==12 and not panel.rows[1].offer.gain and reads==before+3)
+    panel.minimum:SetText("13"); drain()
+    assert(panel.empty.visible and reads==before+3)
+    panel.menus[5].options[L.FINDER_ANY]()
+    panel.minimum:SetText("")
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    assert(panel.minGain.visible and panel.empty.visible)
+    panel.minGain:SetText(""); drain()
+    assert(panel.rows[1].offer.name==current.name)
+    level = 45
+    panel.scripts.OnEvent(panel,"UNIT_LEVEL","player"); drain()
+    panel.menus[1].options[L.FINDER_MODES.upgrades]()
+    assert(panel.rows[2].offer.name==upcoming.name and panel.rows[2].offer.gain>0)
+    panel.menus[1].options[L.FINDER_MODES.future]()
+    assert(panel.empty.visible)
+    ui.Toggle()
+    level = 35
+end
+
+do
+    local batch = {}
+    for i=1,10 do
+        batch[i] = offer(120+i,100,15+i,15+i)
+        cold[120+i] = true
+    end
+    snapshot = {rows=batch, time=63}
+    ui.Toggle()
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    drain()
+    local original, passes = gear.Filter, 0
+    gear.Filter = function(...)
+        passes = passes + 1
+        return original(...)
+    end
+    before = reads
+    for _, item in ipairs(batch) do
+        cold[item.id] = nil
+        panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",item.id,true)
+        drain(0.2)
+    end
+    drain()
+    assert(passes==1 and reads==before+20 and panel.rows[1].offer.name==batch[10].name,
+        "ten load events must update the affected rows and refresh the list once")
+    gear.Filter = original
+    for i=1,3 do cold[batch[i].id] = true end
+    panel.scripts.OnEvent(panel,"PLAYER_EQUIPMENT_CHANGED"); drain()
+    panel.name:SetText(batch[5].name)
+    cold[batch[1].id] = nil
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",batch[1].id,true)
+    drain(0.2)
+    assert(panel.rows[1].offer.name==batch[5].name, "background loads must not postpone a typed search")
+    panel.name:SetText("")
+    panel.gold:SetText("0.005")
+    cold[batch[2].id] = nil
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",batch[2].id,true)
+    drain(0.2)
+    assert(panel.empty.visible, "a typed price cap must apply before the next background refresh")
+    panel.gold:SetText("")
+    cold[batch[3].id] = nil
+    ui.Toggle()
+    drain()
+end
 
 do
     local savedStats = items[old.id].stats
@@ -625,8 +653,6 @@ do
     assert(panel.rows[1].offer.name==better.name and not panel.rows[2].offer)
     panel.kind.options[L.FINDER_ANY]()
     before = reads
-    panel.limit:SetText("1"); drain()
-    assert(panel.rows[2].offer.name==staff.name and not panel.rows[3].offer)
     panel.affordable:SetChecked(true)
     money=400
     panel.affordable.scripts.OnClick()
@@ -640,7 +666,7 @@ do
     money=900
     panel.gold:SetText("0.05"); drain()
     assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
-    panel.gold:SetText(""); panel.limit:SetText(""); drain()
+    panel.gold:SetText(""); drain()
     assert(panel.rows[1].offer.name==better.name and reads==before, "price and money changes only refilter")
     panel.affordable:SetChecked(false)
     panel.menus[1].options[L.FINDER_MODES.upgrades]()
@@ -716,7 +742,7 @@ do
     drain()
     assert(retry.cancelled, "closing the finder cancels the late link check")
     items[old.id].stats = savedStats
-    print("PASS: bag upgrades, spec changes, target-level scoring, budget, type, minimum gain and per-slot filters")
+    print("PASS: bag upgrades, spec changes, browsing, budget, type and minimum gain filters")
 end
 
 do
