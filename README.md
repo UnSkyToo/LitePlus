@@ -113,6 +113,20 @@ Base item-ID quotes are saved when their response arrives, including when you cl
 
 Only the latest price and its timestamp are stored. Markets are separated by region, ruleset (or realm), faction and client language. Ordinary items and equipment whose full name matches its base name use the item-ID price first, with old name-keyed records as a fallback. Equipment with an attribute suffix prefers its matching full-name quote and falls back to the base-item reference price when needed. Both use the **Auction** label. An unavailable base name is not guessed, and old records are not cleared. Turning the feature off stops collection and hides its button and tooltip rows while preserving all prices.
 
+## Auction house Gear Finder
+
+Click **Gear Finder** on the left of the auction house title bar after a full price scan. The same window opens anywhere outside combat with `/lpgear`. It uses the latest scan from this login or reload for the current market. Scans shared with other addons work too. **Enable auction house Gear Finder** is on by default under **Item tooltips** and requires **Show auction prices**. The scan button and tooltip scores can be hidden independently.
+
+**Top picks** groups upgrades by slot. **Best gain** is the largest positive score change for the selected spec. **Best value** is the lowest buyout per point gained among upgrades worth at least 25% of that slot's best gain. **Both** marks an item that wins both comparisons. The initial spec follows the talent tree with the most points when it can be identified, otherwise the first profile. You can switch freely between the three specs. The list uses the same static weights, native comparisons and set bonuses as item tooltips. A confirmed empty slot can show points without a percentage.
+
+One-handed weapons appear under the hand used for scoring. An empty off hand can gain a shield or off-hand item when a one-handed main weapon is confirmed. Changing a possible weapon pairing in your bags refreshes hand comparisons while the window is open. If item data arrives late, the affected offers update automatically.
+
+Choose **All upgrades**, **Wearable now**, **Higher levels** or **All gear** to broaden the list. Filter by slot, name, required level range, minimum quality, maximum gold per item (decimals allowed) and a required stat with an optional minimum. Picks are recalculated within the filters. Higher-level gear is for planning and is scored only once wearable. Unconfirmed variants remain searchable by name without guessing their stats. Scroll with the mouse wheel or use the page buttons.
+
+The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear. Check current availability and attributes before buying. Click a row at the auction house to search by name in Blizzard's Buy tab. The search clears the selected category and keeps Blizzard's saved filters. Purchases are manual.
+
+Browsing and individual searches update tooltip prices only. A partial snapshot omits items whose minimum could not be established. Interrupting a scan keeps the previous snapshot. Turning off Gear Finder or auction prices clears the in-memory list and keeps the saved price history. Closing the window or entering combat stops scoring.
+
 ## Character inventory
 
 Log in to each character on the same WoW account to record their gold and carried items. Hover over an item to see who has it. Character names use their class colors once you have logged in with that character. The **Quantity** column uses the game's link color for the bag and bank labels and white for the numbers. Offline characters and bags that are still loading show their last recorded bag count when available.

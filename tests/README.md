@@ -5,10 +5,11 @@ Run each script from the repository root in a separate Lua 5.1 process. The scri
 ```sh
 lua tests/check-inventory-gold.lua
 lua tests/check-auction-prices.lua
+lua tests/check-gear-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
-These cover inventory snapshots and gold, auction scans and price ordering, and gear comparisons and tooltip layout. The gear check uses the bundled weights and sets.
+These cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
 To verify the two offline datasets in a Git checkout, run the following checks with Python 3.10 or later.
 

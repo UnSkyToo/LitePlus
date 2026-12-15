@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open **Gear Finder** at the auction house or type `/lpgear` after a full scan. Compare upgrades and value by slot, filter gear for current or future levels, and click a result to search Blizzard's Buy tab.
+- Gear Finder assigns one-handed upgrades to the hand used for scoring, updates offers when item data or bag pairings change, and excludes identified listings from your current character.
 - Full auction scans now recheck missing gear names as each item loads. An incomplete listing with only a base name can still contribute to the correct variant's lowest price once it loads. Listings for the same item share a data request.
 - Auction scans now distinguish gear variants when only the listing or the item link shows the full name. Browse tooltips use the selected variant's price even when the sample link lacks its suffix.
 - An incomplete character record no longer prevents LitePlus settings from loading. Invalid auction quotes are ignored.

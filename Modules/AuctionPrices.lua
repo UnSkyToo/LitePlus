@@ -1,10 +1,11 @@
 local _, ns = ...
 local L = ns.L
-local module = { defaultEnabled = true, defaultShowScanButton = true }
+local module = { defaultEnabled = true, defaultShowScanButton = true, defaultGearFinder = true }
 ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
 local db, marketKey, button, buttonTicker
+local gearListings, gearSnapshot
 local pendingReply, observedDeadline
 local opened, hooked = false, false
 local observation = 0
@@ -47,6 +48,31 @@ local function gearName(base, linked, other)
     if linked == base then return other end
     if other == base then return linked end
     -- Two different variants cannot establish a minimum for either one.
+end
+
+function module.GearLinkName(base, link, infoName)
+    return gearName(itemName(base), itemName(C_Item.GetItemNameByID(link)), itemName(infoName))
+end
+
+-- Only the current character is identifiable from a full scan. An explicit
+-- realm on a listing takes precedence over a matching short name.
+local function playerNames()
+    local names = {}
+    local name, realm = (UnitFullName or UnitName)("player")
+    if not text(name) then return names end
+    names[name:lower()] = true
+    if not text(realm) then realm = GetRealmName() end
+    if text(realm) then
+        names[(name .. "-" .. realm):lower()] = true
+        names[(name .. "-" .. realm:gsub("[%s%-]", "")):lower()] = true
+    end
+    return names
+end
+
+local function ownListing(owner, fullName)
+    if issecretvalue(fullName) then return false end
+    if text(fullName) then return gearListings.player[fullName:lower()] end
+    return text(owner) and gearListings.player[owner:lower()]
 end
 
 -- Keep the previous full-name keys for exact gear variants and old saved data.
@@ -128,6 +154,26 @@ function module.IsEnabled()
     return db and db.enabled
 end
 
+function module.GetGearFinder()
+    return db.gearFinder
+end
+
+function module.GetGearSnapshot()
+    if module.IsEnabled() and db.gearFinder and gearSnapshot and gearSnapshot.market == marketKey then
+        return gearSnapshot
+    end
+end
+
+local function refreshFinder()
+    if ns.GearFinder then ns.GearFinder.Refresh(opened, scanner.IsActive()) end
+end
+
+function module.SetGearFinder(enabled)
+    db.gearFinder = enabled
+    if not enabled then gearListings, gearSnapshot = nil, nil end
+    refreshFinder()
+end
+
 function module.GetPrice(id, name, link, itemKey)
     if not module.IsEnabled() or not marketKey then return end
     local key = priceKey(id)
@@ -139,7 +185,7 @@ function module.GetPrice(id, name, link, itemKey)
         -- Prefer the selected variant, but a plain key can have a more specific link.
         local listed = itemKey and itemKeyName(itemKey)
         if listed and listed ~= baseName then name = listed
-        else name = gearName(baseName, itemName(C_Item.GetItemNameByID(link)), itemName(name)) end
+        else name = module.GearLinkName(baseName, link, name) end
     end
     local exactKey = variantKey(id, name)
     local exact = exactKey and savedQuote(market.prices[exactKey])
@@ -174,7 +220,8 @@ local function updateButton()
 end
 
 local function readScanQuote(prices, index)
-    local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, _, _, _, id, ready = C_AuctionHouse.GetReplicateItemInfo(index)
+    local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, owner, fullName, _, id, ready =
+        C_AuctionHouse.GetReplicateItemInfo(index)
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
         return "quote_fields", number(id) and id or nil
     end
@@ -183,7 +230,8 @@ local function readScanQuote(prices, index)
     -- Always keep the base item quote; names are only needed to refine gear.
     local price = buyout / quantity
     lowest(prices, priceKey(id), price)
-    if isEquipment(id) == false then return end
+    local gear = isEquipment(id)
+    if gear == false then return end
     local baseName = itemName(C_Item.GetItemNameByID(id))
     local linked
     local link = C_AuctionHouse.GetReplicateItemLink(index)
@@ -201,6 +249,16 @@ local function readScanQuote(prices, index)
     local key = variantKey(id, name)
     if not key then return "item_name", id end
     lowest(prices, key, price)
+    -- Keep a separate, session-only list. A listing name may be enough for
+    -- pricing even when its link would score the wrong random attributes.
+    if gearListings and gear and quantity == 1 and not ownListing(owner, fullName) then
+        local offer = gearListings.offers[key]
+        if not offer or price < offer.price then
+            offer = { id = id, name = name, price = price }
+            gearListings.offers[key] = offer
+        end
+        if price == offer.price and linked == name then offer.link = link end
+    end
 end
 
 local function saveScan(state)
@@ -261,8 +319,18 @@ local function finishScan(scan, status)
     elseif status == "cancelled" then message = L.AUCTION_SCAN_CANCELLED
     elseif status == "timeout" and not scan.total then message = L.AUCTION_SCAN_TIMEOUT end
     print("LitePlus: " .. message)
+    if gearListings and (status == "complete" or status == "partial" or scan.problem == "no_prices") then
+        -- saveScan has removed unproven minima. Never fill gaps from older scans.
+        local rows = {}
+        for key, offer in pairs(gearListings.offers) do
+            if scan.prices[key] then rows[#rows + 1] = offer end
+        end
+        gearSnapshot = { market = scan.market, time = scan.stamp or scan.received, rows = rows, partial = scan.skipped > 0 }
+    end
+    gearListings = nil
     updateButton()
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
+    refreshFinder()
 end
 
 local function scanRequest(stamp)
@@ -278,7 +346,9 @@ local function beginScan(request, responseTimeout)
         observedDeadline = state.stamp + COOLDOWN
         db.nextScanAt = observedDeadline
     end
+    gearListings = db.gearFinder and { player = playerNames(), offers = {} } or nil
     scanner.Start(state, responseTimeout, readScanQuote, updateButton, finishScan)
+    refreshFinder()
 end
 
 local function startScan()
@@ -355,6 +425,7 @@ end
 
 local function setupButton()
     if not module.IsEnabled() or not AuctionHouseFrame or InCombatLockdown() then return end
+    refreshFinder()
     if not db.showScanButton then
         if button then button:Hide() end
         return
@@ -498,6 +569,7 @@ local function closeAuctionHouse()
     -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
     revisions, equipmentTypes = {}, {}
     if button then button:Hide() end
+    refreshFinder()
 end
 
 events:SetScript("OnEvent", function(_, event, arg)
@@ -567,6 +639,7 @@ function module.SetEnabled(enabled)
         opened = AuctionHouseFrame and AuctionHouseFrame:IsShown() or false
         setupButton()
     else
+        gearListings, gearSnapshot = nil, nil
         closeAuctionHouse()
     end
     ns.ItemTips.RefreshPrices()
@@ -577,6 +650,7 @@ function module.Initialize(saved)
     db = saved.auctionPrices
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
+    if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
     local attempt = db.lastScanAttempt

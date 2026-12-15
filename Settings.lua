@@ -149,6 +149,10 @@ function ns.RegisterSettings()
         L.SHOW_AUCTION_SCAN_BUTTON, auctions.defaultShowScanButton, auctions.GetShowScanButton, auctions.SetShowScanButton)
     Settings.CreateCheckbox(category, scanButton, L.AUCTION_SCAN_BUTTON_HINT)
 
+    local finder = Settings.RegisterProxySetting(category, "LitePlus_GearFinder", Settings.VarType.Boolean,
+        L.FINDER_SETTING, auctions.defaultGearFinder, auctions.GetGearFinder, auctions.SetGearFinder)
+    Settings.CreateCheckbox(category, finder, L.FINDER_HINT)
+
     local inventory = ns.Inventory
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.CHARACTER_INVENTORY))
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,

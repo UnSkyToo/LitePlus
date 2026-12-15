@@ -69,6 +69,36 @@ local L = {
     AUCTION_SCAN_TIMEOUT = "尚未收到全量行情，已保留原有价格。保持拍卖行打开，LitePlus 仍可接收迟到的结果。",
     AUCTION_SCAN_FAILED = "价格扫描未完成，保留已有记录。请在冷却结束后重试。",
     AUCTION_SCAN_CANCELLED = "价格扫描已取消，保留已有记录。",
+    FINDER_SETTING = "启用拍卖行装备选购",
+    FINDER_HINT = "需要开启拍卖行价格。全量扫描后，点击「装备选购」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
+    FINDER_TITLE = "装备选购",
+    FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
+    FINDER_MODES = { picks = "部位推荐", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
+    FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
+        [10] = "手", [11] = "戒指", [13] = "饰品", [15] = "背部", [16] = "主手", [17] = "副手", [18] = "远程" },
+    FINDER_STATS = { str = "力量", agi = "敏捷", sta = "耐力", int = "智力", spi = "精神", ap = "攻击强度",
+        rap = "远程攻击强度", sp = "法术伤害", heal = "治疗效果", mp5 = "每5秒回蓝", critRating = "爆击", hitRating = "命中",
+        haste = "急速", expertise = "精准", armor = "护甲", defense = "防御", dodgeRating = "躲闪", parryRating = "招架",
+        blockRating = "格挡", blockValue = "格挡值", dps = "武器每秒伤害", spArcane = "奥术伤害", spFire = "火焰伤害",
+        spFrost = "冰霜伤害", spHoly = "神圣伤害", spNature = "自然伤害", spShadow = "暗影伤害" },
+    FINDER_VIEW = "查看", FINDER_SPEC = "专精", FINDER_SLOT = "部位", FINDER_QUALITY = "最低品质",
+    FINDER_NAME = "装备名称", FINDER_RANGE = "需求等级", FINDER_CAP = "单件上限（金币）",
+    FINDER_STAT = "指定属性", FINDER_MIN = "最低数值", FINDER_ANY = "不限", FINDER_RESET = "重置筛选",
+    FINDER_LEVEL = "等级", FINDER_PRICE = "扫描一口价", FINDER_GAIN = "评分变化", FINDER_BADGE = "推荐",
+    FINDER_BEST = "提升最大", FINDER_VALUE = "性价比最高", FINDER_BOTH = "双优",
+    FINDER_LATER = "等级不足", FINDER_UNUSABLE = "无法穿戴", FINDER_UNRATED = "未评分",
+    FINDER_PICKS_HINT = "双优表示提升和性价比均为本部位最高。性价比按每点评分提升的花费计算，仅比较提升达到本部位最高值 25% 的装备。",
+    FINDER_SNAPSHOT = "%s 扫描 · %d 件装备 · %d 件提升",
+    FINDER_PARTIAL = "部分数据缺失", FINDER_SCANNING = "正在扫描拍卖行…", FINDER_LOADING = "正在比较装备 %d/%d",
+    FINDER_PENDING = "部分装备资料尚未就绪",
+    FINDER_FIRST = "请在拍卖行完成一次全量扫描，并保持拍卖行开启直到读取结束。",
+    FINDER_EMPTY = "没有符合条件的装备。可切换到「全部装备」或重置筛选。",
+    FINDER_INVALID = "请检查等级范围、金币上限和属性数值。",
+    FINDER_NO_LINK = "无法确认完整属性，可在拍卖行搜索此名称。",
+    FINDER_SEARCH = "点击在原生拍卖行搜索，购买前请核对属性和当前一口价。",
+    FINDER_AWAY = "仅供参考。打开拍卖行后可点击装备搜索当前挂单。",
+    FINDER_BUSY = "拍卖行暂不可搜索，请稍后重试。",
+    FINDER_PREV = "上一页", FINDER_NEXT = "下一页", FINDER_PAGE = "%d / %d  ·  %d 条",
     GEAR_NO_COMPARISON = "暂无可比较的装备",
     GEAR_NO_BASE = "无基准分",
     GEAR_SMALL_GAIN = "提升 <0.1%",
@@ -205,6 +235,36 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_TIMEOUT = "No auction data yet. Previous prices were kept. Keep the auction house open to receive a late result."
     L.AUCTION_SCAN_FAILED = "Price scan did not finish. Previous records were kept. Try again after the cooldown."
     L.AUCTION_SCAN_CANCELLED = "Price scan cancelled. Previous records were kept."
+    L.FINDER_SETTING = "Enable auction house Gear Finder"
+    L.FINDER_HINT = "Requires auction prices. After a full scan, click Gear Finder or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
+    L.FINDER_TITLE = "Gear Finder"
+    L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."
+    L.FINDER_MODES = { picks = "Top picks", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
+    L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",
+        [10] = "Hands", [11] = "Rings", [13] = "Trinkets", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged" }
+    L.FINDER_STATS = { str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit", ap = "Attack power",
+        rap = "Ranged AP", sp = "Spell damage", heal = "Healing", mp5 = "Mana per 5 sec", critRating = "Crit", hitRating = "Hit",
+        haste = "Haste", expertise = "Expertise", armor = "Armor", defense = "Defense", dodgeRating = "Dodge", parryRating = "Parry",
+        blockRating = "Block", blockValue = "Block value", dps = "Weapon DPS", spArcane = "Arcane damage", spFire = "Fire damage",
+        spFrost = "Frost damage", spHoly = "Holy damage", spNature = "Nature damage", spShadow = "Shadow damage" }
+    L.FINDER_VIEW, L.FINDER_SPEC, L.FINDER_SLOT, L.FINDER_QUALITY = "View", "Spec", "Slot", "Min. quality"
+    L.FINDER_NAME, L.FINDER_RANGE, L.FINDER_CAP = "Item name", "Required level", "Max. gold per item"
+    L.FINDER_STAT, L.FINDER_MIN, L.FINDER_ANY, L.FINDER_RESET = "Required stat", "Minimum", "Any", "Reset filters"
+    L.FINDER_LEVEL, L.FINDER_PRICE, L.FINDER_GAIN, L.FINDER_BADGE = "Level", "Scan buyout", "Score change", "Pick"
+    L.FINDER_BEST, L.FINDER_VALUE, L.FINDER_BOTH = "Best gain", "Best value", "Both"
+    L.FINDER_LATER, L.FINDER_UNUSABLE, L.FINDER_UNRATED = "Later", "Unusable", "Unrated"
+    L.FINDER_PICKS_HINT = "Both means best gain and best value for the slot. Best value is the lowest cost per point among upgrades with at least 25% of the largest gain."
+    L.FINDER_SNAPSHOT = "Scanned %s · %d items · %d upgrades"
+    L.FINDER_PARTIAL, L.FINDER_SCANNING, L.FINDER_LOADING = "Partial scan", "Scanning auctions…", "Comparing gear %d/%d"
+    L.FINDER_PENDING = "Some item data is pending"
+    L.FINDER_FIRST = "Complete a full scan at the auction house. Keep it open until reading finishes."
+    L.FINDER_EMPTY = "No matching gear. Try All gear or reset the filters."
+    L.FINDER_INVALID = "Check the level range, price cap and stat minimum."
+    L.FINDER_NO_LINK = "Stats unconfirmed. Search the auction house by name."
+    L.FINDER_SEARCH = "Click to search. Check the item's stats and live buyout before purchasing."
+    L.FINDER_AWAY = "Snapshot only. Open the auction house to search current listings."
+    L.FINDER_BUSY = "Auction search is unavailable. Try again shortly."
+    L.FINDER_PREV, L.FINDER_NEXT, L.FINDER_PAGE = "Prev", "Next", "%d / %d  ·  %d results"
     L.GEAR_NO_COMPARISON = "No equipment to compare"
     L.GEAR_NO_BASE = "No baseline"
     L.GEAR_SMALL_GAIN = "Gain <0.1%"

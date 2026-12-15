@@ -42,7 +42,7 @@ function gearScore.HasSkillSet()
     return wornPieces and wornPieces.hasSkillSet
 end
 
-local function readItem(link, overrideItemLevel, isCandidate)
+local function readItem(link, overrideItemLevel, isCandidate, forFinder)
     if issecretvalue(overrideItemLevel) then return end
     local id, _, _, equipLoc, _, classID, subclassID = C_Item.GetItemInfoInstant(link)
     if issecretvalue(id) or not id or issecretvalue(equipLoc) or issecretvalue(classID) or issecretvalue(subclassID)
@@ -57,6 +57,9 @@ local function readItem(link, overrideItemLevel, isCandidate)
         if issecretvalue(actual) or actual ~= overrideItemLevel then return end
     end
     local raw = C_Item.GetItemStats(link)
+    -- A cached link can precede its stats. Only the finder schedules a
+    -- bounded recheck here; the tooltip's cached-load callback is synchronous.
+    if forFinder and not issecretvalue(raw) and raw == nil then return nil, link end
     if not readable(raw) then return end
     local stats = {}
     for key, value in pairs(raw) do
@@ -82,13 +85,17 @@ local function readItem(link, overrideItemLevel, isCandidate)
     return { id = id, stats = stats, dps = dps, dpsKey = dpsKey, equipLoc = equipLoc, link = link }
 end
 
-local function readComparison(item)
+function gearScore.ReadOffer(link)
+    return readItem(link, nil, false, true)
+end
+
+local function readComparison(item, forFinder)
     local link = ns.GetTooltipItemLink(item)
     if not link then return end
     local cached = C_Item.IsItemDataCachedByID(link)
     if issecretvalue(cached) then return end
     if not cached then return nil, link end
-    return readItem(link, item.overrideItemLevel)
+    return readItem(link, item.overrideItemLevel, false, forFinder)
 end
 
 local function statScore(stats, weights, setCrit)
@@ -216,23 +223,16 @@ local function scoreChange(new, old)
     return percent
 end
 
--- The candidate link is already loaded. Return a missing comparison link
--- separately so the caller can load it and retry for the same item.
-function gearScore.Compare(link, guid, overrideItemLevel)
-    if issecretvalue(link) or not link or issecretvalue(guid) then return end
-    local level, class = UnitLevel("player"), select(2, UnitClass("player"))
-    if issecretvalue(level) or issecretvalue(class) or not level or level < 1 or level > 60 then return end
+local function compare(candidate, guid, overrideItemLevel, class, level, gains)
     local profiles = ns.GearWeights[class]
     if not profiles then return end
-    local candidate = readItem(link, overrideItemLevel, true)
-    if not candidate then return end
     local comparison = guid and { guid = guid } or { hyperlink = candidate.link }
     comparison.overrideItemLevel = overrideItemLevel
     local info = C_TooltipComparison.GetItemComparisonInfo(comparison)
     if issecretvalue(info) then return end
     if not info then return { noComparison = true } end
     if not readable(info) or issecretvalue(info.method) then return end
-    local equipped, pending = readComparison(info.item)
+    local equipped, pending = readComparison(info.item, gains ~= nil)
     if not equipped then return nil, pending end
     local offHand = offHandEquipped(equipped, info.item.guid)
     if offHand == nil then return end
@@ -243,7 +243,7 @@ function gearScore.Compare(link, guid, overrideItemLevel)
         local other = info.additionalItems[1]
         if issecretvalue(other) then return end
         if other then
-            pair, pending = readComparison(other)
+            pair, pending = readComparison(other, gains ~= nil)
             if not pair then return nil, pending end
         elseif how ~= method.WithBothHands then return end
     end
@@ -251,13 +251,44 @@ function gearScore.Compare(link, guid, overrideItemLevel)
     if not valid then return end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
     local changes = { class = class, profiles = profiles }
+    if gains and candidate.equipLoc == "INVTYPE_WEAPON" then
+        -- Keep the recommendation in the hand whose DPS weight was applied.
+        changes.offHand = how == method.WithBagMainHandItem or (how == method.Single and offHand)
+    end
     local allEqual = true
     for i, profile in ipairs(profiles) do
         local weights = profile[bracket]
         local new, old = comparisonScores(weights, candidate, equipped, offHand, pair, how)
-        changes[i] = scoreChange(new + statScore(gained, weights, profile.setCrit),
-            old + statScore(lost, weights, profile.setCrit))
+        new = new + statScore(gained, weights, profile.setCrit)
+        old = old + statScore(lost, weights, profile.setCrit)
+        changes[i] = scoreChange(new, old)
+        if gains then gains[i] = changes[i] == 0 and 0 or new - old end
         if changes[i] ~= 0 then allEqual = false end
     end
-    if not allEqual then return changes end
+    if gains or not allEqual then return changes end
+end
+
+-- The candidate link is already loaded. Return a missing comparison link
+-- separately so the caller can load it and retry for the same item.
+function gearScore.Compare(link, guid, overrideItemLevel)
+    if issecretvalue(link) or not link or issecretvalue(guid) then return end
+    local level, class = UnitLevel("player"), select(2, UnitClass("player"))
+    if issecretvalue(level) or issecretvalue(class) or not level or level < 1 or level > 60 then return end
+    local candidate = readItem(link, overrideItemLevel, true)
+    if candidate then return compare(candidate, guid, overrideItemLevel, class, level) end
+end
+
+function gearScore.CompareOffer(candidate, class, level, gains)
+    return compare(candidate, nil, nil, class, level, gains)
+end
+
+-- Call only for a confirmed empty slot. There is no percentage baseline.
+function gearScore.ScoreEmpty(candidate, class, level, gains, offHand)
+    local valid, bonus = setChanges(candidate, {})
+    if not valid then return end
+    local bracket = level == 60 and 7 or math.ceil(level / 10)
+    for i, profile in ipairs(ns.GearWeights[class]) do
+        local weights = profile[bracket]
+        gains[i] = score(candidate, weights, offHand) + statScore(bonus, weights, profile.setCrit)
+    end
 end

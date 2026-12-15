@@ -18,6 +18,7 @@ function wipe(t) for key in pairs(t) do t[key] = nil end end
 function GetLocale() return locale end
 function GetCurrentRegion() return 1 end
 function GetRealmName() return "" end
+function UnitFullName() return "Seller", "Test Realm" end
 function UnitFactionGroup() return faction end
 function RegionalUniqueNamesEnabled() return true end
 function InCombatLockdown() return combat end
@@ -1123,6 +1124,12 @@ do
     assert(exact.price == 900 and not fallback and price(id, eagle).price == 500,
         "two full listing names must not collapse onto the plain link's price")
     assert(price(id, base).price == 500 and saved.auctionPrices.lastScanAttempt.status == "complete")
+    local snapshot = ns.AuctionPrices.GetGearSnapshot()
+    assert(snapshot and #snapshot.rows == 2 and not snapshot.partial, "one offer per localized variant")
+    for _, offer in ipairs(snapshot.rows) do
+        assert(not offer.link and (offer.price == 500 or offer.price == 900),
+            "a more expensive matching link cannot make an unverified buyout scoreable")
+    end
     show(bonus)
     assert(rows[findRow("Auction")][2] == "900c", "the tooltip must use the bonus link's localized name")
 
@@ -1131,10 +1138,14 @@ do
     replicate = { delayed, replicate[1] }
     start(); fire("REPLICATE_ITEM_LIST_UPDATE")
     assert(ns.AuctionScanner.IsActive(), "an incomplete plain link can still be the cheaper variant")
+    assert(ns.AuctionPrices.GetGearSnapshot() == snapshot, "pending offers must not leak into the snapshot")
     delayed.link, delayed[18] = bonus, true
     fire("ITEM_DATA_LOAD_RESULT", id, true); advance(0.05)
     assert(price(id, strength).price == 300 and not ns.AuctionScanner.IsActive(),
         "the loaded variant must include the cheaper listing")
+    snapshot = ns.AuctionPrices.GetGearSnapshot()
+    assert(#snapshot.rows == 1 and snapshot.rows[1].link == bonus and snapshot.rows[1].price == 300,
+        "a new scan replaces all old offers and keeps the exact link of the cheapest one")
 
     local k, other = key(id), key(id)
     k.itemLevel, k.itemSuffix, other.itemLevel, other.itemSuffix = 5, 81781, 5, 81782
@@ -1142,6 +1153,7 @@ do
     browse = { { itemKey = k, minPrice = 800, totalQuantity = 1 },
         { itemKey = other, minPrice = 300, totalQuantity = 1 } }
     fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(ns.AuctionPrices.GetGearSnapshot().rows[1].price == 300, "browse estimates never replace snapshot buyouts")
     local function browseTip(level, suffix, link)
         rows = {}
         tooltipData = { type = 0, hyperlink = link or plain, id = id }
@@ -1163,6 +1175,8 @@ do
     start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
     assert(price(id, base).price == 100 and price(id, strength).price == 800 and price(id, eagle).price == 300
         and saved.auctionPrices.lastScanAttempt.missingVariants == 1, "conflicting variants protect the whole exact-name group")
+    snapshot = ns.AuctionPrices.GetGearSnapshot()
+    assert(snapshot.partial and #snapshot.rows == 0, "unproven variant minima must not be recommended")
 
     -- A name can be available before extended item info, or only on a complete listing.
     local robe, falcon = "item:6538::::::::::::1:12735", "item:6538::::::::::::1:12724"
@@ -1182,6 +1196,35 @@ do
     assert(price(6538, names[robe]).price == 450 and price(6538, names[6538]).price == 50
         and saved.auctionPrices.lastScanAttempt.status == "partial", "a placeholder cannot establish an exact minimum")
     RETRIEVING_ITEM_INFO = nil
+    snapshot = ns.AuctionPrices.GetGearSnapshot()
+    replicate = { auction(6538, nil, 1, 100, false) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(ns.AuctionScanner.IsActive())
+    close()
+    assert(ns.AuctionPrices.GetGearSnapshot() == snapshot, "closing mid-scan retains the last published snapshot")
+    faction = "Horde"; open()
+    assert(not ns.AuctionPrices.GetGearSnapshot(), "gear cannot cross markets")
+    close(); faction = "Alliance"; open()
+    ns.AuctionPrices.SetGearFinder(false)
+    assert(not ns.AuctionPrices.GetGearSnapshot() and price(6538, names[robe]).price == 450)
+    ns.AuctionPrices.SetGearFinder(true)
+    assert(not ns.AuctionPrices.GetGearSnapshot(), "enabling the finder cannot revive discarded gear")
+
+    -- The general price includes all auctions. Gear Finder ranks the other
+    -- sellers' buyouts even when the cheapest auction is the player's own.
+    local own, rival = auction(8501, "Cloak", 1, 500), auction(8501, "Cloak", 1, 900)
+    own[14], own[15] = "Seller", "Seller-TestRealm"
+    rival[14], rival[15] = "Seller", "Seller-Elsewhere"
+    local only, unknown = auction(8502, "Belt", 1, 50), auction(8503, "Ring", 1, 80)
+    only[14], unknown[14], unknown[15] = "Seller", secret, secret
+    for _, list in ipairs({ {own, rival, only, unknown}, {rival, own, only, unknown} }) do
+        replicate = list
+        start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+        local offers = {}
+        for _, entry in ipairs(ns.AuctionPrices.GetGearSnapshot().rows) do offers[entry.id] = entry.price end
+        assert(offers[8501] == 900 and not offers[8502] and offers[8503] == 80)
+        assert(price(8501, "Cloak").price == 500 and price(8502, "Belt").price == 50)
+    end
     realPrint("PASS: localized variants, plain sample links, restricted keys, conflicting names and incomplete metadata")
 end
 

@@ -19,6 +19,8 @@ Modules\AuctionScanner.lua
 Modules\AuctionPrices.lua
 Modules\GearScore.lua
 Modules\ItemTips.lua
+Modules\AuctionGear.lua
+Modules\GearFinder.lua
 Modules\MinimapButton.lua
 Modules\LevelingZones.lua
 Modules\QuestRows.lua
