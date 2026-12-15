@@ -133,7 +133,7 @@ local function evaluate(offer, class, level, carried)
     -- Forecast both sides with the same weights, without asserting future eligibility.
     local scoreLevel = row.future and row.level or level
     local gains = {}
-    local changes, pending = gearScore.CompareOffer(candidate, class, scoreLevel, gains, slot, row.future)
+    local changes, pending = gearScore.CompareOffer(candidate, class, scoreLevel, gains, slot, row.future, carried)
     if pending then return row, pending end
     if changes and changes.slot then row.slot = changes.slot end
     if changes and changes.bothHands then row.bothHands = true end
@@ -452,23 +452,40 @@ end
 -- only compete in their own slot. Keep a single best free swap in each case.
 local function bagAlternatives(rows, spec)
     local best, pending = {}, {}
+    local function prefer(slot, row, current)
+        -- Equivalent one- and two-hand gains can differ by a rounding step.
+        local delta = row.gains[spec] - current.gains[spec]
+        if math.abs(delta) > 1e-9 then return delta > 0 end
+        -- Match the offer's replacement scope before comparing localized names.
+        if row.bothHands and not current.bothHands then return slot == "hands" end
+        if current.bothHands and not row.bothHands then return slot ~= "hands" end
+        return row.name < current.name
+    end
     local function consider(slot, row)
         if row.pending then pending[slot] = true end
         local gain = row.gains and row.gains[spec]
         if row.usable and gain and gain > 0 then
             local current = best[slot]
-            if not current or gain > current.gains[spec] or (gain == current.gains[spec] and row.name < current.name) then
+            if not current or prefer(slot, row, current) then
                 best[slot] = row
             end
         end
     end
     for _, row in pairs(rows.owned or {}) do
-        consider(row.slot, row)
-        if row.hand then
-            consider("hands", row)
-            -- The native comparison places a flexible weapon only after it loads.
-            if row.bothHands or (row.pending and row.hand.flexible) then
-                consider(row.slot == 16 and 17 or 16, row)
+        local byHand = row.changes and row.changes.byHand
+        if byHand then
+            for slot, gains in pairs(byHand) do
+                local option = { name = row.name, usable = row.usable, gains = gains }
+                consider(slot, option)
+                consider("hands", option)
+            end
+        else
+            consider(row.slot, row)
+            if row.hand then
+                consider("hands", row)
+                if row.bothHands or (row.pending and row.hand.flexible) then
+                    consider(row.slot == 16 and 17 or 16, row)
+                end
             end
         end
     end

@@ -249,7 +249,7 @@ local function equippedHand(item, guid)
     if not off then return MAIN end
     local main, missing = equippedLink(MAIN)
     if main == nil then return nil, missing end
-    if main == off then return end
+    if main == off then return nil, nil, item.link == main end
     if item.link == main then return MAIN end
     if item.link == off then return OFF end
 end
@@ -270,8 +270,8 @@ local function comparisonHands(hand, equipped, info, pair, knownSlot)
         -- Both identical items contribute once, so their order has no effect.
         if pair.link == equipped.link then return MAIN, MAIN end
     end
-    local slot, pending = equippedHand(equipped, info.item.guid)
-    if not slot then return nil, nil, pending end
+    local slot, pending, identical = equippedHand(equipped, info.item.guid)
+    if not slot then return nil, nil, pending, identical end
     return how == method.WithBothHands and MAIN or slot, slot
 end
 
@@ -320,7 +320,7 @@ local function previewComparison(slot, candidate)
     return info
 end
 
-local function compare(candidate, guid, overrideItemLevel, class, level, gains, previewSlot)
+local function compare(candidate, guid, overrideItemLevel, class, level, gains, previewSlot, carried)
     local profiles = ns.GearWeights[class]
     if not profiles then return end
     local comparison = guid and { guid = guid } or { hyperlink = candidate.link }
@@ -349,14 +349,32 @@ local function compare(candidate, guid, overrideItemLevel, class, level, gains, 
         elseif how ~= method.WithBothHands then return end
     end
     local hand = candidate.hand
-    local newSlot, oldSlot
+    local newSlot, oldSlot, identical
     if hand then
-        newSlot, oldSlot, pending = comparisonHands(hand, equipped, info, pair, knownSlot)
-        if not newSlot then return nil, gains and pending end
+        newSlot, oldSlot, pending, identical = comparisonHands(hand, equipped, info, pair, knownSlot)
+        if not newSlot and not (carried and identical and hand.flexible and how == method.Single) then
+            return nil, gains and pending
+        end
     end
     local valid, gained, lost = setChanges(candidate, equipped, pair, how)
     if not valid then return end
     local bracket = level == 60 and 7 or math.ceil(level / 10)
+    -- Identical worn links have the same set changes in either hand. A bag
+    -- weapon can supply two alternative baselines without assigning an offer.
+    if identical then
+        local byHand = { [MAIN] = {}, [OFF] = {} }
+        for i, profile in ipairs(profiles) do
+            local weights = profile[bracket]
+            local added = statScore(gained, weights, profile.setCrit)
+            local removed = statScore(lost, weights, profile.setCrit)
+            for slot, deltas in pairs(byHand) do
+                local new = score(candidate, weights, slot) + added
+                local old = score(equipped, weights, slot) + removed
+                deltas[i] = scoreChange(new, old) == 0 and 0 or new - old
+            end
+        end
+        return { byHand = byHand }
+    end
     local changes = { class = class, profiles = profiles }
     if gains then
         changes.bases = {}
@@ -393,8 +411,8 @@ function gearScore.Compare(link, guid, overrideItemLevel)
     if candidate then return compare(candidate, guid, overrideItemLevel, class, level) end
 end
 
-function gearScore.CompareOffer(candidate, class, level, gains, slot, future)
-    local changes, pending = compare(candidate, nil, nil, class, level, gains, future and slot)
+function gearScore.CompareOffer(candidate, class, level, gains, slot, future, carried)
+    local changes, pending = compare(candidate, nil, nil, class, level, gains, future and slot, carried)
     if not changes or not changes.noComparison then return changes, pending end
     -- Only the finder scores a confirmed empty slot. There is no percentage baseline.
     local free, missing = emptySlot(slot)

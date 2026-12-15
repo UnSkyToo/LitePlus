@@ -424,6 +424,26 @@ do
             assert(evaluated[1].slot==test[2] and evaluated[1].gains[1]==test[3])
         end
         C_Item.GetItemGUID, C_Item.GetItemLinkByGUID = nil, nil
+        comparison.item.guid = nil
+        local small, big = weapon(89, "INVTYPE_2HWEAPON", 34), weapon(90, "INVTYPE_2HWEAPON", 40)
+        C_TooltipComparison.GetItemComparisonInfo = function(ref)
+            if ref.hyperlink == small.link or ref.hyperlink == big.link then
+                return {method=method.WithBothHands, item={hyperlink=equipped.link},
+                    additionalItems={{hyperlink=equipped.link}}}
+            end
+            return comparison
+        end
+        -- Identical worn links. A free weapon gains 7 in main or 2 in off.
+        -- A two-hander must beat the better single swap, never their sum.
+        bag = {spare.link}
+        compare({small,big,mainOnly,secondary,laterMain,flexible})
+        assert(pick(16).name==big.name and pick(16).gain==7 and evaluated[1].gain==-5)
+        assert(evaluated[3].gain==-6 and evaluated[4].gain==-3)
+        assert(evaluated[5].gain==1 and not evaluated[6].gain and not ns.GearScore.Compare(flexible.link))
+        bag = {off.link}
+        compare({small})
+        assert(pick(16).gain==2, "a weaker bag weapon must not hide a real upgrade")
+        bag = {}
         C_TooltipComparison.GetItemComparisonInfo = noop
     end
     local getLink, instant = C_Item.GetItemLink, C_Item.GetItemInfoInstant
@@ -471,11 +491,13 @@ do
     weights.dps = 1
     local carried = weapon(73, "INVTYPE_2HWEAPON", 60)
     local upgrade = weapon(74, "INVTYPE_WEAPONMAINHAND", 50)
+    local spareMain = weapon(91, "INVTYPE_WEAPONMAINHAND", 40)
+    local bigger = weapon(92, "INVTYPE_2HWEAPON", 70)
     local wornShield = offer(75,0,20,0,30,2,"INVTYPE_SHIELD")
     local nextShield = offer(76,10,30,0,30,2,"INVTYPE_SHIELD")
     equipment[16],equipment[17] = main.link,wornShield.link
     C_TooltipComparison.GetItemComparisonInfo = function(ref)
-        if ref.hyperlink == carried.link then
+        if ref.hyperlink == carried.link or ref.hyperlink == bigger.link then
             return {method=method.WithBothHands,item={hyperlink=main.link},additionalItems={{hyperlink=wornShield.link}}}
         end
         return {method=method.Single,item={hyperlink=ref.hyperlink==nextShield.link and wornShield.link or main.link}}
@@ -485,6 +507,16 @@ do
     local winner = pick(16)
     assert(winner.gain==10 and math.abs(winner.percent-100/6)<1e-8 and not pick(17))
     assert(#gear.Filter(evaluated,{mode="picks",spec=1,minGain=20},level)==0)
+    for _, names in ipairs({{"A","B"},{"B","A"}}) do
+        items[spareMain.id].name, items[carried.id].name = names[1], names[2]
+        bag = {spareMain.link,carried.link}
+        compare({upgrade,bigger})
+        local list = gear.Filter(evaluated, {mode="upgrades",spec=1,minGain=20}, level)
+        assert(#list==1 and list[1].name==upgrade.name and list[1].percent==25 and list[1].alternative==names[1])
+        assert(evaluated[2].alternative==names[2] and math.abs(evaluated[2].percent-100/6)<1e-8)
+    end
+    items[spareMain.id].name, items[carried.id].name = spareMain.name, carried.name
+    bag = {carried.link}
     items[carried.id].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 80
     compare({upgrade,nextShield})
     assert(not pick(16) and not pick(17), "a free two-hander replaces both hands")
@@ -496,6 +528,32 @@ do
         if row.name==carried.name then assert(row.gain==20 and math.abs(row.percent-100/3)<1e-8)
         else assert(row.gain==20 and not row.alternative, "a spare shield does not replace a main hand") end
     end
+
+    -- Level 35 Arms. Both swaps add four main-hand DPS, but subtracting
+    -- the worn pair's score leaves a slightly larger floating-point delta.
+    weights.dps, weights.ohdps = 16.6081, 8.30405
+    local wornMain = weapon(93, "INVTYPE_WEAPONMAINHAND", 20)
+    local wornOff = weapon(94, "INVTYPE_WEAPONOFFHAND", 18)
+    local bagMain = weapon(95, "INVTYPE_WEAPONMAINHAND", 24)
+    local bagTwo = weapon(96, "INVTYPE_2HWEAPON", 33)
+    local buy = weapon(97, "INVTYPE_WEAPONMAINHAND", 30)
+    equipment[16], equipment[17] = wornMain.link, wornOff.link
+    C_TooltipComparison.GetItemComparisonInfo = function(ref)
+        if ref.hyperlink == bagTwo.link then
+            return {method=method.WithBothHands, item={hyperlink=wornMain.link}, additionalItems={{hyperlink=wornOff.link}}}
+        end
+        return {method=method.Single, item={hyperlink=wornMain.link}}
+    end
+    bag = {bagMain.link, bagTwo.link}
+    local threshold = {mode="picks", spec=1, minGain=20}
+    compare({buy})
+    local picks = gear.Filter(evaluated, threshold, level)
+    assert(#picks==1 and picks[1].alternative==bagMain.name and math.abs(picks[1].percent-25)<1e-9,
+        "rounding noise must not change a 25% main-hand gain into an 18% gain")
+    items[bagTwo.id].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 33.001
+    compare({buy})
+    assert(#gear.Filter(evaluated, threshold, level)==0 and evaluated[1].alternative==bagTwo.name,
+        "a genuinely stronger two-hander must still win")
     bag, equipment[16], equipment[17] = {}, nil, nil
     C_TooltipComparison.GetItemComparisonInfo, C_Item.DoesItemExist = original, exists
     weights.dps, weights.ohdps = nil, nil
