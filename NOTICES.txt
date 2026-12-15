@@ -259,8 +259,8 @@ The pinned project's THIRD_PARTY.md credits the following inputs:
 Source: https://github.com/xIGBClutchIx/ForeverPlusPlus/tree/025753faff864311ff778539a12a42bf5ddf5f1c
 Reference files: ForeverPlusPlus/Lib/ItemStats.lua and tests/spec/items.lua
 On 2026-12-11 UnSkyToo adapted the API field mapping and accumulation rules
-for Modules/ItemTips.lua. LitePlus retains rating points for its wow-mcp
-weights and uses its own tooltip and comparison handling.
+now used in Modules/GearScore.lua. LitePlus retains rating points for its
+wow-mcp weights and uses its own tooltip and comparison handling.
 
 MIT License
 

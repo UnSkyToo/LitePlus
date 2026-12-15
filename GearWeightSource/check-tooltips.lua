@@ -8,6 +8,7 @@ local locale, class, level, shown, worn, rows, onItem, onLevel
 local compareMethod, paired = 0, nil
 local secret, restricted = {}, {}
 local cached, loaded, rebuilds, usable = true, nil, 0, true
+local requestedLink
 local primaryChecks = 0
 local equipment, onEvent, registered, scans = {}, nil, {}, 0
 function GetLocale() return locale end
@@ -62,7 +63,10 @@ C_Item = {
     end,
     GetItemStats = function(link) return items[link].stats end,
 }
-Item = { CreateFromItemLink = function() return { ContinueOnItemLoad = function(_, fn) loaded = fn end } end }
+Item = { CreateFromItemLink = function(_, link)
+    requestedLink = link
+    return { ContinueOnItemLoad = function(_, fn) loaded = fn end }
+end }
 C_PlayerInfo = { CanUseItem = function() return usable end }
 C_TooltipInfo = { GetHyperlink = function() error("Structured stats must not request tooltip text") end }
 C_TooltipComparison = { GetItemComparisonInfo = function()
@@ -316,8 +320,28 @@ local function checkSets()
     paired, compareMethod = nil, 0
 end
 
+assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Data/GearWeights.lua"))("LitePlus", ns)
 assert(loadfile("Data/GearSets.lua"))("LitePlus", ns)
+assert(loadfile("Modules/GearScore.lua"))("LitePlus", ns)
+-- Numerical comparisons work before the tooltip renderer or locale is loaded.
+class, level = "WARRIOR", 60
+shown = item("candidate", { ITEM_MOD_STRENGTH_SHORT = 15 })
+worn = item("equipped", { ITEM_MOD_STRENGTH_SHORT = 10 })
+do
+    local compare = C_TooltipComparison.GetItemComparisonInfo
+    local equipped = { guid = "worn", hyperlink = "fallback" }
+    C_TooltipComparison.GetItemComparisonInfo = function(input)
+        assert(input.guid == "candidate" and not input.hyperlink)
+        return { item = equipped, method = Enum.TooltipComparisonMethod.Single }
+    end
+    C_Item.GetItemLinkByGUID = function(guid) assert(guid == "worn"); return worn.hyperlink end
+    local changes = assert(ns.GearScore.Compare(shown.hyperlink, "candidate"))
+    assert(changes.class == class and math.abs(changes[1] - 50) < 1e-9 and not loaded)
+    equipped.guid = secret
+    assert(not ns.GearScore.Compare(shown.hyperlink, "candidate"), "skip a restricted comparison")
+    C_TooltipComparison.GetItemComparisonInfo, C_Item.GetItemLinkByGUID = compare, nil
+end
 assert(ns.GearSets[41].pieces[1] == 12939 and ns.GearSets[41].pieces[2] == 12940, "set membership uses item IDs")
 assert(ns.GearSets[185].bonuses[3].ap == 30 and ns.GearSets[185].bonuses[3].dmgheal == 18)
 assert(ns.GearSets[124].bonuses[5].expertise == 20 and not ns.GearSets[124].bonuses[3])
@@ -383,6 +407,22 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
         "INVTYPE_2HWEAPON", 2)
     -- Main 24 + off 6 = two-handed 30; each hand contributes once.
     shown, worn, paired, compareMethod = two, main, off, 1
+    local isCached = C_Item.IsItemDataCachedByID
+    for _, missing in ipairs({ main, off }) do
+        loaded, requestedLink = nil, nil
+        C_Item.IsItemDataCachedByID = function(link) return link ~= missing.hyperlink and isCached(link) end
+        local scores, pending = ns.GearScore.Compare(two.hyperlink)
+        assert(not scores and pending == missing.hyperlink and not loaded, "scoring leaves loading to ItemTips")
+        show(false)
+        onlyLevel("uncached comparison")
+        assert(loaded and requestedLink == pending)
+        C_Item.IsItemDataCachedByID = isCached
+        local before = rebuilds
+        if missing == off then shown = main end
+        loaded(1, true)
+        assert(rebuilds == before + (shown == two and 1 or 0), "only refresh the original tooltip")
+        shown = two
+    end
     show(false)
     result(1, "0%")
     worn, paired = off, main
@@ -449,6 +489,11 @@ for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
 
     shown = item("candidate", { ITEM_MOD_STRENGTH_SHORT = 15 })
     worn = item("equipped", { ITEM_MOD_STRENGTH_SHORT = 10 })
+    local compare = C_TooltipComparison.GetItemComparisonInfo
+    C_TooltipComparison.GetItemComparisonInfo = function() return nil end
+    show(true)
+    assert(#rows == 3 and rows[2][1] == " " and rows[3][1] == ns.L.GEAR_NO_COMPARISON)
+    C_TooltipComparison.GetItemComparisonInfo = compare
     cached = false
     show(false)
     assert(#rows == 0 and loaded, "pending item data")

@@ -12,6 +12,15 @@ function ns.GetBagSize(bag)
     return C_Container.GetContainerNumSlots(bag)
 end
 
+function ns.GetTooltipItemLink(item)
+    if issecretvalue(item) or type(item) ~= "table" or not canaccesstable(item)
+        or issecretvalue(item.guid) or issecretvalue(item.hyperlink) then return end
+    local link = item.guid and C_Item.GetItemLinkByGUID(item.guid)
+    if issecretvalue(link) then return end
+    link = link or item.hyperlink
+    if type(link) == "string" and link ~= "" then return link end
+end
+
 function ns.GetPlayerName()
     local name, surname = UnitName("player")
     if issecretvalue(name) or not name or name == "" then return end

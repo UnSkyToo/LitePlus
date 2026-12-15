@@ -15,6 +15,7 @@ Modules\MovableBags.lua
 Modules\Backpack.lua
 Modules\Inventory.lua
 Modules\AuctionPrices.lua
+Modules\GearScore.lua
 Modules\ItemTips.lua
 Modules\MinimapButton.lua
 Modules\LevelingZones.lua
