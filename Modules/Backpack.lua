@@ -4,9 +4,8 @@ local L = ns.L
 local module = { defaultEnabled = true }
 ns.Backpack = module
 
-local COLUMNS, BUTTON_SIZE, SPACING = 12, 37, 4
-local STRIDE = BUTTON_SIZE + SPACING
-local GRID_WIDTH = COLUMNS * STRIDE - SPACING
+local layout = ns.BackpackLayout
+local GRID_WIDTH, BUTTON_SIZE = layout.gridWidth, layout.buttonSize
 local WIDTH, FOOTER_HEIGHT = GRID_WIDTH + 30, 81
 local KEY_FAMILY = 256
 local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
@@ -18,23 +17,6 @@ local snapshot, requestedItems, itemLoads, nativeParents = {}, {}, {}, {}
 local refresh, applyState
 
 local bags, carried = ns.CarriedBagIDs, ns.CarriedBags
-
--- Container subclasses, with the dedicated reagent slot as the generic fallback.
-local special = {
-    [1] = { name = L.BACKPACK_SOUL },
-    [2] = { name = L.BACKPACK_HERBALISM, atlas = "Mobile-Herbalism", size = 50 / 64 * 17 },
-    [3] = { name = L.BACKPACK_ENCHANTING, atlas = "Mobile-Enchanting", size = 50 / 64 * 17 },
-    [4] = { name = L.BACKPACK_ENGINEERING, atlas = "Mobile-Enginnering", size = 50 / 64 * 17 },
-    [5] = { name = L.BACKPACK_GEMS, atlas = "Mobile-Jewelcrafting", size = 50 / 64 * 17 },
-    [6] = { name = L.BACKPACK_MINING, atlas = "Mobile-Mining", size = 50 / 64 * 17 },
-    [7] = { name = L.BACKPACK_LEATHERWORKING, atlas = "Mobile-Leatherworking", size = 50 / 64 * 17 },
-    [8] = { name = L.BACKPACK_INSCRIPTION, atlas = "Mobile-Inscription", size = 50 / 64 * 17 },
-    [9] = { name = L.BACKPACK_FISHING, atlas = "Mobile-Fishing", size = 50 / 64 * 17 },
-    [10] = { name = L.BACKPACK_COOKING, atlas = "Mobile-Cooking", size = 50 / 64 * 17 },
-    quiver = { name = L.BACKPACK_AMMUNITION, atlas = "Ammunition" },
-    reagentBag = { name = L.BACKPACK_REAGENTS, atlas = "Professions_Tracking_Herb" },
-    keyring = { name = L.BACKPACK_KEYRING, atlas = "greatVault-keyHole_line", color = { 0.85, 0.70, 0.17 } },
-}
 
 local function queueRefresh()
     if active and window then events:SetScript("OnUpdate", refresh) end
@@ -75,84 +57,6 @@ local function updateMoney()
     if not issecretvalue(money) and type(money) == "number" then
         window.Money:SetText(MoneyFormatterUtil.FormatMoney(money, MoneyFormatterPresets.CompactWithZero))
     end
-end
-
-local function bagKind(bag)
-    if bag == Enum.BagIndex.Backpack then return 0 end
-    if bag == Enum.BagIndex.Keyring then return "keyring" end
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if issecretvalue(slot) or not slot then return end
-    local id = GetInventoryItemID("player", slot)
-    if issecretvalue(id) or not id then return end
-    local _, _, _, _, icon, class, subclass = C_Item.GetItemInfoInstant(id)
-    if issecretvalue(class) or issecretvalue(subclass) or issecretvalue(icon) then return end
-    if not class or not subclass then
-        -- A newly equipped bag can have slots before its type has loaded.
-        if not requestedItems[id] then
-            requestedItems[id] = true
-            events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-            C_Item.RequestLoadItemDataByID(id)
-        end
-        return
-    end
-    local kind = bag == Enum.BagIndex.ReagentBag and "reagentBag" or 0
-    if class == Enum.ItemClass.Quiver then kind = "quiver"
-    elseif class == Enum.ItemClass.Container and special[subclass] then kind = subclass end
-    return kind, icon, slot, id
-end
-
--- A replacement can have the same capacity. While closed, check equipped IDs
--- and only query sizes for the backpack, dynamic keyring and empty bag slots.
-local function bagsUnchanged()
-    for bag, info in pairs(snapshot) do
-        if info.slot then
-            local id = GetInventoryItemID("player", info.slot)
-            if issecretvalue(id) or id ~= info.id then return false end
-        else
-            local count = ns.GetBagSize(bag)
-            if issecretvalue(count) or count ~= info.count then return false end
-        end
-    end
-    return true
-end
-
-local function readLayout()
-    local state = snapshot
-    for _, bag in ipairs(bags) do
-        local count = ns.GetBagSize(bag)
-        if issecretvalue(count) or type(count) ~= "number" or (bag == Enum.BagIndex.Backpack and count == 0) then return end
-        local kind, icon, slot, id = 0
-        if count > 0 then kind, icon, slot, id = bagKind(bag) end
-        if kind == nil then return end
-        local old = snapshot[bag]
-        if not old or old.count ~= count or old.kind ~= kind or old.icon ~= icon or old.id ~= id then
-            -- Keep the last usable layout intact if a later bag is still loading.
-            if state == snapshot then state = CopyTable(snapshot, true) end
-            state[bag] = { count = count, kind = kind, icon = icon, slot = slot, id = id }
-        end
-    end
-    return state
-end
-
-local function groupBags(state)
-    local groups, byKind = {}, {}
-    for _, bag in ipairs(bags) do
-        local count, kind = state[bag].count, state[bag].kind
-        if count > 0 then
-            local group = byKind[kind]
-            if not group then
-                group = { key = kind, bags = {}, icon = state[bag].icon, count = 0 }
-                byKind[kind], groups[#groups + 1] = group, group
-            end
-            group.bags[#group.bags + 1] = bag
-            group.count = group.count + count
-            if bag == Enum.BagIndex.ReagentBag and options.collapsed[kind] == nil then
-                -- Keep the old reagent preference for characters using different bag types.
-                options.collapsed[kind] = options.showReagents == false
-            end
-        end
-    end
-    return groups, byKind
 end
 
 local function dropPriority(bag, itemFamily, isReagent)
@@ -267,7 +171,7 @@ local function getSection(group)
     section.frame:Hide()
     window.Sections[key] = section
     if key ~= 0 then
-        local appearance = special[key]
+        local appearance = group.appearance
         section.divider = window.Content:CreateTexture(nil, "BACKGROUND")
         section.divider:SetAtlas("battlefieldminimap-border-top")
         section.divider:SetSize(GRID_WIDTH, 15)
@@ -287,8 +191,13 @@ local function getSection(group)
     return section
 end
 
-local function layout(state)
-    local groups, byKind = groupBags(state)
+local function applyLayout(state)
+    -- Keep the old reagent preference for characters using different bag types.
+    local reagent = state[Enum.BagIndex.ReagentBag]
+    if reagent.count > 0 and options.collapsed[reagent.kind] == nil then
+        options.collapsed[reagent.kind] = options.showReagents == false
+    end
+    local groups, byKind, height = layout.Arrange(state, options.collapsed)
     wipe(layoutButtons)
     for key, section in pairs(window.Sections) do
         section.frame:Hide()
@@ -315,21 +224,17 @@ local function layout(state)
         for _, button in ipairs(group) do button:Hide() end
     end
 
-    local y, buttonX = 0, 52
     for _, group in ipairs(groups) do
         local section = getSection(group)
-        local shown = group.key == 0 or not options.collapsed[group.key]
         if section.button then
             section.button:ClearAllPoints()
-            section.button:SetPoint("BOTTOMLEFT", buttonX, 6)
+            section.button:SetPoint("BOTTOMLEFT", group.buttonX, 6)
             section.button:Show()
-            buttonX = buttonX + 37
         end
-        if shown then
-            if group.key ~= 0 then y = y + 14 end
+        if group.y then
             section.frame:ClearAllPoints()
-            section.frame:SetPoint("TOPLEFT", window.Content, "TOPLEFT", 0, -y)
-            section.frame:SetSize(GRID_WIDTH, math.ceil(group.count / COLUMNS) * STRIDE)
+            section.frame:SetPoint("TOPLEFT", window.Content, "TOPLEFT", 0, -group.y)
+            section.frame:SetSize(GRID_WIDTH, group.height)
             section.frame:Show()
             if section.divider then
                 section.divider:ClearAllPoints()
@@ -341,22 +246,21 @@ local function layout(state)
                 for slot = 1, state[bag].count do
                     local button = buttons[bag][slot]
                     button:ClearAllPoints()
-                    button:SetPoint("TOPLEFT", section.frame, "TOPLEFT",
-                        (index % COLUMNS) * STRIDE, -math.floor(index / COLUMNS) * STRIDE)
+                    button:SetPoint("TOPLEFT", section.frame, "TOPLEFT", layout.SlotOffset(index))
                     layoutButtons[#layoutButtons + 1] = button
                     index = index + 1
                 end
             end
-            y = y + section.frame:GetHeight()
         end
     end
 
-    local maxHeight = math.max(1, UIParent:GetHeight() - FOOTER_HEIGHT)
-    local overflow = y + 4 > maxHeight
-    window.Content:SetSize(GRID_WIDTH, y)
-    window.ScrollChild:SetSize(GRID_WIDTH + 4, y + 4)
-    window.ScrollBox:SetSize(GRID_WIDTH + 4, math.min(y + 5, maxHeight))
-    window:SetSize(WIDTH + (overflow and 16.5 or 0), math.min(y + FOOTER_HEIGHT, UIParent:GetHeight()))
+    local screenHeight = UIParent:GetHeight()
+    local maxHeight = math.max(1, screenHeight - FOOTER_HEIGHT)
+    local overflow = height + 4 > maxHeight
+    window.Content:SetSize(GRID_WIDTH, height)
+    window.ScrollChild:SetSize(GRID_WIDTH + 4, height + 4)
+    window.ScrollBox:SetSize(GRID_WIDTH + 4, math.min(height + 5, maxHeight))
+    window:SetSize(WIDTH + (overflow and 16.5 or 0), math.min(height + FOOTER_HEIGHT, screenHeight))
     window.ScrollBox:FullUpdate(ScrollBoxConstants.UpdateImmediately)
     snapshot, layoutReady = state, true
     highlightSlots(highlightedBag, highlightedSection)
@@ -493,12 +397,20 @@ end
 refresh = function()
     events:SetScript("OnUpdate", nil)
     if not active or not window then return false end
-    local state = readLayout()
-    if not state then window:Hide(); return false end
+    local state, missingID = layout.Read(snapshot)
+    if not state then
+        if missingID and not requestedItems[missingID] then
+            requestedItems[missingID] = true
+            events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            C_Item.RequestLoadItemDataByID(missingID)
+        end
+        window:Hide()
+        return false
+    end
     if state ~= snapshot then layoutReady = false end
     if not layoutReady then
         if InCombatLockdown() then window:Hide(); return false end
-        layout(state)
+        applyLayout(state)
     end
     if window:IsShown() then updateContents() end
     return true
@@ -745,7 +657,7 @@ events:SetScript("OnEvent", function(_, event, id, success)
         if not next(requestedItems) then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
         if not issecretvalue(success) and success then queueRefresh() end
     else
-        if event == "BAG_UPDATE_DELAYED" and layoutReady and not window:IsShown() and bagsUnchanged() then return end
+        if event == "BAG_UPDATE_DELAYED" and layoutReady and not window:IsShown() and layout.IsUnchanged(snapshot) then return end
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then layoutReady = false end
         if event == "PLAYER_ENTERING_WORLD" and window then updateTitle() end
         queueRefresh()

@@ -500,6 +500,10 @@ loadRange("function ToggleBackpack_Combined()", "local ContainerFrame_GetBestFil
 loadRange("local function OpenBag_Combined(id, force)", "function UpdateNewItemList")
 loadRange("local function OpenAllBagsInternal()", "function ContainerFrameUtil_GetItemButtonAndContainer")
 
+local function loadBackpack(ns)
+    assert(loadfile("Modules/BackpackLayout.lua"))("LitePlus", ns)
+    assert(loadfile("Modules/Backpack.lua"))("LitePlus", ns)
+end
 
 local ns = {}
 assert(loadfile("Core.lua"))("LitePlus",ns)
@@ -517,10 +521,22 @@ do
     RegionalUniqueNamesEnabled = regional
 end
 assert(loadfile("Locales.lua"))("LitePlus", ns)
-assert(loadfile("Modules/Backpack.lua"))("LitePlus", ns)
+loadBackpack(ns)
+do
+    local layout = ns.BackpackLayout
+    local previous = assert(layout.Read({}))
+    local _, groups, height = layout.Arrange(previous, { reagentBag = true })
+    assert(groups[0].count == 20 and not groups.reagentBag.y and groups.keyring.y == 96 and height == 137)
+    -- A size change followed by a cold bag must leave the whole previous snapshot usable.
+    sizes[0], bagItems[5] = 20, 1505
+    local partial, missing = layout.Read(previous)
+    assert(not partial and missing == 1505 and not metadataRequests[missing])
+    sizes[0], bagItems[5] = 16, 1005
+    assert(previous[0].count == 16 and layout.Read(previous) == previous)
+end
 local disabled = { L = ns.L }
 assert(loadfile("Core.lua"))("LitePlus", disabled)
-assert(loadfile("Modules/Backpack.lua"))("LitePlus", disabled)
+loadBackpack(disabled)
 local savedPosition = { x = -75, y = 120 }
 local savedDisabled = { backpackPreview = { enabled = false, position = savedPosition, collapsed = { keyring = false } } }
 disabled.Backpack.Initialize(savedDisabled)
@@ -1106,7 +1122,7 @@ for _, expanded in ipairs({ false, true }) do
     local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
     assert(loadfile("Core.lua"))("LitePlus",restored)
     assert(loadfile("Locales.lua"))("LitePlus", restored)
-    assert(loadfile("Modules/Backpack.lua"))("LitePlus", restored)
+    loadBackpack(restored)
     restored.Backpack.Initialize(db);tick();toggle(restored)
     local newer = LitePlusBackpack
     assert((not db.backpackPreview.collapsed.keyring) == expanded and newer.Sections.keyring.frame:IsShown() == expanded)
@@ -1170,7 +1186,7 @@ for _, reagents in ipairs({ false, true }) do
         local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
         assert(loadfile("Core.lua"))("LitePlus",restored)
         assert(loadfile("Locales.lua"))("LitePlus", restored)
-        assert(loadfile("Modules/Backpack.lua"))("LitePlus", restored)
+        loadBackpack(restored)
         restored.Backpack.Initialize(saved);tick();toggle(restored)
         local newer = LitePlusBackpack
         assert((not saved.backpackPreview.collapsed.reagentBag) == reagents and (not saved.backpackPreview.collapsed.keyring) == keys)
@@ -1423,7 +1439,7 @@ ns.Backpack.SetEnabled(false)
 local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
 assert(loadfile("Core.lua"))("LitePlus",restored)
 assert(loadfile("Locales.lua"))("LitePlus", restored)
-assert(loadfile("Modules/Backpack.lua"))("LitePlus", restored)
+loadBackpack(restored)
 restored.Backpack.Initialize(db);restored.Backpack.SetEnabled(true);tick();toggle(restored)
 assert(LitePlusBackpack.point[4] == -400 and LitePlusBackpack.point[5] == 140)
 restored.Backpack.SetEnabled(false)
@@ -1480,7 +1496,7 @@ for _, kind in ipairs({ 2, 0 }) do
     local reopened = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
     assert(loadfile("Core.lua"))("LitePlus",reopened)
     assert(loadfile("Locales.lua"))("LitePlus", reopened)
-    assert(loadfile("Modules/Backpack.lua"))("LitePlus", reopened)
+    loadBackpack(reopened)
     reopened.Backpack.Initialize(migration);tick()
     assert(migration.backpackPreview.collapsed[kind == 0 and "reagentBag" or kind] == true)
     assert(migration.backpackPreview.showReagents == false and migration.backpackPreview.collapsed.keyring)
