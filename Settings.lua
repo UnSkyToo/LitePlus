@@ -145,6 +145,10 @@ function ns.RegisterSettings()
         L.AUCTION_PRICES, auctions.defaultEnabled, auctions.IsEnabled, auctions.SetEnabled)
     Settings.CreateCheckbox(category, auctionPrices, L.AUCTION_PRICES_HINT)
 
+    local scanButton = Settings.RegisterProxySetting(category, "LitePlus_ShowAuctionScanButton", Settings.VarType.Boolean,
+        L.SHOW_AUCTION_SCAN_BUTTON, auctions.defaultShowScanButton, auctions.GetShowScanButton, auctions.SetShowScanButton)
+    Settings.CreateCheckbox(category, scanButton, L.AUCTION_SCAN_BUTTON_HINT)
+
     local inventory = ns.Inventory
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.CHARACTER_INVENTORY))
     local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,

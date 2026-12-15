@@ -1,9 +1,10 @@
 local _, ns = ...
 local L = ns.L
-local module = { defaultEnabled = true }
+local module = { defaultEnabled = true, defaultShowScanButton = true }
 ns.AuctionPrices = module
 
 local db, marketKey, button, scan, buttonTicker
+local pendingReply, observedDeadline
 local opened, hooked = false, false
 local observation = 0
 local revisions, pendingObservations, pendingCommodities = {}, {}, {}
@@ -11,6 +12,8 @@ local equipmentTypes = {}
 local events = CreateFrame("Frame")
 local COOLDOWN, BATCH_SIZE = 15 * 60, 250
 local STALL_TIMEOUT, NAME_GRACE = 60, 2
+-- DungeonsForever can still be waiting for its first response after a minute.
+local EXTERNAL_WAIT = 180
 
 local function number(value)
     return not issecretvalue(value) and type(value) == "number" and value >= 0 and value < math.huge
@@ -44,9 +47,9 @@ end
 
 local function selectMarket()
     local faction = UnitFactionGroup("player")
-    if not text(faction) then marketKey = nil; return end
-    local realm = ns.GetRealmKey()
+    local realm = text(faction) and ns.GetRealmKey()
     marketKey = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
+    if pendingReply and pendingReply.market ~= marketKey then pendingReply = nil end
 end
 
 local function shownPriceKey(tooltip, prices)
@@ -65,6 +68,10 @@ local function nextObservation()
     observation = observation + 1
     return observation
 end
+
+-- If we only see the reply, the last scan is our ordering baseline. Give
+-- every browse or search since then priority, even in the same second.
+local untrackedSerial = nextObservation()
 
 local function commit(prices, stamp, destination, fullScan, serial)
     local market = db.markets[destination]
@@ -123,7 +130,7 @@ function module.GetPrice(id, name)
 end
 
 local function updateButton()
-    if not button then return end
+    if not button or not button:IsShown() then return end
     local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
     if scan then
         if not scan.total then button:SetText(L.AUCTION_SCAN_WAITING)
@@ -174,7 +181,11 @@ local function checkScanTimeout(state)
     if scan ~= state then return end
     local remaining = STALL_TIMEOUT - (GetTime() - state.lastProgress)
     if remaining <= 0 then
-        finishScan(L.AUCTION_SCAN_FAILED, "timeout")
+        -- Only the initial wait can resume. Never reuse partially read listings.
+        if not state.total then
+            pendingReply = { market = state.market, stamp = state.stamp, serial = state.serial, timedOut = true }
+        end
+        finishScan(state.total and L.AUCTION_SCAN_FAILED or L.AUCTION_SCAN_TIMEOUT, "timeout")
     else
         state.timeout = C_Timer.NewTimer(remaining, function() checkScanTimeout(state) end)
     end
@@ -253,7 +264,7 @@ local function completeScan(state)
         return
     end
     local complete = state.skipped == 0
-    state.saved, state.baseItems = commit(state.prices, state.stamp, state.market, complete, state.serial)
+    state.saved, state.baseItems = commit(state.prices, state.stamp or state.received, state.market, complete, state.serial)
     finishScan(complete and L.AUCTION_SCAN_DONE:format(state.saved) or L.AUCTION_SCAN_PARTIAL:format(state.saved, state.skipped),
         complete and "complete" or "partial")
 end
@@ -299,16 +310,83 @@ local function processScan(state)
     end
 end
 
-local function startScan()
-    if not module.IsEnabled() or not opened or not marketKey or scan or time() < db.nextScanAt
-        or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
-    local state = { market = marketKey, stamp = time(), serial = nextObservation(), cursor = 0, done = 0,
-        lastProgress = GetTime(), prices = {}, pending = {}, pendingHead = 1, pendingTail = 0, requested = {} }
+local function scanRequest(stamp)
+    return { market = marketKey, stamp = stamp, serial = nextObservation() }
+end
+
+local function beginScan(request, responseTimeout)
+    pendingReply = nil
+    local state = request or { market = marketKey, serial = untrackedSerial }
+    untrackedSerial = nextObservation()
+    -- Only an observed request establishes a cooldown, never its reply time.
+    if state.stamp then
+        observedDeadline = state.stamp + COOLDOWN
+        db.nextScanAt = observedDeadline
+    end
+    state.cursor, state.done, state.lastProgress = 0, 0, GetTime()
+    state.prices, state.pending, state.requested = {}, {}, {}
+    state.pendingHead, state.pendingTail = 1, 0
     state.skipped, state.excluded, state.invalidPrices = 0, {}, {}
     scan = state
-    state.timeout = C_Timer.NewTimer(STALL_TIMEOUT, function() checkScanTimeout(state) end)
+    if responseTimeout then
+        state.timeout = C_Timer.NewTimer(responseTimeout, function() checkScanTimeout(state) end)
+        updateButton()
+    end
+end
+
+local function startScan()
+    local now = time()
+    if not module.IsEnabled() or not db.showScanButton or not opened or not marketKey or scan or now < db.nextScanAt
+        or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
+    beginScan(scanRequest(now), STALL_TIMEOUT)
     C_AuctionHouse.ReplicateItems()
-    updateButton()
+end
+
+local function observeScanRequest()
+    if not module.IsEnabled() or scan then return end
+    local now = time()
+    -- An addon can request a scan from OnShow before our AUCTION_HOUSE_SHOW.
+    if not marketKey or not (opened or (AuctionHouseFrame and AuctionHouseFrame:IsShown())) then
+        if now >= db.nextScanAt then db.nextScanAt = now + COOLDOWN end
+        return
+    end
+    if now < db.nextScanAt then
+        -- A restored deadline may be an old estimate. Only a reply can confirm
+        -- the new request. Retries of a request we observed cannot rearm it.
+        if db.nextScanAt ~= observedDeadline and not pendingReply then pendingReply = scanRequest(now) end
+        return
+    end
+    beginScan(scanRequest(now), EXTERNAL_WAIT)
+end
+
+local function isRepeatReply()
+    -- Results carry no request ID. Without a new request, ignore repeats
+    -- during the known cooldown or shortly after an untracked response.
+    local last = db.lastScanAttempt
+    if not last then return false end
+    local now = time()
+    return (number(last.started) and now < last.started + COOLDOWN)
+        or (number(last.received) and now < last.received + EXTERNAL_WAIT)
+end
+
+local function readScanResults()
+    if not opened or not marketKey or (scan and scan.total) then return end
+    local total = C_AuctionHouse.GetNumReplicateItems()
+    if not scan then
+        if not number(total) or total == 0 then return end
+        if not pendingReply and isRepeatReply() then return end
+        beginScan(pendingReply)
+    elseif not number(total) then
+        finishScan(L.AUCTION_SCAN_FAILED, "invalid_count")
+        return
+    end
+    if scan.timeout then scan.timeout:Cancel() end
+    scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
+    checkScanTimeout(scan)
+    processScan(scan)
+    -- The requesting addon may finish first. With the progress button hidden,
+    -- let the player know if we still need the auction house open.
+    if scan and not db.showScanButton then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
 end
 
 local function showButtonTip()
@@ -320,8 +398,9 @@ local function showButtonTip()
         GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", market.lastScan)), 0.75, 0.75, 0.75)
     end
     local attempt = db.lastScanAttempt
-    if attempt and attempt.market == marketKey and attempt.status ~= "complete" then
-        local message = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) or L.AUCTION_SCAN_FAILED
+    if not scan and attempt and attempt.market == marketKey and attempt.status ~= "complete" then
+        local message = pendingReply and pendingReply.timedOut and L.AUCTION_SCAN_TIMEOUT or L.AUCTION_SCAN_FAILED
+        if attempt.status == "partial" then message = L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) end
         GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
         if attempt.total then
             GameTooltip:AddLine(L.AUCTION_SCAN_PROGRESS:format(attempt.read, attempt.total), 0.75, 0.75, 0.75)
@@ -332,6 +411,10 @@ end
 
 local function setupButton()
     if not module.IsEnabled() or not AuctionHouseFrame or InCombatLockdown() then return end
+    if not db.showScanButton then
+        if button then button:Hide() end
+        return
+    end
     if not button then
         -- The title container sits above the portrait frame's NineSlice border.
         button = CreateFrame("Button", "LitePlusAuctionScanButton", AuctionHouseFrame.TitleContainer, "UIPanelButtonTemplate")
@@ -353,6 +436,15 @@ local function setupButton()
     end
     button:SetShown(opened)
     updateButton()
+end
+
+function module.GetShowScanButton()
+    return db.showScanButton
+end
+
+function module.SetShowScanButton(show)
+    db.showScanButton = show
+    setupButton()
 end
 
 local function resolveObservation(batch)
@@ -456,6 +548,7 @@ end
 
 local function closeAuctionHouse()
     opened = false
+    pendingReply = nil
     wipe(pendingObservations)
     wipe(pendingCommodities)
     if scan then finishScan(L.AUCTION_SCAN_CANCELLED, "cancelled") end
@@ -480,11 +573,8 @@ events:SetScript("OnEvent", function(_, event, arg)
         setupButton()
     elseif event == "PLAYER_REGEN_DISABLED" or event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
         updateButton()
-    elseif event == "REPLICATE_ITEM_LIST_UPDATE" and scan and not scan.total then
-        local total = C_AuctionHouse.GetNumReplicateItems()
-        if not number(total) then finishScan(L.AUCTION_SCAN_FAILED, "invalid_count"); return end
-        scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
-        processScan(scan)
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+        readScanResults()
     elseif opened and marketKey then
         -- Copy observed quotes before another search or closing the AH can clear
         -- the native result buffers. Name-only events resolve these snapshots.
@@ -524,14 +614,7 @@ function module.SetEnabled(enabled)
             events:RegisterEvent(event)
         end
         if not hooked then
-            -- The cooldown is account-wide; observe calls from this client too.
-            hooksecurefunc(C_AuctionHouse, "ReplicateItems", function()
-                if not module.IsEnabled() then return end
-                -- A rejected attempt during the existing cooldown does not start
-                -- a new server cooldown. Keep the original request deadline.
-                if time() >= db.nextScanAt then db.nextScanAt = time() + COOLDOWN end
-                updateButton()
-            end)
+            hooksecurefunc(C_AuctionHouse, "ReplicateItems", observeScanRequest)
             hooked = true
         end
         selectMarket()
@@ -547,6 +630,7 @@ function module.Initialize(saved)
     if type(saved.auctionPrices) ~= "table" then saved.auctionPrices = {} end
     db = saved.auctionPrices
     if db.enabled == nil then db.enabled = module.defaultEnabled end
+    if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) then db.nextScanAt = 0 end
     module.SetEnabled(db.enabled)

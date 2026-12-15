@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- LitePlus now reads full auction house scans started by other addons, including DungeonsForever's profession module. Turn off **Show auction house scan button** under **Item tooltips** to hide the button while keeping price updates and tooltip prices active.
+- Enabling price tracking mid-scan preserves newer search prices and avoids restarting the cooldown when results arrive. LitePlus can also use a late reply after the initial wait times out if you keep the auction house open.
 - The unified backpack checks each bag once when opening and reuses its layout during routine item updates.
 - Leveling zone previews now use Blizzard's shared tooltip, just like quest markers on the map.
 - The unified backpack and bank now keep their search text and results in sync, whichever window you open first.
