@@ -88,6 +88,8 @@ local L = {
     SHOW_LEVELING_ZONES = "显示练级地图按钮",
     SHOW_QUEST_PINS = "在区域地图上标记可接任务",
     QUEST_PINS_HINT = "鼠标移到黄色感叹号上可查看该地点能接的一次性任务名称。",
+    SHOW_QUEST_DOTS = "在姓名板上标记任务目标",
+    QUEST_DOTS_HINT = "在未完成的任务目标血条左侧显示小圆点。",
     ZONE_BUTTON_HINT = "点击查看练级地图，按住左键可拖动按钮。",
     ZONE_LOADING = "正在读取角色任务…",
     ZONE_MAP = "地图",
@@ -219,6 +221,8 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOW_LEVELING_ZONES = "Show leveling zone button"
     L.SHOW_QUEST_PINS = "Show available quests on zone maps"
     L.QUEST_PINS_HINT = "Hover over a yellow exclamation mark to see the one-time quests available at that location."
+    L.SHOW_QUEST_DOTS = "Mark quest objectives on nameplates"
+    L.QUEST_DOTS_HINT = "Show a dot to the left of the health bar for unfinished quest objectives."
     L.ZONE_BUTTON_HINT = "Click for leveling zones. Drag to move the button."
     L.ZONE_LOADING = "Reading character quests…"
     L.ZONE_MAP = "Zone"

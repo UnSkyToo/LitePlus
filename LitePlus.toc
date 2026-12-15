@@ -20,6 +20,7 @@ Modules\MinimapButton.lua
 Modules\LevelingZones.lua
 Modules\QuestRows.lua
 Modules\QuestPins.lua
+Modules\QuestDots.lua
 Modules\LevelingWindow.lua
 Settings.lua
 Settings.xml

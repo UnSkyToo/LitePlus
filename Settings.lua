@@ -115,6 +115,11 @@ function ns.RegisterSettings()
         L.SHOW_QUEST_PINS, pins.defaultEnabled, pins.IsEnabled, pins.SetEnabled)
     Settings.CreateCheckbox(category, showPins, L.QUEST_PINS_HINT)
 
+    local dots = ns.QuestDots
+    local showDots = Settings.RegisterProxySetting(category, "LitePlus_QuestDots", Settings.VarType.Boolean,
+        L.SHOW_QUEST_DOTS, dots.defaultEnabled, dots.IsEnabled, dots.SetEnabled)
+    Settings.CreateCheckbox(category, showDots, L.QUEST_DOTS_HINT)
+
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.BAGS_AND_BANK))
     local backpack = ns.Backpack
     local preview = Settings.RegisterProxySetting(category, "LitePlus_BackpackPreview", Settings.VarType.Boolean,

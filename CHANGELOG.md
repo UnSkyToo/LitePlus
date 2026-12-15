@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A small dot beside an NPC's health bar marks unfinished quest objectives. Toggle it under **Maps and leveling**.
 - Item tooltips hide the gear scores and their blank line when all three talent trees show 0% change.
 
 ## 0.4.3

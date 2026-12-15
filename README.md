@@ -35,6 +35,8 @@ Left-click the LitePlus minimap button outside combat to open settings. The butt
 
 ## Leveling zones
 
+With **Mark quest objectives on nameplates** enabled, a small dot appears to the left of an NPC's health bar when the game lists an unfinished quest objective for that NPC. The dot disappears once all objectives for that NPC are complete. This setting is on by default under **Maps and leveling**.
+
 Open a zone in Blizzard's world map to see yellow exclamation marks where NPCs or objects such as wanted posters offer one-time quests to your character. When several NPCs offer the same quest, the map shows their known locations for your faction. Accepting the quest removes it from every pickup location. Quests at the same location share a mark. Hover to see each quest's suggested level and name in the game's difficulty color for your character. When marks overlap, the tooltip lists each distinct level and name under the pointer once. Pins use your actual level and quest history, including when you browse another zone. They hide during combat and return afterward. **Show available quests on zone maps** is enabled by default and works independently of the leveling zone button.
 
 The larger round button starts with its center 2% of the screen width from the left edge and 40% of the screen height from the bottom. Drag it to save its relative screen position across characters and resolutions. The red badge at the top right shows how many suitable quests remain in your current zone. Hover to compare the top two destinations, or click to see up to four recommendations. A star marks your current zone, which also appears at the bottom if it falls outside the top four. The highlighted row controls the summary below the list.

@@ -40,6 +40,11 @@ LitePlus database and show available quests with their suggested levels and
 difficulty colors. Modules/QuestRows.lua shares the tooltip row layout
 with the leveling window. See LICENSE for GPLv3.
 
+On 2026-12-14 UnSkyToo adapted the objective checks and icon placement
+from the same project's NPCTooltips.lua and Nameplates.lua for
+Modules/QuestDots.lua. The nameplate marker uses Blizzard's quest bullet
+and appears for unfinished objectives.
+
 1. Original LitePlus code
 =========================
 
