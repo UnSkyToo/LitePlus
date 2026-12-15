@@ -231,7 +231,7 @@ local function checkSets()
     result(3, "+19.4%", true)
     level = 59
     show(false)
-    result(1, "+21.5%")
+    result(1, "+18.8%")
     assert(scans == before + 1, "reuse the worn set pieces across trees and hovers")
     level = 60
     shown, worn = hat, mask

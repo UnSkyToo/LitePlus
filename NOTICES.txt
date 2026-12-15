@@ -7,7 +7,7 @@ original LitePlus code, including the offline conversion scripts, under the
 MIT terms reproduced in section 1. Third-party material retains its
 respective copyrights, notices and applicable terms.
 
-UnSkyToo modified the quest database on 2026-12-14. LitePlus selected
+UnSkyToo modified the quest database on 2026-12-15. LitePlus selected
 Forever leveling quests, converted area and eligibility IDs, reconciled
 quest chains and experience rewards, derived pickup and turn-in regions,
 and indexed NPC and world object pickup coordinates by regional map.
@@ -73,7 +73,7 @@ SOFTWARE.
 2. QuestieDB
 ============
 
-Source: https://github.com/Questie/QuestieDB/tree/52ebcc978247784b4fae874fb6432cfabdfbddc5
+Source: https://github.com/Questie/QuestieDB/tree/8495a119bb78f3eddcffe5d4557794247396566b
 QuestieDB supplies Forever quest records, regional mappings, eligibility
 conditions, corrections, and observed or estimated base XP. The upstream
 statement below includes qualifications about historical contributions.
@@ -195,10 +195,10 @@ The following contributors have agreed to put their individual contributions und
 4. All The Things (ATT)
 =======================
 
-Source: https://github.com/ATTWoWAddon/AllTheThings/tree/0e32ce863ea0ca003bd69035f9f703a1a3d33d49
+Source: https://github.com/ATTWoWAddon/AllTheThings/tree/212110ee831de0157618534422f5c5d0943c4449
 ATT's Camelot quest categories supply zone and faction context, targets and
 access conditions. Regional map IDs are from the WoW Forever client UiMap
-table (build 1.60.1.71346, wago.tools export distributed with ATT).
+table (build 1.60.1.71427, wago.tools export distributed with ATT).
 The underlying World of Warcraft game data belongs to Blizzard Entertainment.
 
 MIT License
@@ -226,7 +226,7 @@ SOFTWARE.
 5. Forever equipment weights and set bonuses
 ===========================================
 
-Source: https://github.com/sam-dumont/wow-mcp/tree/a57167b88b320a01f7fc1a41340644b2e04d24bb
+Source: https://github.com/sam-dumont/wow-mcp/tree/6b7a4a8fdde5b659004f5c59052babec31f9d0fb
 Upstream files: data/level-weights.json, data/item-sets.json, data/game-items.json
 The wow-mcp authors distribute their work under GPLv3. See LICENSE.
 On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
@@ -239,6 +239,10 @@ Era-only records.
 On 2026-12-15 UnSkyToo updated the leveling hit rating weights for
 Frost mages, Affliction warlocks, Enhancement shamans and Shadow priests
 using wow-mcp's talent assumptions for fights against same-level enemies.
+On the same date UnSkyToo imported the revised leveling Intellect and
+Stamina weights for 22 specializations. The wow-mcp model uses Blizzard's
+ExpectedStat table and estimates of fight duration, extra enemies and
+time lost to deaths from Polestar by fitzforge and contributors.
 The item and set data come from Blizzard Entertainment's client tables
 via wago.tools and the upstream maintainer's Forever 1.60.1.71346 hotfix
 cache. The original item file also includes Classic Era 1.15.9.70576

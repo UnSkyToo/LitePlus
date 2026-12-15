@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated quest pickup locations and removed nine quests that start only from items. Leveling recommendations now skip one more repeatable quest and three more dungeon quests.
+- Item tooltips and Gear Finder now use revised leveling weights for Stamina across 22 specs and Intellect in 16 of them. Healing profiles and level 60 PvE weights are unchanged.
 - Gear Finder scores wearable gear against your equipment and bag upgrades. Filter by affordability, minimum gain or armor and weapon type. Browse higher-level gear by required level and price.
 - Item tooltips and Gear Finder now give hit rating less weight while leveling as a Frost mage, Affliction warlock, Enhancement shaman or Shadow priest. Level 60 PvE scores are unchanged.
 - Open **Gear Finder** at the auction house or type `/lpgear` after a full scan. Compare upgrades and value by slot, filter gear for current or future levels, and click a result to search Blizzard's Buy tab.

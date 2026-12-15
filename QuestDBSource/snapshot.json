@@ -1,8 +1,8 @@
 {
-  "modified": "2026-12-14",
+  "modified": "2026-12-15",
   "interface": 16001,
-  "att": {"repo": "ATTWoWAddon/AllTheThings", "commit": "0e32ce863ea0ca003bd69035f9f703a1a3d33d49", "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71346.csv"},
-  "questie": {"repo": "Questie/QuestieDB", "commit": "52ebcc978247784b4fae874fb6432cfabdfbddc5", "archiveRef": "52ebcc978247784b4fae874fb6432cfabdfbddc5", "archiveSHA256": "4cdecea0828d408924939a12853cc998415539d62f652887cfdda9b1b55515b8"},
+  "att": {"repo": "ATTWoWAddon/AllTheThings", "commit": "212110ee831de0157618534422f5c5d0943c4449", "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71427.csv"},
+  "questie": {"repo": "Questie/QuestieDB", "commit": "8495a119bb78f3eddcffe5d4557794247396566b", "archiveRef": "8495a119bb78f3eddcffe5d4557794247396566b", "archiveSHA256": "1ac10dac33d7c9c841d93a9c679fa366f587dc5803fc486b8f9eb6f93c58090c"},
   "originalQuestieLicenseCommit": "bf6e0fc6d0daf0a443f50c7e609dbf4f3fa34e9a",
   "reviewedRows": {},
   "reviewNotes": {

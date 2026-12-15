@@ -10,7 +10,7 @@ LitePlus 使用 [sam-dumont/wow-mcp 的 Forever 权重](https://github.com/sam-d
 
 ## 当前快照与离线重建
 
-[快照清单](../GearWeightSource/snapshot.json)记录 [wow-mcp 固定提交 a57167b](https://github.com/sam-dumont/wow-mcp/tree/a57167b88b320a01f7fc1a41340644b2e04d24bb)和三份原始 JSON 的 SHA-256。[权重模型](../GearWeightSource/level-weights.json)引用构建 1.60.1.71139。[套装表](../GearWeightSource/item-sets.json)与[单件属性表](../GearWeightSource/game-items.json.gz)使用同一 Forever 构建 1.60.1.71346 及其热修正。单件属性表用 gzip 无损压缩，校验解压后的原始字节。[转换脚本](../GearWeightSource/build.py)使用 Python 3 标准库，在仓库根目录运行。
+[快照清单](../GearWeightSource/snapshot.json)记录 [wow-mcp 固定提交 6b7a4a8](https://github.com/sam-dumont/wow-mcp/tree/6b7a4a8fdde5b659004f5c59052babec31f9d0fb)和三份原始 JSON 的 SHA-256。[权重模型](../GearWeightSource/level-weights.json)引用构建 1.60.1.71139。[套装表](../GearWeightSource/item-sets.json)与[单件属性表](../GearWeightSource/game-items.json.gz)使用同一 Forever 构建 1.60.1.71346 及其热修正。单件属性表用 gzip 无损压缩，校验解压后的原始字节。[转换脚本](../GearWeightSource/build.py)使用 Python 3 标准库，在仓库根目录运行。
 
 ```powershell
 python -B GearWeightSource/build.py
@@ -29,7 +29,7 @@ python -B GearWeightSource/build.py --check
 2. 将下面的变量替换为选定提交的 **40 位完整 SHA**。需要确认主分支的当前提交时，运行 `git ls-remote https://github.com/sam-dumont/wow-mcp.git refs/heads/main`。下载及结构验证通过后，脚本才替换快照、清单和生成物。
 
    ```powershell
-   $weightsCommit = 'a57167b88b320a01f7fc1a41340644b2e04d24bb'
+   $weightsCommit = '6b7a4a8fdde5b659004f5c59052babec31f9d0fb'
    python -B GearWeightSource/build.py --sync $weightsCommit
    if ($LASTEXITCODE -ne 0) { throw 'Gear weight synchronization failed' }
    python -B GearWeightSource/build.py --check
@@ -42,7 +42,8 @@ python -B GearWeightSource/build.py --check
 
 - 每个专精单独累加「属性数量 × 该专精权重」。百分比为 `(候选分 − 现有分) / 现有分 × 100`，比较对象是游戏原生比较提示选中的第一件装备。双手武器换主副手，以及游戏指定背包武器配对时，按原生组合计算两侧总分。戒指和饰品沿用游戏首选的比较栏位。
 - 读取实际物品链接的静态数值。命中、爆击、急速等保留 API 的等级点数，直接配合 wow-mcp 的每点权重。法术强度同时增加伤害和治疗，并与各自独立字段累加；两者总值相等时按合并属性计一次。护甲及回蓝的多个支持字段累加。格挡值和武器 DPS 直接取 API 字段。武器区分主手、副手、远程和魔杖。上游练级猎人的 `dps` 表示远程 DPS。缺省副手系数是主手的一半，上游明确给出的零值保留其含义。
-- [上游练级模型](https://github.com/sam-dumont/wow-mcp/blob/a57167b88b320a01f7fc1a41340644b2e04d24bb/docs/level-weights.md#L45-L59)按同级目标和推荐天赋路线逐级估算装备命中的收益，再取各等级段的平均值。当前表中，冰霜法师和痛苦术士在 21–59 级、增强萨满在 41–59 级、暗影牧师在 51–59 级的命中权重为零。物品提示和「装备选购」都使用固定权重，不随角色实际天赋或已穿装备的命中总值调整。
+- [上游练级模型](https://github.com/sam-dumont/wow-mcp/blob/6b7a4a8fdde5b659004f5c59052babec31f9d0fb/docs/level-weights.md#L45-L59)按同级目标和推荐天赋路线逐级估算装备命中的收益，再取各等级段的平均值。当前表中，冰霜法师和痛苦术士在 21–59 级、增强萨满在 41–59 级、暗影牧师在 51–59 级的命中权重为零。物品提示和「装备选购」都使用固定权重，不随角色实际天赋或已穿装备的命中总值调整。
+- [智力和耐力的练级权重](https://github.com/sam-dumont/wow-mcp/blob/6b7a4a8fdde5b659004f5c59052babec31f9d0fb/docs/level-weights.md#L65-L69)考虑击杀同级野外怪物时的法力与生命消耗、战后恢复时间和额外引怪的风险。五个治疗专精沿用副本治疗模型。LitePlus 直接使用各等级段的结果，不在游戏中模拟战斗。
 - 这是一项静态属性估算。使用或触发特效、抗性、技能强化、玩家当前属性上限和不同战斗情景不参与打分。数据尚未载入或含受限值时不计算百分比。
 - 三个专精的最终评分变化均为 0% 时，隐藏整个评分区及其前置空行。部分专精同分时保留三行，同分显示灰色 0%。没有对照或基准为零时仍显示文字。同一物品 ID 的不同后缀按实际属性比较。
 - `NOTICES.txt` 列出本表的 GPLv3 来源和相关第三方声明。核对归档时，不要对 `GearWeightSource/` 设置全局 `export-ignore`。

@@ -1,17 +1,17 @@
 {
   "snapshot": {
-    "modified": "2026-12-14",
+    "modified": "2026-12-15",
     "interface": 16001,
     "att": {
       "repo": "ATTWoWAddon/AllTheThings",
-      "commit": "0e32ce863ea0ca003bd69035f9f703a1a3d33d49",
-      "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71346.csv"
+      "commit": "212110ee831de0157618534422f5c5d0943c4449",
+      "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71427.csv"
     },
     "questie": {
       "repo": "Questie/QuestieDB",
-      "commit": "52ebcc978247784b4fae874fb6432cfabdfbddc5",
-      "archiveRef": "52ebcc978247784b4fae874fb6432cfabdfbddc5",
-      "archiveSHA256": "4cdecea0828d408924939a12853cc998415539d62f652887cfdda9b1b55515b8"
+      "commit": "8495a119bb78f3eddcffe5d4557794247396566b",
+      "archiveRef": "8495a119bb78f3eddcffe5d4557794247396566b",
+      "archiveSHA256": "1ac10dac33d7c9c841d93a9c679fa366f587dc5803fc486b8f9eb6f93c58090c"
     },
     "originalQuestieLicenseCommit": "bf6e0fc6d0daf0a443f50c7e609dbf4f3fa34e9a",
     "reviewedRows": {},
@@ -25,68 +25,69 @@
     }
   },
   "sourceCounts": {
-    "QuestieDB": 6117,
+    "QuestieDB": 6133,
     "ATT": 5323
   },
-  "candidateIDs": 6164,
-  "releasedIDs": 4138,
+  "candidateIDs": 6172,
+  "releasedIDs": 4145,
   "mapCount": 49,
   "pickupPins": {
-    "quests": 3855,
+    "quests": 3864,
     "maps": 49,
-    "locations": 1774,
+    "locations": 1783,
     "withoutPoints": {
-      "repeatable": 217,
+      "repeatable": 221,
       "no verified regional coordinates": 22,
       "no verified regional object coordinates": 13,
-      "no NPC or object starter": 31
+      "no NPC or object starter": 25
     }
   },
-  "bothEndpointMaps": 3768,
+  "bothEndpointMaps": 3780,
   "crossMapTurnIns": 760,
   "fieldCounts": {
-    "lv": 4138,
-    "minLv": 4138,
-    "mapID": 4138,
-    "startMap": 3935,
-    "endMap": 3846,
-    "race": 3063,
+    "lv": 4145,
+    "minLv": 4145,
+    "mapID": 4145,
+    "startMap": 3947,
+    "endMap": 3854,
+    "race": 3070,
     "excl": 2314,
-    "pickupPoints": 3855,
-    "xp": 3786,
-    "preAny": 2429,
-    "flags": 413,
+    "pickupPoints": 3864,
+    "xp": 3782,
+    "preAny": 2431,
+    "flags": 429,
     "preAll": 106,
-    "class": 788,
+    "class": 791,
     "req": 373
   },
   "fieldSourceCounts": {
     "lv": {
-      "Q.trace": 3505,
+      "Q.trace": 3501,
       "Q.base": 470,
-      "Q.fix": 163
+      "Q.fix": 174
     },
     "minLv": {
-      "Q.base": 3928,
-      "Q.fix": 210
+      "Q.base": 3927,
+      "Q.fix": 212,
+      "A": 6
     },
     "mapID": {
-      "Q.base": 3069,
-      "A": 853,
-      "Q.fix": 216
+      "Q.base": 2243,
+      "A": 850,
+      "Q.fix": 1052
     },
     "startMap": {
-      "Q.npcSpawn": 3723,
+      "Q.npcSpawn": 3735,
       "Q.objectSpawn": 209,
       "Q.objectSpawn+A": 2,
       "Q.npcSpawn+A": 1
     },
     "endMap": {
-      "Q.npcSpawn": 3846
+      "Q.npcSpawn": 3854
     },
     "race": {
       "Q.base": 2112,
-      "Q.fix": 950,
+      "Q.fix": 957,
       "Q.npcFaction": 1
     },
     "excl": {
@@ -95,29 +96,29 @@
       "Q.base+Q.fix": 31
     },
     "pickupPoints": {
-      "Q.npcSpawn": 3636,
+      "Q.npcSpawn": 3645,
       "Q.objectSpawn": 213,
       "Q.npcSpawn+Q.objectSpawn": 3,
       "Q.objectSpawn+A": 2,
       "Q.npcSpawn+A": 1
     },
     "xp": {
-      "Q.trace": 3505,
+      "Q.trace": 3501,
       "Q.baseXP": 281
     },
     "preAny": {
-      "Q.base": 1613,
-      "Q.fix": 816
+      "Q.base": 1611,
+      "Q.fix": 820
     },
     "flags": {
       "A+Q.base": 186,
-      "A+Q.dungeon": 62,
-      "A": 117,
-      "Q.dungeon": 9,
+      "A+Q.dungeon": 64,
+      "A": 125,
+      "Q.dungeon": 12,
       "Q.base": 14,
       "A+Q.base+Q.dungeon": 4,
-      "A+Q.fix": 19,
-      "Q.fix": 2
+      "A+Q.fix": 21,
+      "Q.fix": 3
     },
     "preAll": {
       "Q.fix": 53,
@@ -125,7 +126,7 @@
     },
     "class": {
       "Q.base": 514,
-      "Q.fix": 274
+      "Q.fix": 277
     },
     "req": {
       "skill=Q.base": 92,
@@ -254,27 +255,37 @@
       79362,
       79363,
       79624,
+      79945,
+      81766,
+      84377,
       86613,
+      87451,
       87494,
       90813,
       91607,
       91740,
       91741,
       91746,
+      92415,
       92707,
       92910,
       93568,
       93574,
       93609,
       93644,
+      93971,
       94490,
       94885,
       94926,
+      95189,
+      95195,
+      95204,
       95213,
       95328,
       95384,
       95385,
       95534,
+      95599,
       95816,
       95819,
       95884,
@@ -284,16 +295,21 @@
       96138,
       96294,
       96391,
+      96561,
       96876,
       96877,
       97236,
+      97267,
+      97270,
       97281,
+      97288,
       97821,
       98028,
       98247,
       98248,
       98423,
-      98424
+      98424,
+      99233
     ],
     "legacy-only record without Forever support": [
       636,
@@ -1517,10 +1533,6 @@
       92070,
       92343,
       92344,
-      92401,
-      92415,
-      92421,
-      92422,
       92456,
       92457,
       92458,
@@ -1690,11 +1702,6 @@
       94984,
       94997,
       94998,
-      95189,
-      95195,
-      95204,
-      95216,
-      95250,
       95262,
       95263,
       95309,
@@ -1735,12 +1742,10 @@
       96394,
       96395,
       96403,
-      96770,
       96771,
       96772,
       96773,
       96774,
-      96775,
       96776,
       96913,
       96914,
@@ -1760,10 +1765,6 @@
       97197,
       97198,
       97286,
-      97288,
-      97289,
-      97291,
-      97292,
       97327,
       98325,
       98685,
@@ -2165,6 +2166,7 @@
       908,
       8259,
       27118,
+      91908,
       93161,
       93163,
       93314,
@@ -2178,15 +2180,13 @@
       95555,
       95751,
       96087,
-      96265,
-      96266,
+      96344,
+      96351,
+      96404,
+      96414,
+      96422,
       97029,
-      97235,
-      97267,
       98830,
-      98969,
-      98970,
-      98974,
       98979,
       98981,
       99004,
@@ -2195,6 +2195,8 @@
       99036,
       99039,
       99042,
+      99600,
+      99602,
       100282
     ]
   },
@@ -9149,30 +9151,18 @@
       }
     },
     "76156": {
-      "race": {
-        "QuestieDB": 32,
-        "ATT": 162
-      },
       "class": {
         "QuestieDB": 1093,
         "ATT": 1089
       }
     },
     "76160": {
-      "race": {
-        "QuestieDB": 32,
-        "ATT": 162
-      },
       "class": {
         "QuestieDB": 1093,
         "ATT": 1089
       }
     },
     "76240": {
-      "race": {
-        "QuestieDB": 32,
-        "ATT": 162
-      },
       "class": {
         "QuestieDB": 1093,
         "ATT": 1089
@@ -9321,21 +9311,6 @@
       "race": {
         "QuestieDB": 4294967373,
         "ATT": 5
-      },
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
-      },
-      "prerequisites": {
-        "QuestieDB": {
-          "preQuestGroup": null,
-          "preQuestSingle": null
-        },
-        "ATT": {
-          "sourceQuests": [
-            79940
-          ]
-        }
       }
     },
     "80001": {
@@ -9373,21 +9348,6 @@
       "race": {
         "QuestieDB": 4294967373,
         "ATT": 5
-      },
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
-      },
-      "prerequisites": {
-        "QuestieDB": {
-          "preQuestGroup": null,
-          "preQuestSingle": null
-        },
-        "ATT": {
-          "sourceQuests": [
-            81764
-          ]
-        }
       }
     },
     "81790": {
@@ -9455,12 +9415,6 @@
         "ATT": 1446
       }
     },
-    "84377": {
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
-      }
-    },
     "86746": {
       "race": {
         "QuestieDB": 0,
@@ -9520,10 +9474,6 @@
       "mapID": {
         "QuestieDB": 1419,
         "ATT": 1435
-      },
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
       }
     },
     "87491": {
@@ -9730,21 +9680,6 @@
         "ATT": {
           "sourceQuests": [
             96796
-          ]
-        }
-      }
-    },
-    "92335": {
-      "prerequisites": {
-        "QuestieDB": {
-          "preQuestGroup": null,
-          "preQuestSingle": {
-            "1": 96964
-          }
-        },
-        "ATT": {
-          "sourceQuests": [
-            96931
           ]
         }
       }
@@ -10361,12 +10296,6 @@
       "mapID": {
         "QuestieDB": 1453,
         "ATT": 2521
-      }
-    },
-    "93971": {
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
       }
     },
     "94373": {
@@ -11042,6 +10971,25 @@
         "ATT": 67
       }
     },
+    "95248": {
+      "prerequisites": {
+        "QuestieDB": {
+          "preQuestGroup": {
+            "1": 92592,
+            "2": 94782,
+            "3": 95026
+          },
+          "preQuestSingle": null
+        },
+        "ATT": {
+          "sourceQuests": [
+            92446,
+            92592,
+            95026
+          ]
+        }
+      }
+    },
     "95250": {
       "minLv": {
         "QuestieDB": 15,
@@ -11146,12 +11094,6 @@
           "spellID",
           33391
         ]
-      }
-    },
-    "95599": {
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
       }
     },
     "95611": {
@@ -11817,6 +11759,41 @@
         "ATT": 4
       }
     },
+    "96265": {
+      "race": {
+        "QuestieDB": 8589934770,
+        "ATT": 0
+      },
+      "class": {
+        "QuestieDB": 1025,
+        "ATT": 0
+      },
+      "itemStart": {
+        "QuestieDB": null,
+        "ATT": true
+      }
+    },
+    "96266": {
+      "race": {
+        "QuestieDB": 8589934770,
+        "ATT": 4294967373
+      },
+      "class": {
+        "QuestieDB": 1027,
+        "ATT": 0
+      },
+      "prerequisites": {
+        "QuestieDB": {
+          "preQuestGroup": null,
+          "preQuestSingle": null
+        },
+        "ATT": {
+          "sourceQuests": [
+            96265
+          ]
+        }
+      }
+    },
     "96294": {
       "race": {
         "QuestieDB": 8589934770,
@@ -12454,20 +12431,6 @@
       "race": {
         "QuestieDB": 8589934770,
         "ATT": 16
-      },
-      "prerequisites": {
-        "QuestieDB": {
-          "preQuestGroup": {
-            "1": 97176,
-            "2": 97180
-          },
-          "preQuestSingle": null
-        },
-        "ATT": {
-          "sourceQuests": [
-            97176
-          ]
-        }
       }
     },
     "97183": {
@@ -12519,6 +12482,15 @@
         "ATT": 1411
       }
     },
+    "97235": {
+      "minRep": {
+        "QuestieDB": null,
+        "ATT": [
+          2819,
+          3000
+        ]
+      }
+    },
     "97242": {
       "prerequisites": {
         "QuestieDB": {
@@ -12530,12 +12502,6 @@
             97246
           ]
         }
-      }
-    },
-    "97270": {
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
       }
     },
     "97282": {
@@ -15568,6 +15534,24 @@
         "ATT": 4294967296
       }
     },
+    "98969": {
+      "class": {
+        "QuestieDB": 256,
+        "ATT": 0
+      }
+    },
+    "98970": {
+      "class": {
+        "QuestieDB": 1156,
+        "ATT": 0
+      }
+    },
+    "98974": {
+      "class": {
+        "QuestieDB": 26,
+        "ATT": 0
+      }
+    },
     "99047": {
       "prerequisites": {
         "QuestieDB": {
@@ -15663,12 +15647,6 @@
       "race": {
         "QuestieDB": 12884901888,
         "ATT": 8589934592
-      }
-    },
-    "99233": {
-      "itemStart": {
-        "QuestieDB": null,
-        "ATT": true
       }
     },
     "99267": {
