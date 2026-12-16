@@ -93,9 +93,9 @@ Profession bonuses count only when LitePlus can confirm the required skill rank.
 
 **Show auction prices**, under **Settings → AddOns → LitePlus → Item tooltips**, is enabled by default and works independently of item levels and equipment scores. Item tooltips show **Vendor** and **Auction** rows with yellow labels, white amounts and coin icons. The native vendor-price row is replaced only when its value can be read; native price ranges stay in place without an extra single-price vendor row. Prices are per item; hold Shift over an item in your bags, inventory, bank, or received or outgoing mail attachments to see its stack estimate and the auction record time. Item links without a known stack size use one item. Items with no matching price show **Unknown**. Bind-on-pickup and account-bound item types have no auction row.
 
-Click **Scan prices** beside the close button in the default auction house to start a full scan. LitePlus also reads the listings when another addon uses `C_AuctionHouse.ReplicateItems`, without sending a second request. For example, you can scan once with DungeonsForever's profession module. Each addon calculates its own prices. **Keep the auction house open until LitePlus reports that it has finished**, even if the other addon finishes first. Closing it or turning off **Show auction prices** cancels the scan and keeps existing records.
+Open **Auction Helper** along the bottom of the auction house. Its **Gear Finder** and **Vendor Deals** pages share one full scan. Click **Scan prices** in the title bar to start it. Switching to another auction house tab hides the button and lets the scan continue. **Keep the auction house open until LitePlus reports that it has finished.** Closing it or turning off **Show auction prices** cancels the scan and keeps existing records.
 
-**Show auction house scan button** is on by default under **Item tooltips**. Turn it off if another addon uses the same space. Any scan in progress continues. LitePlus still updates tooltip prices from full scans, browsing and searches. With the button hidden, a chat message reminds you to keep the auction house open while LitePlus reads the remaining listings.
+LitePlus also reads full scans that other addons start with `C_AuctionHouse.ReplicateItems`, without sending another request. For example, you can scan once with DungeonsForever's profession module. Each addon calculates its own prices and may finish at a different time. **Show auction house scan button** is on by default under **Item tooltips**. Turning it off keeps both lists, shared scans and tooltip updates available. If the button is hidden when a scan arrives and LitePlus needs more time to read it, a chat message reminds you to keep the auction house open.
 
 The button shows progress and the approximately 15-minute account-wide cooldown shared by full scans. LitePlus counts from the request and remembers the deadline across reloads and characters.
 
@@ -119,7 +119,7 @@ Only the latest price and its timestamp are stored. Markets are separated by reg
 
 ## Auction house Gear Finder
 
-Click **Gear Finder** on the left of the auction house title bar after a full price scan. The same window opens anywhere outside combat with `/lpgear`. It uses the latest scan from this login or reload for the current market. Scans shared with other addons work too. **Enable auction house Gear Finder** is on by default under **Item tooltips** and requires **Show auction prices**. The scan button and tooltip scores can be hidden independently.
+After a full scan, open **Auction Helper → Gear Finder**. Outside combat, `/lpgear` toggles that page at the auction house or opens a movable window elsewhere. It uses the latest scan from this login or reload for the current market. **Enable auction house Gear Finder** is on by default under **Item tooltips** and requires **Show auction prices**. The scan button and tooltip scores can be hidden independently.
 
 **Top picks** groups upgrades by slot. **Best gain** is the largest positive score change for the selected spec. **Best value** is the lowest buyout per point gained among upgrades worth at least 25% of that slot's best gain. **Both** marks an item that wins both comparisons. The initial spec follows the talent tree with the most points when it can be identified, otherwise the first profile. You can switch freely between the three specs. The list uses the same static weights, native comparisons and set bonuses as item tooltips. A confirmed empty slot can show points without a percentage.
 
@@ -135,14 +135,26 @@ Gear Finder scores wearable items in batches. It groups missing data by item ID 
 
 **Higher levels** lists items above your level by slot, required level and price. You can search and inspect them without a predicted score. Gear Finder reads stats for items you cannot wear only when you use a stat filter in **Higher levels** or **All gear**. Unconfirmed variants remain searchable by name.
 
-Choose **All upgrades**, **Wearable now** or **All gear** to broaden the list. Filter by slot, name, level range, minimum quality, maximum gold per item (decimals allowed), a stat and its minimum, or an armor or weapon type found in the scan. Scroll with the mouse wheel or use the page buttons. Picks update after filtering.
+Choose **All upgrades**, **Wearable now** or **All gear** to broaden the list. The first row also lets you choose a spec, slot and item name. Open **More filters** for level range, minimum quality, maximum gold per item (decimals allowed), a stat and its minimum, armor or weapon type, affordability and minimum gain. Collapsing the filters keeps them active. Scroll with the mouse wheel or use the page buttons. Picks update after filtering.
 
 - **Affordable only** uses the current character's balance and respects any lower per-item price limit.
 - **Min. gain (%)** uses the unrounded increase and is inactive in **Higher levels**. A positive gain from an empty or zero-score slot still qualifies.
 
-The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear. Check current availability and attributes before buying. Click a row at the auction house to search by name in Blizzard's Buy tab. The search clears the selected category and keeps Blizzard's saved filters. Purchases are manual.
+The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear. Check current availability and attributes before buying. Click a row at the auction house to search by name in Blizzard's Buy tab. The search clears the selected category and keeps Blizzard's saved filters. Returning to the same scan restores your page. Purchases are manual.
 
 Browsing and individual searches update tooltip prices only. A partial snapshot omits items whose minimum could not be established. Interrupting a scan keeps the previous snapshot. Turning off Gear Finder or auction prices clears the in-memory list and keeps the saved price history. Closing the window or entering combat stops scoring.
+
+## Auction house Vendor Deals
+
+Open **Auction Helper → Vendor Deals** after a full scan. Each row counts only listings whose entire buyout costs less than selling that quantity to a vendor. Expand a row to see the quantity, cost and estimated profit at each price. For example, if a vendor pays 10 silver each, 20 items at 6 silver and 50 at 8 silver qualify. Another 30 at 10 silver do not. The list shows 70 items, a cost of 5 gold 20 silver and a profit of 1 gold 80 silver.
+
+The list starts with the highest estimated profit. Click **Est. profit** to reverse the order. Set a minimum total profit per item type in silver or a minimum return (profit divided by cost, as a percentage). **Affordable only** checks the full cost of each row against your current balance. The footer totals all matching rows across pages, counting expanded rows once. Your balance may cover individual rows without covering the entire list.
+
+Costs and profits use the original buyouts in copper. A fractional unit price is shown as a total divided by its quantity. Bid-only listings, known listings from your current character and items with no confirmed positive vendor price are excluded. During a partial scan, totals include only confirmed listings. A missing listing does not hide other confirmed deals for the same item. If vendor prices arrive late, the open page adds those deals without another auction scan.
+
+The time shown is the scan time. Other characters on your account and sellers the game cannot identify can still appear. Click an item to search the **Buy** tab and check current prices and quantities. Buying and selling are manual.
+
+**Enable auction house Vendor Deals** is on by default under **Item tooltips** and requires **Show auction prices**. Each list keeps its own in-memory results for the current market until logout or reload. An interrupted scan keeps the previous list. Disabling a list discards its results and leaves saved prices intact. Run another full scan after enabling it.
 
 ## Character inventory
 

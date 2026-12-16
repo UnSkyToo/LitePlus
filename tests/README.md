@@ -6,12 +6,15 @@ Run each script from the repository root in a separate Lua 5.1 process. The scri
 lua tests/check-inventory-gold.lua
 lua tests/check-auction-prices.lua
 lua tests/check-gear-finder.lua
+lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
 These cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh.
+
+The auction replay switches between native tabs and Auction Helper during a scan, then checks seller exclusions, late vendor prices, item classes that load mid-scan, partial variants and the handoff to the Buy tab. The Vendor Deals replay covers fractional unit prices, expanded price tiers across pages, totals, profit and balance filters, sorting and cleanup. The Gear Finder replay checks both the embedded view and the standalone `/lpgear` window, including returning to a paged list after a search.
 
 Weapon cases include fixed and flexible one-handers, dual wielding with identical links, GUID-based comparisons, empty slots, two-handed swaps and Blizzard's bag partners. The simulated clock runs timers in deadline order to check late links, a single success event before metadata is ready, overlapping retries, duplicate notifications and cancellation on close.
 

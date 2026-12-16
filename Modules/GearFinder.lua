@@ -1,10 +1,15 @@
 local _, ns = ...
 local L, prices, gear = ns.L, ns.AuctionPrices, ns.AuctionGear
+local helper = ns.AuctionHelper
+local label, button = helper.Label, helper.Button
 local finder = {}
 ns.GearFinder = finder
 
-local PAGE_SIZE = 10
-local window, launcher, snapshot, rows, results, page, level, changeTimer
+local ROWS, ADVANCED_ROWS, ROW_HEIGHT = 11, 8, 30
+local window, standalone, snapshot, rows, results, page, level, changeTimer
+local pageSize = ROWS
+-- Going to Buy closes this view. Remember its page without retaining an old scan.
+local pageByScan = setmetatable({}, { __mode = "k" })
 local opened, scanning, resetting, pending, inputPending
 local filters = { mode = "picks", spec = 1 }
 local modes = { "picks", "upgrades", "usable", "future", "all" }
@@ -35,24 +40,10 @@ local function showTip(button)
 end
 
 local function search(button)
-    local row, frame = button.offer, AuctionHouseFrame
+    local row = button.offer
     if not row or not enabled() or InCombatLockdown() then return end
-    if not opened or not frame or not frame:IsShown() then window.hint:SetText(L.FINDER_AWAY); return end
-    if scanning or not C_AuctionHouse.IsThrottledMessageSystemReady() or not AuctionHouseFrameDisplayMode
-        or not frame.GetCategoriesList or not frame.SetDisplayMode or not frame.SetSearchText
-        or not frame.SearchBar or not frame.SearchBar.StartSearch then
-        window.hint:SetText(L.FINDER_BUSY)
-        return
-    end
-    -- Use the same category reset as the native favorites search. Preserve
-    -- the player's saved search filters and leave the purchase to Blizzard.
-    local categories = frame:GetCategoriesList()
-    if not categories or not categories.SetSelectedCategory then window.hint:SetText(L.FINDER_BUSY); return end
-    categories:SetSelectedCategory(nil)
-    frame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
-    if not frame:SetSearchText(row.name) then window.hint:SetText(L.FINDER_BUSY); return end
-    frame.SearchBar:StartSearch()
-    window:Hide()
+    if not opened then window.hint:SetText(L.FINDER_AWAY); return end
+    helper.Search(row.name, window.hint)
 end
 
 local function gainText(row)
@@ -70,14 +61,15 @@ local function gainText(row)
 end
 
 local function displayPage(number)
-    local pages = math.max(1, math.ceil(#results / PAGE_SIZE))
+    local pages = math.max(1, math.ceil(#results / pageSize))
     page = math.max(1, math.min(pages, number))
+    if rows then pageByScan[snapshot] = page end
     window.prev:SetEnabled(page > 1)
     window.next:SetEnabled(page < pages)
     window.page:SetText(L.FINDER_PAGE:format(page, pages, #results))
     for i, button in ipairs(window.rows) do
         hideTip(button)
-        local row = results[(page - 1) * PAGE_SIZE + i]
+        local row = i <= pageSize and results[(page - 1) * pageSize + i] or nil
         button.offer = row
         button:SetShown(row ~= nil)
         if row then
@@ -95,6 +87,17 @@ local function displayPage(number)
             if button:IsMouseOver() then showTip(button) end
         end
     end
+end
+
+local function toggleFilters()
+    local expanded = not window.advanced:IsShown()
+    window.advanced:SetShown(expanded)
+    window.more:SetText(expanded and L.FINDER_LESS or L.FINDER_MORE)
+    -- The filters take exactly three rows. Keep the first visible offer on screen.
+    local first = (page - 1) * pageSize
+    pageSize = expanded and ADVANCED_ROWS or ROWS
+    window.list:SetPoint("TOPLEFT", 0, -46 - (ROWS - pageSize) * ROW_HEIGHT)
+    displayPage(math.floor(first / pageSize) + 1)
 end
 
 local function input(box, limit)
@@ -136,9 +139,7 @@ local function filter(keepPage)
         end
         results, upgrades = gear.Filter(rows, filters)
     end
-    local stamp = date("%m-%d %H:%M", snapshot.time)
-    local status = future and L.FINDER_FUTURE_STATUS:format(stamp)
-        or L.FINDER_SNAPSHOT:format(stamp, #rows, upgrades)
+    local status = future and L.FINDER_FUTURE_STATUS or L.FINDER_SNAPSHOT:format(#rows, upgrades)
     if snapshot.partial then status = status .. "  |cffffa040" .. L.FINDER_PARTIAL .. "|r" end
     if pending then status = status .. "  " .. L.FINDER_PENDING end
     if scanning then status = status .. "  " .. L.FINDER_SCANNING end
@@ -146,7 +147,7 @@ local function filter(keepPage)
     window.empty:SetText(invalid and L.FINDER_INVALID or noMoney and L.FINDER_MONEY_UNKNOWN
         or pending and L.FINDER_PENDING or L.FINDER_EMPTY)
     window.empty:SetShown(#results == 0)
-    displayPage(keepPage and page or 1)
+    displayPage(keepPage and pageByScan[snapshot] or 1)
 end
 
 local function scheduleFilter(keepPage)
@@ -172,6 +173,9 @@ local function rebuild()
     rows, results = nil, {}
     displayPage(1)
     snapshot = prices.GetGearSnapshot()
+    if standalone and window:GetParent() == standalone then
+        standalone:SetTitle(snapshot and L.FINDER_TITLE .. "  ·  " .. date("%m-%d %H:%M", snapshot.time) or L.FINDER_TITLE)
+    end
     window.status:SetText("")
     window.empty:Show()
     if not snapshot then
@@ -208,31 +212,12 @@ local function rebuild()
         end
         -- Show the first and final results immediately. Merge intermediate
         -- item loads so a burst only needs one pass through the full list.
-        if updating and waiting then scheduleFilter(true) else filter(updating) end
+        if updating and waiting then scheduleFilter(true) else filter(true) end
     end)
 end
 
-local function label(parent, text, x, y, width, font, align)
-    local line = parent:CreateFontString(nil, "OVERLAY", font or "GameFontNormalSmall")
-    line:SetPoint("TOPLEFT", x, -y)
-    line:SetWidth(width)
-    line:SetJustifyH(align or "LEFT")
-    line:SetWordWrap(false)
-    line:SetText(text)
-    return line
-end
-
-local function button(parent, text, x, y, width, click)
-    local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-    b:SetPoint("TOPLEFT", x, -y)
-    b:SetSize(width, 22)
-    b:SetText(text)
-    b:SetScript("OnClick", click)
-    return b
-end
-
-local function edit(x, y, width, length, searchBox)
-    local box = CreateFrame("EditBox", nil, window, searchBox and "SearchBoxTemplate" or "InputBoxTemplate")
+local function edit(parent, x, y, width, length, searchBox)
+    local box = CreateFrame("EditBox", nil, parent, searchBox and "SearchBoxTemplate" or "InputBoxTemplate")
     box:SetPoint("TOPLEFT", x, -y)
     box:SetSize(width, 23)
     box:SetAutoFocus(false)
@@ -243,9 +228,9 @@ local function edit(x, y, width, length, searchBox)
     return box
 end
 
-local function dropdown(field, title, x, y, width, values, labels, any)
-    label(window, title, x + 5, y, width)
-    local menu = CreateFrame("DropdownButton", nil, window, "WowStyle1DropdownTemplate")
+local function dropdown(parent, field, title, x, y, width, values, labels, any)
+    label(parent, title, x + 5, y, width)
+    local menu = CreateFrame("DropdownButton", nil, parent, "WowStyle1DropdownTemplate")
     menu:SetPoint("TOPLEFT", x, -y - 15)
     menu:SetWidth(width)
     menu:SetupMenu(function(_, root)
@@ -275,69 +260,64 @@ local function reset()
     filter()
 end
 
-local function build(profiles)
-    window = CreateFrame("Frame", "LitePlusGearFinder", UIParent, "ButtonFrameTemplate")
-    window:Hide()
-    ButtonFrameTemplate_HidePortrait(window)
-    ButtonFrameTemplate_HideButtonBar(window)
-    window.Inset:Hide()
-    window:SetTitle(L.FINDER_TITLE)
-    window:SetSize(760, 600)
-    window:SetFrameStrata("HIGH")
-    window:SetToplevel(true)
-    window:SetPoint("CENTER")
-    window:SetClampedToScreen(true)
-    window:SetMovable(true)
-    window:EnableMouse(true)
-    window:RegisterForDrag("LeftButton")
-    window:SetScript("OnDragStart", function(self) if not InCombatLockdown() then self:StartMoving() end end)
-    window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-    table.insert(UISpecialFrames, "LitePlusGearFinder")
-
+local function buildFilters(profiles)
     window.menus = {}
     local specs, quality = {}, {}
     for i, profile in ipairs(profiles) do specs[i] = L.GEAR_SPECS[profile.name] end
     filters.spec = gear.PreferredSpec(specs) or 1
     for q = 1, 5 do quality[q] = _G["ITEM_QUALITY" .. q .. "_DESC"] end
-    dropdown("mode", L.FINDER_VIEW, 14, 31, 151, modes, L.FINDER_MODES)
-    dropdown("spec", L.FINDER_SPEC, 170, 31, 132, {1, 2, 3}, specs)
-    dropdown("slot", L.FINDER_SLOT, 307, 31, 119, gear.slots, L.FINDER_SLOTS, true)
-    dropdown("quality", L.FINDER_QUALITY, 431, 31, 111, {1, 2, 3, 4, 5}, quality, true)
-    label(window, L.FINDER_NAME, 555, 31, 180)
-    window.name = edit(556, 47, 182, 80, true)
-    label(window, L.FINDER_RANGE, 21, 81, 140)
-    window.minLevel = edit(23, 98, 49, 2)
-    label(window, "–", 80, 103, 14)
-    window.maxLevel = edit(100, 98, 49, 2)
-    label(window, L.FINDER_CAP, 179, 81, 135)
-    window.gold = edit(180, 98, 115, 13)
-    dropdown("stat", L.FINDER_STAT, 307, 81, 195, gear.stats, L.FINDER_STATS, true)
-    label(window, L.FINDER_MIN, 519, 81, 95)
-    window.minimum = edit(520, 98, 77, 6)
+    dropdown(window, "mode", L.FINDER_VIEW, 0, 1, 152, modes, L.FINDER_MODES)
+    dropdown(window, "spec", L.FINDER_SPEC, 160, 1, 132, {1, 2, 3}, specs)
+    dropdown(window, "slot", L.FINDER_SLOT, 300, 1, 119, gear.slots, L.FINDER_SLOTS, true)
+    label(window, L.FINDER_NAME, 436, 1, 188)
+    window.name = edit(window, 436, 17, 192, 80, true)
+    window.more = button(window, L.FINDER_MORE, 644, 18, 126, toggleFilters)
+
+    local advanced = CreateFrame("Frame", nil, window)
+    window.advanced = advanced
+    advanced:Hide()
+    advanced:SetPoint("TOPLEFT", 0, -46)
+    advanced:SetSize(772, (ROWS - ADVANCED_ROWS) * ROW_HEIGHT)
+    dropdown(advanced, "quality", L.FINDER_QUALITY, 0, 0, 127, {1, 2, 3, 4, 5}, quality, true)
+    label(advanced, L.FINDER_RANGE, 144, 0, 140)
+    window.minLevel = edit(advanced, 146, 16, 49, 2)
+    label(advanced, "–", 203, 21, 14)
+    window.maxLevel = edit(advanced, 223, 16, 49, 2)
+    label(advanced, L.FINDER_CAP, 292, 0, 135)
+    window.gold = edit(advanced, 293, 16, 120, 13)
+    dropdown(advanced, "stat", L.FINDER_STAT, 430, 0, 207, gear.stats, L.FINDER_STATS, true)
+    label(advanced, L.FINDER_MIN, 654, 0, 108)
+    window.minimum = edit(advanced, 655, 16, 108, 6)
     window.kinds = {}
-    window.kind = dropdown("kind", L.FINDER_KIND, 14, 131, 288, window.kinds, window.kinds, true)
-    window.gainLabel = label(window, L.FINDER_MIN_GAIN, 312, 131, 119)
-    window.minGain = edit(313, 148, 110, 6)
-    window.affordable = CreateFrame("CheckButton", nil, window, "UICheckButtonTemplate")
-    window.affordable:SetPoint("TOPLEFT", 440, -146)
+    window.kind = dropdown(advanced, "kind", L.FINDER_KIND, 0, 45, 292, window.kinds, window.kinds, true)
+    window.gainLabel = label(advanced, L.FINDER_MIN_GAIN, 309, 45, 119)
+    window.minGain = edit(advanced, 310, 61, 110, 6)
+    window.affordable = CreateFrame("CheckButton", nil, advanced, "UICheckButtonTemplate")
+    window.affordable:SetPoint("TOPLEFT", 444, -59)
     window.affordable:SetSize(24, 24)
     window.affordable:SetHitRectInsets(0, -140, 0, 0)
     label(window.affordable, L.FINDER_AFFORDABLE, 25, 6, 140, "GameFontHighlightSmall")
     window.affordable:SetScript("OnClick", function() filter() end)
-    button(window, L.FINDER_RESET, 620, 148, 121, reset)
-    window.status = label(window, "", 20, 184, 720, "GameFontHighlight")
-    label(window, L.FINDER_SLOT, 21, 210, 85)
-    label(window, L.FINDER_NAME, 138, 210, 200)
-    label(window, L.FINDER_LEVEL, 346, 210, 52, nil, "RIGHT")
-    label(window, L.FINDER_PRICE, 403, 210, 127, nil, "RIGHT")
-    label(window, L.FINDER_GAIN, 532, 210, 122, nil, "RIGHT")
-    label(window, L.FINDER_BADGE, 660, 210, 84, nil, "CENTER")
+    window.reset = button(advanced, L.FINDER_RESET, 644, 62, 126, reset)
+end
+
+local function buildList()
+    local list = CreateFrame("Frame", nil, window)
+    window.list = list
+    list:SetPoint("TOPLEFT", 0, -46)
+    list:SetPoint("BOTTOMRIGHT", 0, 70)
+    label(list, L.FINDER_SLOT, 8, 3, 87)
+    label(list, L.FINDER_NAME, 127, 3, 220)
+    label(list, L.FINDER_LEVEL, 352, 3, 51, nil, "RIGHT")
+    label(list, L.FINDER_PRICE, 408, 3, 122, nil, "RIGHT")
+    label(list, L.FINDER_GAIN, 536, 3, 138, nil, "RIGHT")
+    label(list, L.FINDER_BADGE, 680, 3, 90, nil, "CENTER")
     window.rows = {}
-    for i = 1, PAGE_SIZE do
-        local row = CreateFrame("Button", nil, window)
+    for i = 1, ROWS do
+        local row = CreateFrame("Button", nil, list)
         window.rows[i] = row
-        row:SetSize(730, 30)
-        row:SetPoint("TOPLEFT", 15, -227 - (i - 1) * 30)
+        row:SetSize(772, ROW_HEIGHT)
+        row:SetPoint("TOPLEFT", 0, -20 - (i - 1) * ROW_HEIGHT)
         if i % 2 == 1 then
             local bg = row:CreateTexture(nil, "BACKGROUND")
             bg:SetAllPoints()
@@ -346,26 +326,34 @@ local function build(profiles)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(24, 24)
-        row.icon:SetPoint("LEFT", 92, 0)
-        row.slot = label(row, "", 6, 9, 84, "GameFontHighlightSmall")
-        row.name = label(row, "", 123, 8, 208, "GameFontHighlight")
-        row.level = label(row, "", 336, 9, 47, "GameFontHighlightSmall", "RIGHT")
-        row.price = label(row, "", 388, 9, 127, "GameFontHighlightSmall", "RIGHT")
-        row.gain = label(row, "", 517, 9, 122, "GameFontHighlightSmall", "RIGHT")
-        row.pick = label(row, "", 645, 9, 84, "GameFontNormalSmall", "CENTER")
+        row.icon:SetPoint("LEFT", 97, 0)
+        row.slot = label(row, "", 8, 9, 87, "GameFontHighlightSmall")
+        row.name = label(row, "", 127, 8, 220, "GameFontHighlight")
+        row.level = label(row, "", 352, 9, 51, "GameFontHighlightSmall", "RIGHT")
+        row.price = label(row, "", 408, 9, 122, "GameFontHighlightSmall", "RIGHT")
+        row.gain = label(row, "", 536, 9, 138, "GameFontHighlightSmall", "RIGHT")
+        row.pick = label(row, "", 680, 9, 90, "GameFontNormalSmall", "CENTER")
         row:SetScript("OnEnter", showTip)
         row:SetScript("OnLeave", hideTip)
         row:SetScript("OnHide", hideTip)
         row:SetScript("OnClick", search)
     end
-    window.empty = label(window, "", 30, 360, 700, "GameFontHighlight", "CENTER")
-    window.prev = button(window, L.FINDER_PREV, 218, 533, 78, function() displayPage(page - 1) end)
-    window.page = label(window, "", 301, 538, 158, "GameFontNormal", "CENTER")
-    window.next = button(window, L.FINDER_NEXT, 464, 533, 78, function() displayPage(page + 1) end)
+    window.empty = label(window, "", 16, 240, 740, "GameFontHighlight", "CENTER")
+    window.status = label(window, "", 6, 401, 760, "GameFontHighlightSmall", "CENTER")
+    window.prev = button(window, L.FINDER_PREV, 224, 420, 78, function() displayPage(page - 1) end)
+    window.page = label(window, "", 307, 425, 158, "GameFontNormal", "CENTER")
+    window.next = button(window, L.FINDER_NEXT, 470, 420, 78, function() displayPage(page + 1) end)
     window:EnableMouseWheel(true)
     window:SetScript("OnMouseWheel", function(_, delta) displayPage(page + (delta > 0 and -1 or 1)) end)
-    window.hint = label(window, "", 20, 565, 720, "GameFontHighlightSmall", "CENTER")
+    window.hint = label(window, "", 164, 452, 604, "GameFontHighlightSmall", "RIGHT")
+end
 
+local function build(parent, profiles)
+    window = CreateFrame("Frame", "LitePlusGearFinder", parent)
+    window:Hide()
+    window:SetSize(772, 466)
+    buildFilters(profiles)
+    buildList()
     window:SetScript("OnShow", function(self)
         self:RegisterEvent("PLAYER_REGEN_DISABLED")
         self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
@@ -377,7 +365,7 @@ local function build(profiles)
         rebuild()
     end)
     window:SetScript("OnEvent", function(self, event, id, success)
-        if event == "PLAYER_REGEN_DISABLED" then self:Hide()
+        if event == "PLAYER_REGEN_DISABLED" then finder.Hide()
         elseif event == "BAG_UPDATE_DELAYED" then gear.BagsChanged()
         elseif event == "PLAYER_MONEY" then
             if self.affordable:GetChecked() then filter(true) end
@@ -385,7 +373,6 @@ local function build(profiles)
         else rebuild() end
     end)
     window:SetScript("OnHide", function(self)
-        self:StopMovingOrSizing()
         self:UnregisterAllEvents()
         stop()
         for _, row in ipairs(self.rows) do row.offer = nil end
@@ -393,36 +380,73 @@ local function build(profiles)
     end)
 end
 
-function finder.Toggle()
-    if window and window:IsShown() then window:Hide(); return end
-    if not enabled() then print("LitePlus: " .. L.FINDER_DISABLED); return end
-    if InCombatLockdown() then return end
+-- Outside the auction house, /lpgear hosts the same controls in a movable shell.
+local function buildStandalone()
+    standalone = CreateFrame("Frame", "LitePlusGearFinderWindow", UIParent, "ButtonFrameTemplate")
+    standalone:Hide()
+    ButtonFrameTemplate_HidePortrait(standalone)
+    ButtonFrameTemplate_HideButtonBar(standalone)
+    standalone.Inset:Hide()
+    standalone:SetSize(800, 510)
+    standalone:SetFrameStrata("HIGH")
+    standalone:SetToplevel(true)
+    standalone:SetPoint("CENTER")
+    standalone:SetClampedToScreen(true)
+    standalone:SetMovable(true)
+    standalone:EnableMouse(true)
+    standalone:RegisterForDrag("LeftButton")
+    standalone:SetScript("OnDragStart", function(self) if not InCombatLockdown() then self:StartMoving() end end)
+    standalone:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    standalone:HookScript("OnHide", function(self)
+        self:StopMovingOrSizing()
+        window:Hide()
+    end)
+    table.insert(UISpecialFrames, "LitePlusGearFinderWindow")
+end
+
+function finder.Hide()
+    if window then window:Hide() end
+    if standalone then standalone:Hide() end
+end
+
+function finder.Show(parent)
+    if not enabled() or InCombatLockdown() then return end
+    if window and window:GetParent() == parent and window:IsShown() then return end
     if not window then
         local class = select(2, UnitClass("player"))
         if issecretvalue(class) or not ns.GearWeights[class] then return end
-        build(ns.GearWeights[class])
+        build(parent, ns.GearWeights[class])
+    elseif window:GetParent() ~= parent then
+        finder.Hide()
+        window:ClearAllPoints()
+        window:SetParent(parent)
+    end
+    if parent == standalone then
+        window:SetPoint("TOPLEFT", 14, -31)
+        standalone:Show()
+    else
+        window:SetPoint("TOPLEFT")
     end
     window:Show()
 end
 
+function finder.Toggle()
+    if not enabled() then print("LitePlus: " .. L.FINDER_DISABLED); return end
+    if InCombatLockdown() then return end
+    if opened then helper.ToggleGear(); return end
+    if standalone and standalone:IsShown() then finder.Hide(); return end
+    if not standalone then buildStandalone() end
+    finder.Show(standalone)
+end
+
 function finder.Refresh(isOpen, isScanning)
-    local closed = opened and not isOpen
+    local changed = opened ~= isOpen
     opened, scanning = isOpen, isScanning
-    if not enabled() or not opened then
-        if launcher then launcher:Hide() end
-    elseif not InCombatLockdown() and AuctionHouseFrame and not launcher then
-        launcher = CreateFrame("Button", "LitePlusGearFinderButton", AuctionHouseFrame.TitleContainer, "UIPanelButtonTemplate")
-        launcher:SetSize(102, 20)
-        launcher:SetPoint("LEFT", AuctionHouseFrame.TitleContainer, "LEFT", 60, 0)
-        launcher:SetText(L.FINDER_TITLE)
-        launcher:SetScript("OnClick", finder.Toggle)
-    end
-    if launcher and enabled() and opened then launcher:Show() end
     if not window or not window:IsShown() then return end
-    if closed or not enabled() then window:Hide(); return end
+    if changed or not enabled() then finder.Hide(); return end
     window.hint:SetText(opened and L.FINDER_SEARCH or L.FINDER_AWAY)
     if not snapshot or snapshot ~= prices.GetGearSnapshot() then rebuild()
-    elseif rows then filter() end
+    elseif rows then filter(true) end
 end
 
 SLASH_LITEPLUSGEAR1 = "/lpgear"

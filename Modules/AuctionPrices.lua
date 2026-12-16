@@ -1,11 +1,12 @@
 local _, ns = ...
 local L = ns.L
-local module = { defaultEnabled = true, defaultShowScanButton = true, defaultGearFinder = true }
+local module = { defaultEnabled = true, defaultShowScanButton = true, defaultGearFinder = true, defaultVendorFinder = true }
 ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
 local db, marketKey, button, buttonTicker
 local gearListings, gearSnapshot
+local vendorListings, vendorSnapshot, playerAliases
 local pendingReply, observedDeadline
 local opened, hooked = false, false
 local observation = 0
@@ -71,8 +72,8 @@ end
 
 local function ownListing(owner, fullName)
     if issecretvalue(fullName) then return false end
-    if text(fullName) then return gearListings.player[fullName:lower()] end
-    return text(owner) and gearListings.player[owner:lower()]
+    if text(fullName) then return playerAliases[fullName:lower()] end
+    return text(owner) and playerAliases[owner:lower()]
 end
 
 -- Keep the previous full-name keys for exact gear variants and old saved data.
@@ -164,14 +165,30 @@ function module.GetGearSnapshot()
     end
 end
 
-local function refreshFinder()
-    if ns.GearFinder then ns.GearFinder.Refresh(opened, scanner.IsActive()) end
+local function refreshHelper()
+    ns.AuctionHelper.Refresh(opened, scanner.IsActive())
 end
 
 function module.SetGearFinder(enabled)
     db.gearFinder = enabled
     if not enabled then gearListings, gearSnapshot = nil, nil end
-    refreshFinder()
+    refreshHelper()
+end
+
+function module.GetVendorFinder()
+    return db.vendorFinder
+end
+
+function module.GetVendorSnapshot()
+    if module.IsEnabled() and db.vendorFinder and vendorSnapshot and vendorSnapshot.market == marketKey then
+        return vendorSnapshot
+    end
+end
+
+function module.SetVendorFinder(enabled)
+    db.vendorFinder = enabled
+    if not enabled then vendorListings, vendorSnapshot = nil, nil end
+    refreshHelper()
 end
 
 function module.GetPrice(id, name, link, itemKey)
@@ -231,7 +248,12 @@ local function readScanQuote(prices, index)
     local price = buyout / quantity
     lowest(prices, priceKey(id), price)
     local gear = isEquipment(id)
-    if gear == false then return end
+    if gear == false then
+        if vendorListings and not ownListing(owner, fullName) then
+            ns.AuctionVendor.Add(vendorListings, id, quantity, buyout)
+        end
+        return
+    end
     local baseName = itemName(C_Item.GetItemNameByID(id))
     local linked
     local link = C_AuctionHouse.GetReplicateItemLink(index)
@@ -251,11 +273,15 @@ local function readScanQuote(prices, index)
     lowest(prices, key, price)
     -- Keep a separate, session-only list. A listing name may be enough for
     -- pricing even when its link would score the wrong random attributes.
-    if gearListings and gear and quantity == 1 and not ownListing(owner, fullName) then
-        local offer = gearListings.offers[key]
+    if not (gearListings or vendorListings) or ownListing(owner, fullName) then return end
+    if vendorListings then
+        ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, linked == name and link or nil)
+    end
+    if gearListings and gear and quantity == 1 then
+        local offer = gearListings[key]
         if not offer or price < offer.price then
             offer = { id = id, name = name, price = price }
-            gearListings.offers[key] = offer
+            gearListings[key] = offer
         end
         if price == offer.price and linked == name then offer.link = link end
     end
@@ -319,18 +345,19 @@ local function finishScan(scan, status)
     elseif status == "cancelled" then message = L.AUCTION_SCAN_CANCELLED
     elseif status == "timeout" and not scan.total then message = L.AUCTION_SCAN_TIMEOUT end
     print("LitePlus: " .. message)
-    if gearListings and (status == "complete" or status == "partial" or scan.problem == "no_prices") then
+    local publish = status == "complete" or status == "partial" or scan.problem == "no_prices"
+    if gearListings and publish then
         -- saveScan has removed unproven minima. Never fill gaps from older scans.
         local rows = {}
-        for key, offer in pairs(gearListings.offers) do
+        for key, offer in pairs(gearListings) do
             if scan.prices[key] then rows[#rows + 1] = offer end
         end
         gearSnapshot = { market = scan.market, time = scan.stamp or scan.received, rows = rows, partial = scan.skipped > 0 }
     end
-    gearListings = nil
-    updateButton()
+    if vendorListings and publish then vendorSnapshot = ns.AuctionVendor.Finish(vendorListings, scan) end
+    gearListings, vendorListings, playerAliases = nil, nil, nil
+    refreshHelper()
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
-    refreshFinder()
 end
 
 local function scanRequest(stamp)
@@ -346,14 +373,17 @@ local function beginScan(request, responseTimeout)
         observedDeadline = state.stamp + COOLDOWN
         db.nextScanAt = observedDeadline
     end
-    gearListings = db.gearFinder and { player = playerNames(), offers = {} } or nil
+    gearListings = db.gearFinder and {} or nil
+    vendorListings = db.vendorFinder and {} or nil
+    playerAliases = (gearListings or vendorListings) and playerNames() or nil
     scanner.Start(state, responseTimeout, readScanQuote, updateButton, finishScan)
-    refreshFinder()
+    refreshHelper()
 end
 
 local function startScan()
     local now = time()
-    if not module.IsEnabled() or not db.showScanButton or not opened or not marketKey or scanner.IsActive() or now < db.nextScanAt
+    if not module.IsEnabled() or not db.showScanButton or not ns.AuctionHelper.IsShown()
+        or not opened or not marketKey or scanner.IsActive() or now < db.nextScanAt
         or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
     beginScan(scanRequest(now), scanner.stallTimeout)
     C_AuctionHouse.ReplicateItems()
@@ -400,7 +430,7 @@ local function readScanResults()
     scanner.Receive(count)
     -- The requesting addon may finish first. With the progress button hidden,
     -- let the player know if we still need the auction house open.
-    if scanner.IsActive() and not db.showScanButton then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
+    if scanner.IsActive() and (not button or not button:IsShown()) then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
 end
 
 local function showButtonTip()
@@ -423,14 +453,13 @@ local function showButtonTip()
     GameTooltip:Show()
 end
 
-local function setupButton()
-    if not module.IsEnabled() or not AuctionHouseFrame or InCombatLockdown() then return end
-    refreshFinder()
-    if not db.showScanButton then
+function module.RefreshScanButton()
+    if not opened or not module.IsEnabled() or not db.showScanButton or not ns.AuctionHelper.IsShown() then
         if button then button:Hide() end
         return
     end
     if not button then
+        if InCombatLockdown() then return end
         -- The title container sits above the portrait frame's NineSlice border.
         button = CreateFrame("Button", "LitePlusAuctionScanButton", AuctionHouseFrame.TitleContainer, "UIPanelButtonTemplate")
         button:SetSize(230, 20)
@@ -449,7 +478,7 @@ local function setupButton()
         end)
         button:Hide()
     end
-    button:SetShown(opened)
+    button:Show()
     updateButton()
 end
 
@@ -459,7 +488,7 @@ end
 
 function module.SetShowScanButton(show)
     db.showScanButton = show
-    setupButton()
+    refreshHelper()
 end
 
 local function resolveObservation(batch, changed)
@@ -569,7 +598,7 @@ local function closeAuctionHouse()
     -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
     revisions, equipmentTypes = {}, {}
     if button then button:Hide() end
-    refreshFinder()
+    refreshHelper()
 end
 
 events:SetScript("OnEvent", function(_, event, arg)
@@ -579,14 +608,14 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "AUCTION_HOUSE_SHOW" then
         opened = true
         selectMarket()
-        setupButton()
+        refreshHelper()
     elseif event == "AUCTION_HOUSE_CLOSED" then
         closeAuctionHouse()
     elseif event == "ADDON_LOADED" and arg == "Blizzard_AuctionHouseUI" then
-        setupButton()
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        setupButton()
-    elseif event == "PLAYER_REGEN_DISABLED" or event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
+        refreshHelper()
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+        refreshHelper()
+    elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
         updateButton()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         readScanResults()
@@ -637,9 +666,10 @@ function module.SetEnabled(enabled)
         end
         selectMarket()
         opened = AuctionHouseFrame and AuctionHouseFrame:IsShown() or false
-        setupButton()
+        refreshHelper()
     else
         gearListings, gearSnapshot = nil, nil
+        vendorListings, vendorSnapshot = nil, nil
         closeAuctionHouse()
     end
     ns.ItemTips.RefreshPrices()
@@ -651,6 +681,7 @@ function module.Initialize(saved)
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
+    if type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
     local attempt = db.lastScanAttempt

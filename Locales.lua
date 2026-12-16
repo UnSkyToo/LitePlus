@@ -48,7 +48,24 @@ local L = {
     AUCTION_PRICES = "显示拍卖行价格",
     AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。",
     SHOW_AUCTION_SCAN_BUTTON = "显示拍卖行扫描按钮",
-    AUCTION_SCAN_BUTTON_HINT = "在拍卖行标题栏显示 LitePlus 的「扫描价格」按钮。隐藏按钮后仍会更新价格并在物品提示中显示。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
+    AUCTION_SCAN_BUTTON_HINT = "仅在「拍卖助手」页的标题栏显示「扫描价格」。隐藏后仍会更新价格。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
+    AUCTION_HELPER = "拍卖助手",
+    AUCTION_SNAPSHOT = "上次扫描 %s",
+    AUCTION_SCAN_ONLY = "可在标题栏扫描价格。请在设置中开启「装备选购」或「倒卖商人」，再扫描以查看列表。",
+    AUCTION_COMBAT = "战斗结束后可查看拍卖助手。",
+    VENDOR_SETTING = "启用拍卖行倒卖商人",
+    VENDOR_HINT = "需要开启拍卖行价格。全量扫描后，在「拍卖助手」查看一口价低于商人收购价的物品和数量。关闭后清除本次列表，保留历史价格。",
+    VENDOR_TITLE = "倒卖商人",
+    VENDOR_MIN_PROFIT = "最低总利润（银）", VENDOR_MIN_RATE = "最低利润率（%）",
+    VENDOR_NAME = "物品名称", VENDOR_SELL = "商人单价", VENDOR_BUY = "拍卖单价",
+    VENDOR_COUNT = "可购数量", VENDOR_COST = "买入成本", VENDOR_PROFIT = "预计利润",
+    VENDOR_RATE = "利润率", VENDOR_TIER = "第 %d 档", VENDOR_TOTAL = "合计  %d 种 · %d 件",
+    VENDOR_PAGE = "第 %d / %d 页",
+    VENDOR_SEARCH = "展开查看各档数量，点击物品名核对当前挂单。",
+    VENDOR_EMPTY = "没有符合条件的低价挂单。",
+    VENDOR_INVALID = "请检查最低总利润和最低利润率。",
+    VENDOR_PARTIAL = "部分数据缺失，仅统计已确认的挂单。",
+    VENDOR_PENDING = "%d 种物品的商人价尚未确认",
     AUCTION_VENDOR = "商人",
     AUCTION_PRICE = "拍卖",
     AUCTION_UNKNOWN = "未知",
@@ -70,8 +87,9 @@ local L = {
     AUCTION_SCAN_FAILED = "价格扫描未完成，保留已有记录。请在冷却结束后重试。",
     AUCTION_SCAN_CANCELLED = "价格扫描已取消，保留已有记录。",
     FINDER_SETTING = "启用拍卖行装备选购",
-    FINDER_HINT = "需要开启拍卖行价格。全量扫描后，点击「装备选购」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
+    FINDER_HINT = "需要开启拍卖行价格。全量扫描后，在「拍卖助手」的「装备选购」中或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
     FINDER_TITLE = "装备选购",
+    FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
     FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
     FINDER_MODES = { picks = "部位推荐", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
     FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
@@ -88,13 +106,13 @@ local L = {
     FINDER_AFFORDABLE = "仅显示买得起的",
     FINDER_MONEY_UNKNOWN = "暂时无法读取当前角色的金币。",
     FINDER_OWNED = "已有替代",
-    FINDER_FUTURE_STATUS = "%s 扫描 · 按部位、需求等级和价格排列，仅供查询",
+    FINDER_FUTURE_STATUS = "按部位、需求等级和价格排列，仅供查询",
     FINDER_BAG_HINT = "列表按背包中可穿戴的「%s」计算额外提升，物品提示仍与当前穿戴比较。",
     FINDER_LEVEL = "等级", FINDER_PRICE = "扫描一口价", FINDER_GAIN = "评分变化", FINDER_BADGE = "推荐",
     FINDER_BEST = "提升最大", FINDER_VALUE = "性价比最高", FINDER_BOTH = "双优",
     FINDER_LATER = "等级不足", FINDER_UNUSABLE = "无法穿戴", FINDER_UNRATED = "未评分",
     FINDER_PICKS_HINT = "双优表示提升和性价比均为本部位最高。性价比按每点评分提升的花费计算，仅比较提升达到本部位最高值 25% 的装备。",
-    FINDER_SNAPSHOT = "%s 扫描 · %d 件装备 · %d 件提升",
+    FINDER_SNAPSHOT = "%d 件装备 · %d 件提升",
     FINDER_PARTIAL = "部分数据缺失", FINDER_SCANNING = "正在扫描拍卖行…", FINDER_LOADING = "正在比较装备 %d/%d",
     FINDER_PENDING = "部分装备资料尚未就绪",
     FINDER_FIRST = "请在拍卖行完成一次全量扫描，并保持拍卖行开启直到读取结束。",
@@ -220,7 +238,24 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_PRICES = "Show auction prices"
     L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records."
     L.SHOW_AUCTION_SCAN_BUTTON = "Show auction house scan button"
-    L.AUCTION_SCAN_BUTTON_HINT = "Show the LitePlus Scan prices button in the auction house title bar. Prices still update and appear in item tooltips when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
+    L.AUCTION_SCAN_BUTTON_HINT = "Show Scan prices in the title bar only on the Auction Helper tab. Prices still update when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
+    L.AUCTION_HELPER = "Auction Helper"
+    L.AUCTION_SNAPSHOT = "Last scan %s"
+    L.AUCTION_SCAN_ONLY = "Scan from the title bar. Enable a list in settings and scan again to see results."
+    L.AUCTION_COMBAT = "Auction Helper will be available after combat."
+    L.VENDOR_SETTING = "Enable auction house Vendor Deals"
+    L.VENDOR_HINT = "Requires auction prices. After a full scan, check Auction Helper for buyouts below vendor price and their quantities. Turning this off discards the list and keeps saved prices."
+    L.VENDOR_TITLE = "Vendor Deals"
+    L.VENDOR_MIN_PROFIT, L.VENDOR_MIN_RATE = "Min. profit (silver)", "Min. return (%)"
+    L.VENDOR_NAME, L.VENDOR_SELL, L.VENDOR_BUY = "Item", "Vendor each", "Buyout each"
+    L.VENDOR_COUNT, L.VENDOR_COST, L.VENDOR_PROFIT = "Quantity", "Total cost", "Est. profit"
+    L.VENDOR_RATE, L.VENDOR_TIER, L.VENDOR_TOTAL = "Return", "Tier %d", "Total  %d types · %d items"
+    L.VENDOR_PAGE = "Page %d of %d"
+    L.VENDOR_SEARCH = "Expand to see quantities by price. Click an item to check live listings."
+    L.VENDOR_EMPTY = "No matching buyouts below vendor price."
+    L.VENDOR_INVALID = "Check the minimum profit and return."
+    L.VENDOR_PARTIAL = "Partial data. Totals include confirmed listings only."
+    L.VENDOR_PENDING = "Vendor prices pending for %d item types"
     L.AUCTION_VENDOR = "Vendor"
     L.AUCTION_PRICE = "Auction"
     L.AUCTION_UNKNOWN = "Unknown"
@@ -242,8 +277,9 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_FAILED = "Price scan did not finish. Previous records were kept. Try again after the cooldown."
     L.AUCTION_SCAN_CANCELLED = "Price scan cancelled. Previous records were kept."
     L.FINDER_SETTING = "Enable auction house Gear Finder"
-    L.FINDER_HINT = "Requires auction prices. After a full scan, click Gear Finder or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
+    L.FINDER_HINT = "Requires auction prices. After a full scan, open Gear Finder in Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
     L.FINDER_TITLE = "Gear Finder"
+    L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"
     L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."
     L.FINDER_MODES = { picks = "Top picks", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
     L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",
@@ -260,13 +296,13 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_AFFORDABLE = "Affordable only"
     L.FINDER_MONEY_UNKNOWN = "Your current balance is unavailable."
     L.FINDER_OWNED = "Bag option"
-    L.FINDER_FUTURE_STATUS = "Scanned %s · Browse by slot, required level and price."
+    L.FINDER_FUTURE_STATUS = "Browse by slot, required level and price."
     L.FINDER_BAG_HINT = "The list measures extra gain over %s in your bags. The item tooltip compares against equipped gear."
     L.FINDER_LEVEL, L.FINDER_PRICE, L.FINDER_GAIN, L.FINDER_BADGE = "Level", "Scan buyout", "Score change", "Pick"
     L.FINDER_BEST, L.FINDER_VALUE, L.FINDER_BOTH = "Best gain", "Best value", "Both"
     L.FINDER_LATER, L.FINDER_UNUSABLE, L.FINDER_UNRATED = "Later", "Unusable", "Unrated"
     L.FINDER_PICKS_HINT = "Both means best gain and best value for the slot. Best value is the lowest cost per point among upgrades with at least 25% of the largest gain."
-    L.FINDER_SNAPSHOT = "Scanned %s · %d items · %d upgrades"
+    L.FINDER_SNAPSHOT = "%d items · %d upgrades"
     L.FINDER_PARTIAL, L.FINDER_SCANNING, L.FINDER_LOADING = "Partial scan", "Scanning auctions…", "Comparing gear %d/%d"
     L.FINDER_PENDING = "Some item data is pending"
     L.FINDER_FIRST = "Complete a full scan at the auction house. Keep it open until reading finishes."

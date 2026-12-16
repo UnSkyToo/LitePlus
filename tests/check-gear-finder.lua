@@ -1,6 +1,6 @@
 -- Run from the repository root with Lua 5.1. No game connection or saved data.
 local ns, secret, timers = {}, {}, {}
-local combat, throttled, open, active = false, false, true, true
+local combat, throttled, active = false, false, true
 local snapshot, locale, level = nil, "zhCN", 35
 local money = 100000
 local function noop() end
@@ -48,10 +48,19 @@ end }
 
 -- Native widgets with the handlers used by the finder.
 local widget = {}
-for _, method in ipairs({"SetPoint", "SetSize", "SetWidth", "SetFrameStrata", "SetToplevel", "SetTitle",
+for _, method in ipairs({"SetWidth", "SetFrameStrata", "SetToplevel",
     "SetClampedToScreen", "SetMovable", "EnableMouse", "EnableMouseWheel", "RegisterForDrag",
     "SetJustifyH", "SetWordWrap", "SetAutoFocus", "SetMaxLetters", "SetColorTexture", "SetAllPoints",
     "SetHighlightTexture", "SetTexture", "SetTextColor", "StopMovingOrSizing", "SetHitRectInsets", "ClearFocus"}) do widget[method] = noop end
+function widget:SetPoint(point, x, y) self.points[point] = {x or 0, y or 0} end
+function widget:ClearAllPoints() self.points = {} end
+function widget:SetParent(parent)
+    assert(not self.visible and not next(self.points), "detach hidden content before changing parents")
+    self.parent = parent
+end
+function widget:GetParent() return self.parent end
+function widget:SetSize(width, height) self.width, self.height = width, height end
+function widget:SetTitle(title) self.title = title end
 function widget:SetChecked(value) self.checked = value end
 function widget:GetChecked() return self.checked or false end
 function widget:SetScript(event, fn) self.scripts[event] = fn end
@@ -83,8 +92,9 @@ function widget:GenerateMenu()
         self.options[title] = click
     end})
 end
-function CreateFrame(_, name, _, template)
-    local f = setmetatable({ scripts = {}, events = {}, text = "", visible = true }, { __index = widget })
+function CreateFrame(_, name, parent, template)
+    local f = setmetatable({ scripts = {}, events = {}, text = "", visible = true,
+        points = {}, parent = parent }, { __index = widget })
     if template == "ButtonFrameTemplate" then f.Inset = CreateFrame() end
     if name then _G[name] = f end
     return f
@@ -95,16 +105,6 @@ ButtonFrameTemplate_HidePortrait, ButtonFrameTemplate_HideButtonBar = noop, noop
 GameTooltip = { IsOwned = function() return false end }
 ITEM_QUALITY_COLORS, WHITE_FONT_COLOR = {}, {r = 1, g = 1, b = 1}
 for q = 1, 5 do _G["ITEM_QUALITY" .. q .. "_DESC"] = "quality" .. q end
-local searches, step = 0, 0
-AuctionHouseFrameDisplayMode = { Buy = {} }
-AuctionHouseFrame = CreateFrame()
-function AuctionHouseFrame:GetCategoriesList()
-    return { SetSelectedCategory = function(_, category) assert(not category); step = 1 end }
-end
-function AuctionHouseFrame:SetDisplayMode(mode) assert(step == 1 and mode == AuctionHouseFrameDisplayMode.Buy); step = 2 end
-function AuctionHouseFrame:SetSearchText(name) assert(step == 2); self.query = name; step = 3; return true end
-AuctionHouseFrame.SearchBar = { StartSearch = function() assert(step == 3); searches = searches + 1 end }
-C_AuctionHouse = { IsThrottledMessageSystemReady = function() return not throttled end }
 
 local items, cold, loads, reads = {}, {}, {}, 0
 local bag, equipment, linkNames = {}, {}, {}
@@ -155,13 +155,26 @@ ns.GearWeights = {WARRIOR = {
     {name="fury", [4]={agi=1}, [5]={str=2}, [6]={agi=1}, [7]={str=2}},
     {name="protection", [4]={str=1,agi=1}, [5]={str=1}, [6]={str=1}, [7]={str=1}},
 }}
-for _, path in ipairs({"Core", "Locales", "Modules/AuctionPrices", "Modules/GearScore", "Modules/AuctionGear", "Modules/GearFinder"}) do
+for _, path in ipairs({"Core", "Locales", "Modules/AuctionPrices", "Modules/AuctionHelper",
+    "Modules/GearScore", "Modules/AuctionGear", "Modules/GearFinder"}) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 ns.AuctionPrices.IsEnabled = function() return true end
 ns.AuctionPrices.GetGearFinder = function() return active end
 ns.AuctionPrices.GetGearSnapshot = function() return snapshot end
 local gear, ui, L = ns.AuctionGear, ns.GearFinder, ns.L
+-- The auction helper owns tab selection and the native search. Its own replay
+-- exercises that integration. Here only simulate the resulting page changes.
+local embedded, searches, query = CreateFrame(), 0
+function ns.AuctionHelper.ToggleGear()
+    if LitePlusGearFinder and LitePlusGearFinder:IsShown() then ui.Hide() else ui.Show(embedded) end
+end
+function ns.AuctionHelper.Search(name, hint)
+    if throttled then hint:SetText(L.FINDER_BUSY); return end
+    searches, query = searches + 1, name
+    ui.Hide()
+    return true
+end
 local specs = {L.GEAR_SPECS.arms, L.GEAR_SPECS.fury, L.GEAR_SPECS.protection}
 assert(not gear.PreferredSpec(specs))
 C_ClassTalents = {GetActiveConfigID = function() return 1 end}
@@ -508,35 +521,68 @@ do
 end
 
 -- Ordinary filters operate on the snapshot without any auction queries.
-ui.Refresh(open, false)
-LitePlusGearFinderButton.scripts.OnClick()
+ui.Refresh(true, false)
+ui.Show(embedded)
 local panel = LitePlusGearFinder
 drain()
+assert(panel.parent==embedded and panel.width==772 and panel.height==466 and #UISpecialFrames==0)
+assert(not panel.advanced.visible and panel.more.text==L.FINDER_MORE and not LitePlusGearFinderButton)
 assert(panel.rows[2].offer.name=="Armor 1")
 local before = reads
 panel.menus[2].options[L.GEAR_SPECS.fury]()
 assert(panel.rows[1].offer.name=="Armor 3" and not panel.rows[2].offer, "the empty head slot gains no Agility")
 panel.menus[1].options[L.FINDER_MODES.all]()
+local ninth = assert(panel.rows[9].offer)
+assert(not panel.next.enabled)
+panel.more.scripts.OnClick()
+assert(panel.advanced.visible and panel.more.text==L.FINDER_LESS and panel.next.enabled)
+assert(panel.rows[8].visible and not panel.rows[9].visible and not panel.rows[9].offer)
+assert(panel.list.points.TOPLEFT[2] + panel.rows[8].points.TOPLEFT[2] - panel.rows[8].height == -396)
+panel.next.scripts.OnClick()
+assert(panel.rows[1].offer==ninth and not panel.rows[2].offer)
+ui.Refresh(true, true)
+ui.Show(embedded)
+assert(panel.rows[1].offer==ninth and panel.status.text:find(L.FINDER_SCANNING,1,true))
+ui.Refresh(true, false)
+ui.Show(embedded)
+drain()
+assert(reads==before and panel.rows[1].offer==ninth, "refreshing the active page should not rescore or reset it")
+panel.more.scripts.OnClick()
+assert(not panel.advanced.visible and panel.rows[9].offer==ninth and not panel.next.enabled)
+assert(panel.list.points.TOPLEFT[2] + panel.rows[11].points.TOPLEFT[2] - panel.rows[11].height == -396)
 panel.name:SetText("unconfirmed")
 drain()
 assert(panel.rows[1].offer.name==offers[6].name and not panel.rows[1].offer.link)
 panel.name:SetText("")
+panel.more.scripts.OnClick()
 panel.gold:SetText("bad")
 drain()
 assert(panel.empty.visible and panel.empty.text==L.FINDER_INVALID)
 panel.gold:SetText("0.05")
 drain()
 assert(reads==before and searches==0)
-panel.gold:SetText("")
+panel.reset.scripts.OnClick()
 drain()
+assert(panel.gold.text=="" and panel.rows[8].offer and panel.next.enabled)
 local target = panel.rows[1]
 local expected = target.offer.name
 throttled = true
 target.scripts.OnClick(target)
-assert(searches==0 and panel.visible)
+assert(searches==0 and panel.visible and panel.hint.text==L.FINDER_BUSY)
 throttled = false
 target.scripts.OnClick(target)
-assert(searches==1 and AuctionHouseFrame.query==expected and not panel.visible)
+assert(searches==1 and query==expected and not panel.visible)
+ui.Show(embedded)
+drain()
+panel.next.scripts.OnClick()
+local last = panel.rows[1]
+local lastName = last.offer.name
+last.scripts.OnClick(last)
+assert(searches==2 and query==lastName and not panel.visible)
+ui.Show(embedded)
+drain()
+assert(panel.prev.enabled and panel.rows[1].offer.name==lastName, "returning from Buy keeps the same scan page")
+ui.Hide()
 
 do
     -- Opening recommendations and browsing prices skip higher-level stats.
@@ -867,7 +913,17 @@ end
 ui.Refresh(false, false)
 snapshot = nil
 SlashCmdList.LITEPLUSGEAR()
-assert(panel.empty.text==L.FINDER_FIRST)
+local shell = LitePlusGearFinderWindow
+assert(panel.empty.text==L.FINDER_FIRST and panel.parent==shell and shell.visible and #UISpecialFrames==1)
+assert(UISpecialFrames[1]=="LitePlusGearFinderWindow" and panel.points.TOPLEFT[1]==14)
+shell:Hide()
+assert(not panel.visible and not next(panel.events), "closing the movable shell releases the finder")
+SlashCmdList.LITEPLUSGEAR()
+assert(panel.parent==shell and shell.visible and #UISpecialFrames==1)
+ui.Refresh(true, false)
+assert(not shell.visible and not panel.visible)
+SlashCmdList.LITEPLUSGEAR()
+assert(panel.parent==embedded and panel.visible and panel.advanced.visible and panel.points.TOPLEFT[1]==0)
 local many = {}
 for n=1,250 do many[n]=offers[2] end
 snapshot={rows=many, time=66, partial=true}
@@ -889,9 +945,19 @@ drain()
 assert(not panel.visible and reads==before and not next(panel.events))
 combat, active = false, false
 ui.Refresh(true, false)
-assert(not LitePlusGearFinderButton.visible)
+ui.Show(embedded)
+assert(not panel.visible and not shell.visible)
+active = true
+ui.Refresh(false, false)
+SlashCmdList.LITEPLUSGEAR()
+assert(shell.title:find(date(),1,true) and #UISpecialFrames==1)
+combat = true
+panel.scripts.OnEvent(panel,"PLAYER_REGEN_DISABLED")
+drain()
+assert(not shell.visible and not panel.visible and not next(panel.events))
 locale = "enUS"
 assert(loadfile("Locales.lua"))("LitePlus", ns)
+assert(ns.L.FINDER_MORE=="More filters" and ns.L.FINDER_LESS=="Fewer filters")
 for _, key in ipairs(gear.stats) do assert(ns.L.FINDER_STATS[key] and L.FINDER_STATS[key]) end
 for _, slot in ipairs(gear.slots) do assert(ns.L.FINDER_SLOTS[slot] and L.FINDER_SLOTS[slot]) end
-print("PASS: gear filters, eligibility, picks, per-spec gains, native search, pagination, cancel and locales")
+print("PASS: gear picks, per-spec gains, search handoff, compact filters, pagination, /lpgear, cancel and locales")
