@@ -5,6 +5,8 @@
 - **Auction Helper** now shows **Gear Finder** directly. **Scan prices** sits beside the last scan time inside the page, leaving the auction house title bar free for other addons.
 - **Gear Finder** keeps the full variant name in the list and searches by base name when you click a row. This helps find gear when a random prefix or suffix prevents a match in the Buy tab.
 - **Gear Finder** now includes general-purpose bag upgrades. Choose **Bags** in the slot filter to compare extra slots and hover to see the cost per extra slot.
+- Choose **Lowest cost** to see the cheapest upgrade per slot that meets your filters. Set a minimum gain to skip small upgrades.
+- After a Gear Finder search, matching item tooltips in Blizzard's Buy tab show the selected variant's original scan price in a separate row.
 
 ## 0.5.1
 

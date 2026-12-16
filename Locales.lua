@@ -93,7 +93,7 @@ local L = {
     FINDER_TITLE = "装备选购",
     FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
     FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
-    FINDER_MODES = { picks = "部位推荐", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
+    FINDER_MODES = { picks = "部位推荐", cheapest = "最低花费", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
     FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
         [10] = "手", [11] = "戒指", [13] = "饰品", [15] = "背部", [16] = "主手", [17] = "副手", [18] = "远程", bag = "背包" },
     FINDER_STATS = { str = "力量", agi = "敏捷", sta = "耐力", int = "智力", spi = "精神", ap = "攻击强度",
@@ -126,6 +126,7 @@ local L = {
     FINDER_INVALID = "请检查等级、价格、属性和提升数值。",
     FINDER_NO_LINK = "无法确认完整属性，请在拍卖行核对实际挂单。",
     FINDER_SEARCH = "点击按装备基础名称搜索，购买前请核对词缀、属性和一口价。",
+    FINDER_TARGET = "选购目标 · 扫描价",
     FINDER_AWAY = "仅供参考。打开拍卖行后可点击装备搜索当前挂单。",
     FINDER_BUSY = "拍卖行暂不可搜索，请稍后重试。",
     FINDER_PREV = "上一页", FINDER_NEXT = "下一页", FINDER_PAGE = "%d / %d  ·  %d 条",
@@ -289,7 +290,7 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_TITLE = "Gear Finder"
     L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"
     L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."
-    L.FINDER_MODES = { picks = "Top picks", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
+    L.FINDER_MODES = { picks = "Top picks", cheapest = "Lowest cost", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
     L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",
         [10] = "Hands", [11] = "Rings", [13] = "Trinkets", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged", bag = "Bags" }
     L.FINDER_STATS = { str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit", ap = "Attack power",
@@ -322,6 +323,7 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_INVALID = "Check the level, price, stat and gain limits."
     L.FINDER_NO_LINK = "Stats unconfirmed. Check the live listing at the auction house."
     L.FINDER_SEARCH = "Click to search by base name. Check the suffix, stats and buyout before buying."
+    L.FINDER_TARGET = "Gear Finder target · Scan price"
     L.FINDER_AWAY = "Snapshot only. Open the auction house to search current listings."
     L.FINDER_BUSY = "Auction search is unavailable. Try again shortly."
     L.FINDER_PREV, L.FINDER_NEXT, L.FINDER_PAGE = "Prev", "Next", "%d / %d  ·  %d results"

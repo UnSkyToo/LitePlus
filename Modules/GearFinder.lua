@@ -12,7 +12,7 @@ local pageSize = ROWS
 local pageByScan = setmetatable({}, { __mode = "k" })
 local opened, scanning, resetting, pending, inputPending
 local filters = { mode = "picks", spec = 1 }
-local modes = { "picks", "upgrades", "usable", "future", "all" }
+local modes = { "picks", "cheapest", "upgrades", "usable", "future", "all" }
 
 local function enabled()
     return prices.IsEnabled() and prices.GetGearFinder()
@@ -64,7 +64,7 @@ local function search(button)
     if issecretvalue(name) or type(name) ~= "string" or name == "" or name == RETRIEVING_ITEM_INFO then
         name = row.name
     end
-    helper.Search(name, window.hint)
+    helper.Search(name, window.hint, row)
 end
 
 local function gainText(row)
@@ -104,7 +104,8 @@ local function displayPage(number)
             button.level:SetText(row.level or "—")
             button.price:SetText(GetMoneyString(math.floor(row.price), true))
             button.gain:SetText(gainText(row))
-            local pick = row.best and (row.value and L.FINDER_BOTH or L.FINDER_BEST) or (row.value and L.FINDER_VALUE)
+            local pick = filters.mode == "cheapest" and L.FINDER_MODES.cheapest
+                or row.best and (row.value and L.FINDER_BOTH or L.FINDER_BEST) or (row.value and L.FINDER_VALUE)
             if row.alternative and row.gain <= 0 then pick = L.FINDER_OWNED end
             button.pick:SetText(pick or "")
             if button:IsMouseOver() then showTip(button) end

@@ -179,7 +179,15 @@ local function readPrices(tooltip, item)
     item.rejected = ns.AuctionPrices.IsVendorRejected(id) or (noValue and type(vendor) == "number" and vendor > 0)
     if not item.rejected then item.vendor = vendor end
     item.canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
-    if item.canAuction then item.auction = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey) end
+    if item.canAuction then
+        local target = ns.AuctionHelper.GetGearTarget(tooltip, id, link, name)
+        if target then
+            item.targetPrice = target.price
+            item.auction = ns.AuctionPrices.GetPrice(id, target.name)
+        else
+            item.auction = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey)
+        end
+    end
 end
 
 local function beforeVendorPrice(tooltip, lineData)
@@ -223,6 +231,9 @@ local function addPrices(tooltip, item)
         add(L.AUCTION_PRICE, item.auction and item.auction.price)
         if item.shift and item.auction then
             tooltip:AddLine(L.AUCTION_PRICE_TIME:format(date("%Y-%m-%d %H:%M", item.auction.updated)), 0.75, 0.75, 0.75)
+        end
+        if item.targetPrice then
+            tooltip:AddDoubleLine(L.FINDER_TARGET, GetMoneyString(item.targetPrice, true), 0.25, 1, 0.25, 1, 1, 1)
         end
     end
 end

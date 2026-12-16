@@ -110,6 +110,7 @@ ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end 
 ns.AuctionHelper = {
     IsShown = function() return AuctionHouseFrame:IsShown() end,
     Refresh = function() ns.AuctionPrices.RefreshScanButton() end,
+    GetGearTarget = noop,
 }
 assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
@@ -1871,10 +1872,23 @@ do
     }
     native.Tabs = {CreateFrame(), CreateFrame(), CreateFrame()}
     native.AuctionsTab = native.Tabs[3]
-    local modes = {Buy={"SearchBar"}, ItemSell={"ItemSellFrame"}, Auctions={"AuctionsFrame"}}
+    local modes = {Buy={"SearchBar"}, ItemBuy={"ItemBuyFrame"}, ItemSell={"ItemSellFrame"}, Auctions={"AuctionsFrame"}}
     AuctionHouseFrameDisplayMode = modes
     native.tabsForDisplayMode = {[modes.Buy]=1,[modes.ItemSell]=2,[modes.Auctions]=3}
     native.SearchBar, native.ItemSellFrame, native.AuctionsFrame = CreateFrame(), CreateFrame(), CreateFrame()
+    native.BrowseResultsFrame, native.ItemBuyFrame = CreateFrame(), CreateFrame()
+    function native:GetDisplayMode() return self.displayMode end
+    AuctionHouseFrameMixin = {Event={BrowseSearchStarted="BrowseSearchStarted"}}
+    local onSearch
+    function native:RegisterCallback(event, fn, owner)
+        assert(event=="BrowseSearchStarted" and owner==ns.AuctionHelper and not onSearch)
+        onSearch = fn
+    end
+    function native:UnregisterCallback(event, owner)
+        assert(event=="BrowseSearchStarted" and owner==ns.AuctionHelper and onSearch)
+        onSearch = nil
+    end
+    function DoesAncestryInclude(pane, owner) return owner:GetParent()==pane end
     function native:SetTitle(value) self.title = value end
     function native:GetCategoriesList()
         return { IsWoWTokenCategorySelected = function() return false end,
@@ -1897,7 +1911,10 @@ do
         query = text
         return true
     end
-    function native.SearchBar:StartSearch() searches = searches + 1 end
+    function native.SearchBar:StartSearch()
+        searches = searches + 1
+        if onSearch then onSearch() end
+    end
     AuctionatorAHTabsContainer = {Tabs={CreateFrame(),CreateFrame()}}
     native:SetDisplayMode(modes.Buy)
     do
@@ -1919,6 +1936,68 @@ do
         replicate={auction(1,"Ore",2,100)}
         fire("REPLICATE_ITEM_LIST_UPDATE")
         assert(stamp and stamp.text==ns.L.AUCTION_SNAPSHOT:format(date("%m-%d %H:%M", prices.GetGearSnapshot().time)))
+        do
+            local id, base, full = 10110, "天使手套", "野猪之天使手套"
+            local plain, variant = "item:10110", "item:10110:boar"
+            local wanted, other = key(id,55,91101), key(id,55,91102)
+            names[id], names[plain], names[variant] = base, base, full
+            names[91101], names[91102] = full, "猛虎之天使手套"
+            metadata[plain], metadata[variant] = {name=base,binding=2}, {name=full,binding=2}
+            local offer = {id=id,name=full,price=10500}
+            local line = CreateFrame("Button",nil,native.BrowseResultsFrame)
+            function line:IsForbidden() return false end
+            function line:GetRowData() return self.rowData end
+            function GameTooltip:GetOwner() return line end
+            local function marker(k, link, keyed)
+                line.rowData={itemKey=k}
+                rows = {}
+                tooltipData={type=Enum.TooltipDataType.Item,hyperlink=link,id=id}
+                tooltipInfo={getterName=keyed and "GetItemKey" or "GetHyperlink",tooltipData=tooltipData,
+                    getterArgs=keyed and {id,k.itemLevel,k.itemSuffix} or {link}}
+                afterItem(GameTooltip,tooltipData)
+                local index=findRow(ns.L.FINDER_TARGET)
+                return index and rows[index][2]
+            end
+            local function searchGear()
+                assert(ns.AuctionHelper.Search(base,CreateFrame(),offer))
+                assert(native.displayMode==modes.Buy and query==base and onSearch)
+            end
+            searchGear()
+            fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{{itemKey=wanted,minPrice=9900,totalQuantity=1},
+                {itemKey=other,minPrice=3000,totalQuantity=1}})
+            assert(marker(wanted,plain)=="10500c" and rows[findRow("Auction")][2]=="9900c",
+                "a plain sample link uses the selected variant and preserves its original scan price")
+            shift=true
+            assert(marker(wanted,plain,true)=="10500c")
+            shift=false
+            assert(not marker(other,plain) and not marker(other,variant) and not marker(key(id),plain))
+            metadata[variant].name = names[91102]
+            assert(not marker(wanted,variant) and not marker(key(id),variant),
+                "conflicting full names from the link and item details must suppress the target")
+            metadata[variant].name = base
+            assert(marker(wanted,variant)=="10500c", "a base item name still allows the link's variant")
+            metadata[variant].name = full
+            assert(not marker(key(22222,55,91101),variant), "same name on a different ID")
+            assert(not marker({itemID=id,itemSuffix=secret},variant))
+            line.parent=CreateFrame()
+            assert(not marker(wanted,variant), "the same item outside the auction list must not get a target")
+            native:SetDisplayMode(modes.ItemBuy)
+            line.parent=native.ItemBuyFrame
+            assert(marker(key(id),variant)=="10500c", "the detail link supplies the variant when its key is plain")
+            native:SetDisplayMode(modes.Buy)
+            line.parent=native.BrowseResultsFrame
+            native.SearchBar:StartSearch()
+            assert(not onSearch and not marker(wanted,plain), "a manual search ends the previous target")
+            tab.scripts.OnClick(); searchGear()
+            native:SetDisplayMode(modes.ItemSell)
+            assert(not onSearch)
+            tab.scripts.OnClick(); searchGear()
+            close(); open()
+            assert(not onSearch and not marker(wanted,variant))
+            tab.scripts.OnClick()
+            searches, selected, query = 0, nil, nil
+            realPrint("PASS: exact Gear Finder target on native browse and detail tooltips, scan price and cleanup")
+        end
         prices.SetShowScanButton(false)
         assert(gearParent and not button.shown and stamp.anchor==panel)
         prices.SetGearFinder(false)

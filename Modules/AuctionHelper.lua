@@ -5,6 +5,7 @@ ns.AuctionHelper = helper
 
 local panel, tab, content, gearHeader, vendorTab, scanButton, stamp, notice
 local opened, scanning, active, showVendor
+local target
 local mode = { "LitePlusAuctionHelper" }
 
 function helper.Label(parent, text, x, y, width, font, align)
@@ -30,7 +31,33 @@ function helper.IsShown()
     return active == true
 end
 
-function helper.Search(name, hint)
+local function clearTarget()
+    if not target then return end
+    target = nil
+    AuctionHouseFrame:UnregisterCallback(AuctionHouseFrameMixin.Event.BrowseSearchStarted, helper)
+end
+
+function helper.GetGearTarget(tooltip, id, link, infoName)
+    if not target or target.id ~= id or tooltip ~= GameTooltip then return end
+    local frame, owner = AuctionHouseFrame, tooltip:GetOwner()
+    if issecretvalue(owner) or not owner or owner:IsForbidden() or not frame:IsShown() then return end
+    local display = frame:GetDisplayMode()
+    local pane = display == AuctionHouseFrameDisplayMode.Buy and frame.BrowseResultsFrame
+        or display == AuctionHouseFrameDisplayMode.ItemBuy and frame.ItemBuyFrame
+    if not pane or not DoesAncestryInclude(pane, owner) then return end
+
+    -- A native row can show a plain sample link even for a specific suffix.
+    local key
+    if owner.GetRowData then
+        local row = owner:GetRowData()
+        if not issecretvalue(row) and type(row) == "table" and canaccesstable(row) then key = row.itemKey end
+    elseif pane.ItemDisplay and owner == pane.ItemDisplay.ItemButton then
+        key = pane.ItemDisplay:GetItemKey()
+    end
+    if prices.MatchesGearTarget(target, key, link, infoName) then return target end
+end
+
+function helper.Search(name, hint, offer)
     local frame = AuctionHouseFrame
     if not opened or not frame or not frame:IsShown() then hint:SetText(L.FINDER_AWAY); return end
     if not active or scanning or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady()
@@ -44,6 +71,11 @@ function helper.Search(name, hint)
     categories:SetSelectedCategory(nil)
     if not frame:SetSearchText(name) then print("LitePlus: " .. L.FINDER_BUSY); return end
     frame.SearchBar:StartSearch()
+    -- StartSearch fires BrowseSearchStarted synchronously. Listen for the next search.
+    if offer then
+        target = { id = offer.id, name = offer.name, price = offer.price }
+        frame:RegisterCallback(AuctionHouseFrameMixin.Event.BrowseSearchStarted, clearTarget, helper)
+    end
     return true
 end
 
@@ -191,11 +223,15 @@ local function build(frame)
     end)
     hooksecurefunc(frame, "SetDisplayMode", function(_, nextMode)
         if active and nextMode ~= mode then panel:Hide() end
+        if nextMode ~= AuctionHouseFrameDisplayMode.Buy and nextMode ~= AuctionHouseFrameDisplayMode.ItemBuy then
+            clearTarget()
+        end
     end)
 end
 
 function helper.Refresh(isOpen, isScanning)
     opened, scanning = isOpen, isScanning
+    if target and (not opened or scanning or not prices.IsEnabled() or not prices.GetGearFinder()) then clearTarget() end
     local frame = AuctionHouseFrame
     local visible = opened and prices.IsEnabled()
         and (prices.GetGearFinder() or prices.GetVendorFinder() or prices.GetShowScanButton())

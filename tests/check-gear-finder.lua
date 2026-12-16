@@ -109,13 +109,13 @@ ns.AuctionPrices.GetGearSnapshot = function() return snapshot end
 local gear, ui, L = ns.AuctionGear, ns.GearFinder, ns.L
 -- The auction helper owns tab selection and the native search. Its own replay
 -- exercises that integration. Here only simulate the resulting page changes.
-local embedded, searches, query = CreateFrame(), 0
+local embedded, searches, query, searchedOffer = CreateFrame(), 0
 function ns.AuctionHelper.ToggleGear()
     if LitePlusGearFinder and LitePlusGearFinder:IsShown() then ui.Hide() else ui.Show(embedded) end
 end
-function ns.AuctionHelper.Search(name, hint)
+function ns.AuctionHelper.Search(name, hint, row)
     if throttled then hint:SetText(L.FINDER_BUSY); return end
-    searches, query = searches + 1, name
+    searches, query, searchedOffer = searches + 1, name, row
     ui.Hide()
     return true
 end
@@ -151,6 +151,15 @@ local result, upgrades = gear.Filter(evaluated, f)
 assert(#result==3 and upgrades==4 and result[1].gain==5 and result[1].value and result[1].best)
 assert(result[2].name=="Armor 1" and result[2].best and result[2].gain==20 and result[2].changes[1]==200)
 assert(result[3].name=="Armor 2" and result[3].value, "tiny upgrades must not win on price alone")
+do
+    local cheap, n = gear.Filter(evaluated, {mode="cheapest",spec=1})
+    assert(#cheap==2 and n==4 and cheap[1].id==9 and cheap[2].id==3,
+        "the cheapest positive upgrade in each slot need not meet the best-value cutoff")
+    assert(not cheap[2].best and not cheap[2].value)
+    cheap = gear.Filter(evaluated, {mode="cheapest",spec=1,minGain=50,slot=5})
+    assert(#cheap==1 and cheap[1].id==2, "apply minimum gain before comparing prices")
+    assert(#gear.Filter(evaluated, {mode="cheapest",spec=1,minGain=50,slot=5,price=9999})==0)
+end
 f.slot, f.spec = 5, 2
 result = gear.Filter(evaluated, f)
 assert(#result==1 and result[1].name=="Armor 3" and result[1].value and result[1].best)
@@ -248,6 +257,10 @@ do
     list=gear.Filter(current,{mode="picks",spec=1,price=900})
     assert(#list==2 and list[1].price==900 and list[2].value)
     assert(#gear.Filter(current,{mode="upgrades",spec=1,minGain=150})==2)
+    weak.price, high.price = 200, 200
+    current = score({weak, value, high, offer(56, 1, 9, 0)})
+    list=gear.Filter(current,{mode="cheapest",spec=1})
+    assert(#list==1 and list[1].id==high.id, "skip downgrades and prefer the larger gain for equal prices")
     assert(#gear.Filter(evaluated,{mode="picks",slot=1,spec=1,minGain=50})==1,
         "a confirmed empty slot has points, not a percentage")
 end
@@ -558,6 +571,7 @@ do
         assert(row.name.text==gloves.name and row.offer.link==gloves.link)
         row.scripts.OnClick(row)
         assert(searches==count+1 and query==expected and not panel.shown, "expected Buy search for " .. expected)
+        assert(searchedOffer.id==gloves.id and searchedOffer.name==gloves.name and searchedOffer.price==gloves.price)
     end
     checkSearch("天使手套")
     gloves.link = nil
@@ -629,6 +643,8 @@ do
     assert(second.offer.id==small.id and second.offer.value and second.offer.gain==2,
         "compare cost per extra slot even below the gear score cutoff")
     assert(second.name.text=="红色毛纺包（10格）" and second.gain.text:find("+2格",1,true))
+    panel.menus[1].options[L.FINDER_MODES.cheapest]()
+    assert(first.offer.id==small.id and first.pick.text=="最低花费" and not second.offer)
     panel.menus[1].options[L.FINDER_MODES.upgrades]()
     assert(second.offer.id==medium.id and second.offer.gain==4 and not panel.rows[4].offer)
     checkHints(second, L.FINDER_BAG_REPLACE:format(8), L.FINDER_BAG_COST:format("1036"))

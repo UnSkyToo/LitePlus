@@ -562,13 +562,32 @@ local function resolveObservation(batch, changed)
     if next(prices) then commit(batch, prices, changed) end
 end
 
-local function addQuote(quotes, itemKey, price, link)
-    if not readable(itemKey) or not number(itemKey.itemID) or not number(price) or price <= 0 then return end
+local function copyItemKey(itemKey)
+    if not readable(itemKey) or not number(itemKey.itemID) then return end
     local level, suffix, pet = itemKey.itemLevel, itemKey.itemSuffix, itemKey.battlePetSpeciesID
     if issecretvalue(level) or issecretvalue(suffix) or issecretvalue(pet) then return end
     if (level ~= nil and not number(level)) or (suffix ~= nil and not number(suffix))
         or (pet ~= nil and pet ~= 0) then return end
-    local copy = C_AuctionHouse.MakeItemKey(itemKey.itemID, level, suffix)
+    return C_AuctionHouse.MakeItemKey(itemKey.itemID, level, suffix)
+end
+
+function module.MatchesGearTarget(target, itemKey, link, infoName)
+    local key = copyItemKey(itemKey)
+    if not key or key.itemID ~= target.id or not text(link) or not itemName(infoName) then return false end
+    local linkID = C_Item.GetItemInfoInstant(link)
+    if not number(linkID) or linkID ~= target.id then return false end
+    local base = itemName(C_Item.GetItemNameByID(key.itemID))
+    if key.itemSuffix ~= 0 and (not base or base == target.name) then return false end
+    local linked = module.GearLinkName(base, link, infoName)
+    if not linked then return false end
+    local listed = itemKeyName(key)
+    return listed ~= nil and gearName(base, linked, listed) == target.name
+end
+
+local function addQuote(quotes, itemKey, price, link)
+    if not number(price) or price <= 0 then return end
+    local copy = copyItemKey(itemKey)
+    if not copy then return end
     quotes[#quotes + 1] = { itemKey = copy, price = price, link = text(link) and link or nil }
 end
 

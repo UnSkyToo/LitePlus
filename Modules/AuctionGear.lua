@@ -475,6 +475,11 @@ local function order(a, b)
     return a.name < b.name
 end
 
+local function cheaper(a, b)
+    if a.price ~= b.price then return a.price < b.price end
+    return order(a, b)
+end
+
 -- A two-hand swap competes with either hand. Independent one-hand swaps
 -- only compete in their own slot. Keep a single best free swap in each case.
 local function bagAlternatives(rows, spec)
@@ -545,15 +550,18 @@ function gear.Filter(rows, filters)
     local groups, results, upgrades = {}, {}, 0
     local spec = filters.spec
     local picks = filters.mode == "picks"
+    local cheapest = filters.mode == "cheapest"
+    local upgradesOnly = picks or cheapest or filters.mode == "upgrades"
+    local prefer = cheapest and cheaper or order
     local alternatives, pending = bagAlternatives(rows, spec)
     local bags = {}
     local function add(row, upgrade)
         local group = groups[row.slot]
         if not group then group = {}; groups[row.slot] = group end
-        group[#group + 1] = row
+        if not cheapest then group[#group + 1] = row end
         if upgrade then
             upgrades = upgrades + 1
-            if not group.best or order(row, group.best) then group.best = row end
+            if not group.best or prefer(row, group.best) then group.best = row end
         end
     end
     for _, row in ipairs(rows) do
@@ -574,7 +582,7 @@ function gear.Filter(rows, filters)
                 row.best, row.value = nil, nil
             end
             local upgrade = row.usable and row.gain and row.gain > 0
-            if (upgrade or (not picks and filters.mode ~= "upgrades")) and matches(row, filters) then
+            if (upgrade or not upgradesOnly) and matches(row, filters) then
                 add(row, upgrade)
             end
         end
@@ -582,7 +590,9 @@ function gear.Filter(rows, filters)
     for _, row in pairs(bags) do add(row, true) end
     for _, slot in ipairs(gear.slots) do
         local group = groups[slot]
-        if group then
+        if group and cheapest then
+            results[#results + 1] = group.best
+        elseif group then
             local best, value = group.best
             if best then
                 best.best = true
