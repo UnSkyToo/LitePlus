@@ -80,7 +80,18 @@ C_Item = {
     GetItemInfo = function(link)
         local info = metadata[link]
         if not info then return end
+        if type(link) == "number" then link = "item:" .. link end
         return info.name, link, 1, 1, 1, nil, nil, 20, nil, nil, info.vendor, 7, 0, info.binding or 0
+    end,
+}
+C_TooltipInfo = {
+    GetHyperlink = function(link)
+        local id = C_Item.GetItemInfoInstant(link)
+        local info = metadata[link] or metadata[id]
+        if not info then return end
+        return {type=Enum.TooltipDataType.Item, id=id, lines={
+            {type=Enum.TooltipDataLineType.SellPrice, price=info.vendor},
+        }}
     end,
 }
 local tooltipData, tooltipInfo, rows, shift, cachedCallback
@@ -105,10 +116,23 @@ ns.AuctionHelper = {
 assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionVendor.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)
+do
+    local toc = assert(io.open("LitePlus.toc", "r"))
+    for path in toc:lines() do
+        assert(not path:find("AuctionVendor.lua",1,true) and not path:find("VendorFinder.lua",1,true),
+            "Vendor Deals must stay out of the player load list")
+    end
+    toc:close()
+    assert(not ns.AuctionPrices.HasVendorFinder() and saved.auctionPrices.vendorFinder==nil)
+    saved.auctionPrices.vendorFinder = true
+    ns.AuctionPrices.Initialize(saved)
+    ns.AuctionPrices.SetVendorFinder(false)
+    assert(saved.auctionPrices.vendorFinder==true and not ns.AuctionPrices.GetVendorFinder(),
+        "old opt-ins stay saved but cannot enable vendor scans")
+end
 local function open() AuctionHouseFrame:Show(); fire("AUCTION_HOUSE_SHOW") end
 local function close() fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide() end
 local function auction(id, name, count, buyout, ready)
@@ -798,6 +822,76 @@ assert(#rows == 3 and rows[1][1] == " " and rows[2][1] == "Vendor" and rows[2][2
     and rows[3][1] == "Auction" and rows[3][2] == "120c", "one spacer and two adjacent price rows")
 shift = true; show("item:1", true)
 assert(rows[2][2] == "100c" and rows[3][2] == "2400c" and #rows == 4, "Shift uses stack count and shows record time")
+do
+    -- Forever 71427: Blinding Powder reports 125c each but merchants refuse it.
+    -- The observed buyout was 16 silver per stack of 20.
+    local powder = {name="Blinding Powder", vendor=125}
+    itemClasses[5530],metadata[5530],metadata["item:5530"] = 15,powder,powder
+    replicate = {auction(5530,powder.name,20,1600)}
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(not ns.AuctionPrices.GetVendorSnapshot() and price(5530,powder.name).price==80,
+        "the suspended feature collects no offers and leaves regular quotes available")
+    for _, held in ipairs({false,true}) do
+        shift=held
+        for _, bag in ipairs({true,false}) do
+            show("item:5530",bag)
+            assert(rows[2][1]==ns.L.AUCTION_VENDOR and rows[2][2]==ns.L.AUCTION_REJECTED)
+            assert(rows[3][2]==(held and bag and "1600c" or "80c"), "the auction quote stays available")
+        end
+    end
+    rows={}
+    tooltipData={type=0,hyperlink="item:5530",id=5530,lines={{type=Enum.TooltipDataLineType.ItemName}}}
+    tooltipInfo={getterName="GetBagItem",getterArgs={0,1},tooltipData=tooltipData}
+    afterItem(GameTooltip,tooltipData)
+    assert(rows[2][2]==ns.L.AUCTION_REJECTED and rows[3][2]=="1600c",
+        "show the refusal even when Blizzard omits the sell line entirely")
+    local getBag=C_Container.GetContainerItemInfo
+    C_Container.GetContainerItemInfo=function() return {stackCount=20,hasNoValue=true} end
+    for _,held in ipairs({false,true}) do
+        shift=held
+        show("item:1",true)
+        assert(rows[2][2]==ns.L.AUCTION_REJECTED and rows[3][2]==(held and "2400c" or "120c"))
+    end
+    C_Container.GetContainerItemInfo=getBag
+    rows={}
+    tooltipData={type=0,hyperlink="item:1",id=1,lines={{type=Enum.TooltipDataLineType.ItemName}}}
+    tooltipInfo={getterName="GetHyperlink",getterArgs={"item:1"},tooltipData=tooltipData}
+    afterItem(GameTooltip,tooltipData)
+    assert(rows[2][1]=="Auction" and rows[2][2]=="120c", "a missing native sell line cannot create a price")
+    realPrint("PASS: refused Blinding Powder, no-value bag slots and missing native sell lines")
+end
+do
+    -- The following vendor checks explicitly load dormant code outside the TOC.
+    assert(loadfile("Modules/AuctionVendor.lua"))("LitePlus", ns)
+    local vendor, book, calls = ns.AuctionVendor, {}, 0
+    local original = C_TooltipInfo.GetHyperlink
+    local function sell(price, maxPrice)
+        return {type=Enum.TooltipDataLineType.SellPrice, price=price, maxPrice=maxPrice}
+    end
+    local lines = {
+        [521001]={sell(125)}, [521002]={}, [521003]={sell(100)}, [521004]={sell(125,150)},
+        [521005]={sell(secret)}, [521006]={sell(125,secret)}, [521007]={sell(0)},
+    }
+    C_TooltipInfo.GetHyperlink=function(link)
+        local id=C_Item.GetItemInfoInstant(link)
+        calls=calls+1
+        if lines[id] then return {type=Enum.TooltipDataType.Item,id=id,lines=lines[id]} end
+    end
+    for id=521001,521008 do
+        metadata[id]={name="Candidate "..id,vendor=125}
+        vendor.Add(book,id,20,1600)
+        vendor.Add(book,id,20,2000)
+    end
+    metadata[521009]={name="No profit",vendor=125}
+    vendor.Add(book,521009,20,2500)
+    vendor.Add(book,5530,20,1600)
+    local snap=vendor.Finish(book,{stamp=time(),skipped=0})
+    C_TooltipInfo.GetHyperlink=original
+    assert(calls==8 and snap.partial and #snap.rows==1 and snap.rows[1].id==521001,
+        "only check profitable candidates once and require an unambiguous matching sell line")
+    assert(snap.rows[1].count==40 and snap.rows[1].profit==1400)
+    realPrint("PASS: native vendor price confirmation, absent, conflicting, ranged and restricted prices")
+end
 shift = false; show("item:2:bear")
 assert(rows[3][2] == "700c", "tooltip exact suffix lookup")
 show("item:3")

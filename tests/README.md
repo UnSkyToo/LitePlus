@@ -16,6 +16,8 @@ The Gear Finder replay also covers better items in bags, partially readable bags
 
 The auction replay switches between native tabs and Auction Helper during a scan, then checks seller exclusions, cached items with delayed links, mid-scan cache changes, partial variants and the handoff to the Buy tab. The Vendor Deals replay covers fractional unit prices, expanded price tiers across pages, totals, filters and late prices that update only the status text. The Gear Finder replay checks both the embedded view and the standalone `/lpgear` window, including returning to a paged list while a stat filter loads item attributes.
 
+The auction replay verifies that the TOC omits Vendor Deals and an old enabled setting cannot resume offer collection. It also covers Blinding Powder (20 for 16 silver) and bag slots flagged as having no value. Vendor-specific tests load the suspended modules explicitly to retain regression coverage without enabling them in game.
+
 Weapon cases include fixed and flexible one-handers, dual wielding with identical links, GUID-based comparisons, empty slots, two-handed swaps and Blizzard's bag partners. The simulated clock runs timers in deadline order to check late links, a single success event before metadata is ready, overlapping retries, duplicate notifications and cancellation on close.
 
 To verify the two offline datasets in a Git checkout, run the following checks with Python 3.10 or later.

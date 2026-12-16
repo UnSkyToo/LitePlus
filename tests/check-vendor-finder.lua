@@ -29,7 +29,7 @@ function GameTooltip:RebuildFromTooltipInfo()
     if self.info.rebuildPostCall then self.info.rebuildPostCall(self) end
 end
 function GameTooltip:SetText(name) self.title = name end
-function GameTooltip:AddLine() end
+function GameTooltip:AddLine(text) self.lines[text] = true end
 function GameTooltip:AddDoubleLine(label, value)
     assert(not self.lines[label], "duplicate detail line")
     self.lines[label] = value
@@ -85,6 +85,7 @@ for i=1,2 do
     assert(GameTooltip.lines[L.VENDOR_COUNT]=="100" and GameTooltip.lines[L.VENDOR_COST]=="79000c"
         and GameTooltip.lines[L.VENDOR_PROFIT]=="21000c" and GameTooltip.lines[L.VENDOR_RATE]=="26.58%",
         "the offer details survive Shift press and release")
+    assert(GameTooltip.lines[L.VENDOR_CAUTION], "the merchant warning survives tooltip updates")
 end
 rows[1].buy.truncated = false
 finder.Refresh(false)

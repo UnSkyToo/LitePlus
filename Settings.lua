@@ -153,9 +153,11 @@ function ns.RegisterSettings()
         L.FINDER_SETTING, auctions.defaultGearFinder, auctions.GetGearFinder, auctions.SetGearFinder)
     Settings.CreateCheckbox(category, finder, L.FINDER_HINT)
 
-    local vendor = Settings.RegisterProxySetting(category, "LitePlus_VendorFinder", Settings.VarType.Boolean,
-        L.VENDOR_SETTING, auctions.defaultVendorFinder, auctions.GetVendorFinder, auctions.SetVendorFinder)
-    Settings.CreateCheckbox(category, vendor, L.VENDOR_HINT)
+    if auctions.HasVendorFinder() then
+        local vendor = Settings.RegisterProxySetting(category, "LitePlus_VendorFinder", Settings.VarType.Boolean,
+            L.VENDOR_SETTING, auctions.defaultVendorFinder, auctions.GetVendorFinder, auctions.SetVendorFinder)
+        Settings.CreateCheckbox(category, vendor, L.VENDOR_HINT)
+    end
 
     local inventory = ns.Inventory
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.CHARACTER_INVENTORY))

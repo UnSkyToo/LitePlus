@@ -16,14 +16,12 @@ Modules\BackpackLayout.lua
 Modules\Backpack.lua
 Modules\Inventory.lua
 Modules\AuctionScanner.lua
-Modules\AuctionVendor.lua
 Modules\AuctionPrices.lua
 Modules\AuctionHelper.lua
 Modules\GearScore.lua
 Modules\ItemTips.lua
 Modules\AuctionGear.lua
 Modules\GearFinder.lua
-Modules\VendorFinder.lua
 Modules\MinimapButton.lua
 Modules\LevelingZones.lua
 Modules\QuestRows.lua

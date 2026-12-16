@@ -41,6 +41,7 @@ local function showTip(row)
         tooltip:AddDoubleLine(L.VENDOR_COST, GetMoneyString(entry.cost, true), 1, 0.82, 0, 1, 1, 1)
         tooltip:AddDoubleLine(L.VENDOR_PROFIT, GetMoneyString(entry.profit, true), 1, 0.82, 0, 0.25, 1, 0.25)
         tooltip:AddDoubleLine(L.VENDOR_RATE, ("%.2f%%"):format(entry.profit * 100 / entry.cost), 1, 0.82, 0, 1, 1, 1)
+        tooltip:AddLine(L.VENDOR_CAUTION, 1, 0.65, 0.2, true)
         tooltip:Show()
     end
 
@@ -133,7 +134,7 @@ local function filter(keepPage, toggled, statusOnly)
         end
         if scanning then status = status .. L.FINDER_SCANNING end
     end
-    window.hint:SetText(status ~= "" and status or L.VENDOR_SEARCH)
+    window.hint:SetText(status ~= "" and status or L.VENDOR_SEARCH .. "  |cffffa040" .. L.VENDOR_CAUTION .. "|r")
     window.empty:SetText(empty)
     if statusOnly then return end
 

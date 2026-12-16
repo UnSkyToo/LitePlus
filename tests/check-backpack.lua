@@ -519,8 +519,10 @@ for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips",
     ns[name] = { defaultEnabled = true, IsEnabled = noop, SetEnabled = noop, ResetPositions = noop, Refresh = noop,
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
+ns.AuctionPrices.HasVendorFinder = function() return false end
 assert(loadfile("Settings.lua"))("LitePlus", ns)
 ns.RegisterSettings()
+assert(settings.LitePlus_GearFinder and settings.LitePlus_ShowAuctionScanButton and not settings.LitePlus_VendorFinder)
 local setting = assert(settings.LitePlus_BackpackPreview)
 assert(setting.default == true and setting.get() == true)
 setting.set(true)

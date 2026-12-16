@@ -48,6 +48,7 @@ function helper.Search(name, hint)
 end
 
 local function hideVendor()
+    if not vendorTab then return end
     ns.AuctionVendor.Stop()
     ns.VendorFinder.Hide()
 end
@@ -67,10 +68,12 @@ local function showPage()
     local gear, vendor = prices.GetGearFinder(), prices.GetVendorFinder()
     showVendor = vendor and (showVendor or not gear)
     gearTab:SetShown(gear)
-    vendorTab:SetShown(vendor)
-    vendorTab:ClearAllPoints()
-    if gear then vendorTab:SetPoint("LEFT", gearTab, "RIGHT", 3, 0)
-    else vendorTab:SetPoint("TOPLEFT", 55, -26) end
+    if vendorTab then
+        vendorTab:SetShown(vendor)
+        vendorTab:ClearAllPoints()
+        if gear then vendorTab:SetPoint("LEFT", gearTab, "RIGHT", 3, 0)
+        else vendorTab:SetPoint("TOPLEFT", 55, -26) end
+    end
     notice:SetText(L.AUCTION_SCAN_ONLY)
     notice:SetShown(not (gear or vendor))
     local snapshot
@@ -88,7 +91,7 @@ local function showPage()
     else
         hideVendor()
         PanelTemplates_SelectTab(gearTab)
-        PanelTemplates_DeselectTab(vendorTab)
+        if vendorTab then PanelTemplates_DeselectTab(vendorTab) end
         snapshot = prices.GetGearSnapshot()
         ns.GearFinder.Show(content)
     end
@@ -145,9 +148,11 @@ local function build(frame)
     gearTab:SetPoint("TOPLEFT", 55, -26)
     gearTab:SetText(L.FINDER_TITLE)
     gearTab:SetScript("OnClick", function() showVendor = false; showPage() end)
-    vendorTab = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
-    vendorTab:SetText(L.VENDOR_TITLE)
-    vendorTab:SetScript("OnClick", function() showVendor = true; showPage() end)
+    if prices.HasVendorFinder() then
+        vendorTab = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
+        vendorTab:SetText(L.VENDOR_TITLE)
+        vendorTab:SetScript("OnClick", function() showVendor = true; showPage() end)
+    end
     stamp = helper.Label(panel, "", 427, 38, 346, "GameFontHighlightSmall", "RIGHT")
     content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 14, -61)

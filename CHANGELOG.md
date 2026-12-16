@@ -1,5 +1,10 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Suspended Vendor Deals because merchants can refuse items with a listed sell price. The page, its setting and offer collection are disabled. If you still use 0.5.0, turn off **Enable auction house Vendor Deals** under **Item tooltips**.
+- Tooltips no longer add a vendor amount when the native sell line is absent. Blinding Powder and bag items flagged as having no value despite a listed price show **Not accepted**.
+
 ## 0.5.0
 
 ### Auction Helper

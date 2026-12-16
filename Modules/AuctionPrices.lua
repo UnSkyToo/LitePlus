@@ -203,17 +203,28 @@ function module.SetGearFinder(enabled)
     refreshHelper()
 end
 
+-- Forever reports 125 copper for Blinding Powder even when merchants refuse it.
+function module.IsVendorRejected(id)
+    return id == 5530
+end
+
+-- Vendor Deals is suspended in the TOC. Ignore saved opt-ins without erasing them.
+function module.HasVendorFinder()
+    return ns.AuctionVendor ~= nil and ns.VendorFinder ~= nil
+end
+
 function module.GetVendorFinder()
-    return db.vendorFinder
+    return module.HasVendorFinder() and db.vendorFinder
 end
 
 function module.GetVendorSnapshot()
-    if module.IsEnabled() and db.vendorFinder and vendorSnapshot and vendorSnapshot.market == marketKey then
+    if module.IsEnabled() and module.GetVendorFinder() and vendorSnapshot and vendorSnapshot.market == marketKey then
         return vendorSnapshot
     end
 end
 
 function module.SetVendorFinder(enabled)
+    if not module.HasVendorFinder() then return end
     db.vendorFinder = enabled
     if not enabled then vendorListings, vendorSnapshot = nil, nil end
     refreshHelper()
@@ -390,7 +401,7 @@ local function beginScan(request, responseTimeout)
         db.nextScanAt = observedDeadline
     end
     gearListings = db.gearFinder and {} or nil
-    vendorListings = db.vendorFinder and {} or nil
+    vendorListings = module.GetVendorFinder() and {} or nil
     playerAliases = (gearListings or vendorListings) and playerNames() or nil
     scanner.Start(state, responseTimeout, readScanQuote, updateButton, finishScan)
     refreshHelper()
@@ -704,7 +715,7 @@ function module.Initialize(saved)
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
-    if type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end
+    if module.HasVendorFinder() and type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
     local attempt = db.lastScanAttempt

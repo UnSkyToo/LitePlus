@@ -140,14 +140,19 @@ local function afterItemName(tooltip)
     addItemLevel(tooltip, item)
 end
 
-local function stackCount(tooltip)
+local function stackInfo(tooltip, shift)
     local info = tooltip:GetProcessingTooltipInfo()
     if not readable(info) or issecretvalue(info.getterName) or not readable(info.getterArgs) then return 1 end
-    local args, count = info.getterArgs
+    local args, count, noValue = info.getterArgs
     if issecretvalue(args[1]) or issecretvalue(args[2]) then return 1 end
     if info.getterName == "GetBagItem" then
         local item = C_Container.GetContainerItemInfo(args[1], args[2])
-        count = readable(item) and item.stackCount
+        if readable(item) then
+            count = item.stackCount
+            noValue = not issecretvalue(item.hasNoValue) and item.hasNoValue == true
+        end
+    elseif not shift then
+        return 1
     elseif info.getterName == "GetInventoryItem" then
         count = GetInventoryItemCount(args[1], args[2])
     elseif info.getterName == "GetInboxItem" then
@@ -157,8 +162,8 @@ local function stackCount(tooltip)
     elseif info.getterName == "GetGuildBankItem" then
         count = select(2, GetGuildBankItemInfo(args[1], args[2]))
     end
-    if not issecretvalue(count) and type(count) == "number" and count > 0 then return count end
-    return 1
+    if shift and not issecretvalue(count) and type(count) == "number" and count > 0 then return count, noValue end
+    return 1, noValue
 end
 
 local function readPrices(tooltip, item)
@@ -168,8 +173,11 @@ local function readPrices(tooltip, item)
     local id = item.id or C_Item.GetItemInfoInstant(link)
     if issecretvalue(name) or type(name) ~= "string" or issecretvalue(id) or not id
         or issecretvalue(vendor) or issecretvalue(binding) then return end
-    item.vendor, item.shift = vendor, IsShiftKeyDown()
-    item.count = item.shift and stackCount(tooltip) or 1
+    item.shift = IsShiftKeyDown()
+    local count, noValue = stackInfo(tooltip, item.shift)
+    item.count = count
+    item.rejected = ns.AuctionPrices.IsVendorRejected(id) or (noValue and type(vendor) == "number" and vendor > 0)
+    if not item.rejected then item.vendor = vendor end
     item.canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
     if item.canAuction then item.auction = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey) end
 end
@@ -180,7 +188,11 @@ local function beforeVendorPrice(tooltip, lineData)
     local item = primaryLine(tooltip)
     if not item then return end
     readPrices(tooltip, item)
-    return type(item.vendor) == "number" and item.vendor > 0
+    if item.rejected then return true end
+    -- Never synthesize a sell price from static item data alone.
+    item.replaceVendor = type(lineData.price) == "number" and lineData.price > 0
+        and type(item.vendor) == "number" and item.vendor > 0
+    return item.replaceVendor
 end
 
 local function afterVendorPrice(tooltip, lineData)
@@ -192,7 +204,7 @@ end
 
 local function addPrices(tooltip, item)
     readPrices(tooltip, item)
-    local hasVendor = not item.nativeVendor and type(item.vendor) == "number" and item.vendor > 0
+    local hasVendor = not item.nativeVendor and (item.rejected or item.replaceVendor)
     if not hasVendor and not item.canAuction then return end
     tooltip:AddLine(" ")
     local function add(label, amount)
@@ -200,7 +212,13 @@ local function addPrices(tooltip, item)
         local value = amount and GetMoneyString(math.floor(amount * item.count), true) or L.AUCTION_UNKNOWN
         tooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
     end
-    if hasVendor then add(L.AUCTION_VENDOR, item.vendor) end
+    if hasVendor then
+        if item.rejected then
+            tooltip:AddDoubleLine(L.AUCTION_VENDOR, L.AUCTION_REJECTED, 1, 0.82, 0, 1, 0.4, 0.25)
+        else
+            add(L.AUCTION_VENDOR, item.vendor)
+        end
+    end
     if item.canAuction then
         add(L.AUCTION_PRICE, item.auction and item.auction.price)
         if item.shift and item.auction then

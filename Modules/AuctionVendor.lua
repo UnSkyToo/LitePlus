@@ -2,6 +2,26 @@ local _, ns = ...
 local vendor = {}
 ns.AuctionVendor = vendor
 
+local function readable(value)
+    return not issecretvalue(value) and type(value) == "table" and canaccesstable(value)
+end
+
+-- Check the native, single-item tooltip only for otherwise profitable offers.
+local function confirmsPrice(row)
+    if not row.link or not C_TooltipInfo or not C_TooltipInfo.GetHyperlink then return false end
+    local tip = C_TooltipInfo.GetHyperlink(row.link, nil, nil, false)
+    if not readable(tip) or issecretvalue(tip.type) or tip.type ~= Enum.TooltipDataType.Item
+        or issecretvalue(tip.id) or (tip.id and tip.id ~= row.id) or not readable(tip.lines) then return false end
+    for _, line in ipairs(tip.lines) do
+        if not readable(line) or issecretvalue(line.type) then return false end
+        if line.type == Enum.TooltipDataLineType.SellPrice then
+            return not issecretvalue(line.price) and line.price == row.vendor
+                and not issecretvalue(line.maxPrice) and (line.maxPrice == nil or line.maxPrice == 0)
+        end
+    end
+    return false
+end
+
 -- Read a sell price once per item or named equipment variant. An ID alone
 -- cannot establish the price of a different, unconfirmed variant.
 local function readItem(row)
@@ -25,6 +45,7 @@ end
 -- Only called once a scan row has resolved. A retry for a missing gear name
 -- must never count the stack twice. Keep integer costs even for fractional units.
 function vendor.Add(book, id, count, cost, key, name, link)
+    if ns.AuctionPrices.IsVendorRejected(id) then return end
     -- A material can first arrive with a name but without its item class.
     -- Split an ID only when we actually see different equipment names.
     if not name or not book[id] or book[id].name == name then key = id end
@@ -69,6 +90,7 @@ local function publish(snapshot, row)
         end
     end
     if count == 0 then return end
+    if not confirmsPrice(row) then snapshot.partial = true; return end
     table.sort(tiers, cheaper)
     row.count, row.cost, row.profit = count, cost, count * row.vendor - cost
     row.levels, row.valid, row.tiers = nil, nil, tiers
