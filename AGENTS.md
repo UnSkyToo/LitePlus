@@ -84,6 +84,8 @@ LitePlus/
 ## 8. 测试与验证
 
 - 优先运行仓库已有的 lint、测试、打包或 CI 检查，不虚构命令，不擅自安装依赖。
+- 新增或修改 Lua 回放测试时，先查阅[公共模拟说明](tests/README.md#shared-wow-api-mocks)，优先复用 `tests/support/` 中的 WoW API 模拟。先加载 `common.lua`，再按需加载 `frames.lua`（控件与事件）和 `timers.lua`（时钟与计时器）。
+- 场景数据、特殊行为和断言留在对应的回放脚本中。多个回放需要相同的模拟逻辑时，扩展公共实现，避免重复编写。源码 ZIP 不含 `tests/`，因此 `GearWeightSource/check-tooltips.lua` 需保持独立可运行。
 - 若环境已提供兼容的 Lua 5.1 编译器，可使用 `luac -p path/to/file.lua` 检查修改文件的语法；语法通过不代表 WoW API 或游戏行为已验证。
 - 以日常操作和已知回归为主要验收场景，按改动范围检查资源路径、事件及 API 调用、初始化顺序和配置兼容性。
 - 游戏内验证时，按功能选择以下场景：开启 `/console scriptErrors 1`、执行 `/reload`、首次加载、重复登录、功能启停、战斗内外切换、相关场景及旧配置升级。

@@ -25,6 +25,21 @@ python -B QuestDBSource/update.py --verify-included
 python -B GearWeightSource/build.py --check
 ```
 
+## Shared WoW API mocks
+
+Load [common.lua](support/common.lua) first for shared globals, enums and the secret-value marker. Include only the helpers your replay uses.
+
+```lua
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local clock = dofile("tests/support/timers.lua")
+```
+
+- [frames.lua](support/frames.lua) provides `CreateFrame`, widget methods and `mock.fire(event, ...)`. Extend `mock.methods` or call `mock.create(...)` inside the replay's `CreateFrame` wrapper for template-specific behavior.
+- [timers.lua](support/timers.lua) provides `GetTime`, `C_Timer.NewTimer` and `C_Timer.NewTicker`. Use `clock.tick()` for one queued entry, `clock.advance(seconds)` for a time window or `clock.advance()` to drain a finite queue.
+
+Keep scenario data and checks such as whole-copper prices and bank retry limits in the replay that uses them. `GearWeightSource/check-tooltips.lua` stays self-contained so it also runs from source archives that omit `tests/`.
+
 ## Backpack
 
 This replay executes parts of Blizzard's UI code. Use a local checkout of [Forever 1.60.1.71427](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f). Pass the path to the **Mainline** container implementation inside the complete checkout so the script can also read its supporting templates.

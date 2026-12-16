@@ -1,91 +1,32 @@
 -- Run from the repository root with Lua 5.1. No game connection or saved data.
-local ns, secret, timers = {}, {}, {}
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local clock = dofile("tests/support/timers.lua")
+local timers, tick, drain = clock.pending, clock.tick, clock.advance
+local ns = {}
 local combat, throttled, active = false, false, true
 local snapshot, locale, level = nil, "zhCN", 35
 local money = 100000
-local function noop() end
-function issecretvalue(value) return value == secret end
-function canaccesstable() return true end
 function InCombatLockdown() return combat end
 function GetLocale() return locale end
 function UnitLevel() return level end
-function UnitClass() return "Warrior", "WARRIOR" end
 function GetMoneyString(price) return tostring(price) end
 function GetMoney() return money end
-function wipe(t) for k in pairs(t) do t[k] = nil end end
 function date() return "01-01 12:00" end
 function debugprofilestop() return 0 end
 local method = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 }
-local lineType = { None = 0, EquipSlot = 21, UsageRequirement = 43 }
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 },
-    TooltipDataLineType = lineType,
-    ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 }, TooltipComparisonMethod = method }
--- A short event batch can run before an older, longer fallback timer.
-local now = 0
-function GetTime() return now end
-local function tick()
-    local t = table.remove(timers, 1)
-    if not t.cancelled then
-        now = t.at
-        t.fn()
-    end
-end
-local function drain(seconds)
-    local untilTime = seconds and now + seconds
-    local count = 0
-    while #timers > 0 and (not untilTime or timers[1].at <= untilTime) do
-        count = count + 1
-        assert(count < 5000, "unbounded timer")
-        tick()
-    end
-    if untilTime then now = untilTime end
-end
-C_Timer = { NewTimer = function(delay, fn)
-    local t = { at = now + delay, fn = fn, Cancel = function(self) self.cancelled = true end }
-    local i = #timers + 1
-    while i > 1 and timers[i-1].at > t.at do i = i - 1 end
-    table.insert(timers, i, t)
-    return t
-end }
+local lineType = Enum.TooltipDataLineType
+Enum.TooltipComparisonMethod = method
 
 -- Native widgets with the handlers used by the finder.
-local widget = {}
-for _, method in ipairs({"SetWidth", "SetFrameStrata", "SetToplevel",
-    "SetClampedToScreen", "SetMovable", "EnableMouse", "EnableMouseWheel", "RegisterForDrag",
-    "SetJustifyH", "SetWordWrap", "SetAutoFocus", "SetMaxLetters", "SetColorTexture", "SetAllPoints",
-    "SetHighlightTexture", "SetTexture", "SetTextColor", "StopMovingOrSizing", "SetHitRectInsets", "ClearFocus"}) do widget[method] = noop end
+local widget = mock.methods
+widget.SetToplevel, widget.EnableMouse, widget.StopMovingOrSizing = noop, noop, noop
 function widget:SetPoint(point, x, y) self.points[point] = {x or 0, y or 0} end
 function widget:ClearAllPoints() self.points = {} end
 function widget:SetParent(parent)
-    assert(not self.visible and not next(self.points), "detach hidden content before changing parents")
+    assert(not self.shown and not next(self.points), "detach hidden content before changing parents")
     self.parent = parent
 end
-function widget:GetParent() return self.parent end
-function widget:SetSize(width, height) self.width, self.height = width, height end
-function widget:SetTitle(title) self.title = title end
-function widget:SetChecked(value) self.checked = value end
-function widget:GetChecked() return self.checked or false end
-function widget:SetScript(event, fn) self.scripts[event] = fn end
-widget.HookScript = widget.SetScript
-function widget:RegisterEvent(event) self.events[event] = true end
-widget.RegisterUnitEvent = widget.RegisterEvent
-function widget:UnregisterAllEvents() self.events = {} end
-function widget:SetEnabled(value) self.enabled = value end
-function widget:IsShown() return self.visible end
-function widget:IsMouseOver() return false end
-function widget:SetShown(value)
-    if self.visible == value then return end
-    self.visible = value
-    local fn = self.scripts[value and "OnShow" or "OnHide"]
-    if fn then fn(self) end
-end
-function widget:Show() self:SetShown(true) end
-function widget:Hide() self:SetShown(false) end
-function widget:SetText(text)
-    self.text = text
-    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
-end
-function widget:GetText() return self.text end
 function widget:SetupMenu(build) self.menu = build; self:GenerateMenu() end
 function widget:GenerateMenu()
     self.options = {}
@@ -94,18 +35,15 @@ function widget:GenerateMenu()
         self.options[title] = click
     end})
 end
-function CreateFrame(_, name, parent, template)
-    local f = setmetatable({ scripts = {}, events = {}, text = "", visible = true,
-        points = {}, parent = parent }, { __index = widget })
+function CreateFrame(kind, name, parent, template)
+    local f = mock.create(kind, name, parent, template)
+    f.points = {}
     if template == "ButtonFrameTemplate" then f.Inset = CreateFrame() end
-    if name then _G[name] = f end
     return f
 end
-widget.CreateFontString, widget.CreateTexture = function() return CreateFrame() end, function() return CreateFrame() end
 UIParent, UISpecialFrames, SlashCmdList = CreateFrame(), {}, {}
 ButtonFrameTemplate_HidePortrait, ButtonFrameTemplate_HideButtonBar = noop, noop
 GameTooltip = { IsOwned = function() return false end }
-ITEM_QUALITY_COLORS, WHITE_FONT_COLOR = {}, {r = 1, g = 1, b = 1}
 for q = 1, 5 do _G["ITEM_QUALITY" .. q .. "_DESC"] = "quality" .. q end
 
 local items, cold, loads, reads = {}, {}, {}, 0
@@ -547,7 +485,7 @@ ui.Show(embedded)
 local panel = LitePlusGearFinder
 drain()
 assert(panel.parent==embedded and panel.width==772 and panel.height==466 and #UISpecialFrames==0)
-assert(not panel.advanced.visible and panel.more.text==L.FINDER_MORE and not LitePlusGearFinderButton)
+assert(not panel.advanced.shown and panel.more.text==L.FINDER_MORE and not LitePlusGearFinderButton)
 assert(panel.rows[2].offer.name=="Armor 1")
 local before = reads
 panel.menus[2].options[L.GEAR_SPECS.fury]()
@@ -556,8 +494,8 @@ panel.menus[1].options[L.FINDER_MODES.all]()
 local ninth = assert(panel.rows[9].offer)
 assert(not panel.next.enabled)
 panel.more.scripts.OnClick()
-assert(panel.advanced.visible and panel.more.text==L.FINDER_LESS and panel.next.enabled)
-assert(panel.rows[8].visible and not panel.rows[9].visible and not panel.rows[9].offer)
+assert(panel.advanced.shown and panel.more.text==L.FINDER_LESS and panel.next.enabled)
+assert(panel.rows[8].shown and not panel.rows[9].shown and not panel.rows[9].offer)
 assert(panel.list.points.TOPLEFT[2] + panel.rows[8].points.TOPLEFT[2] - panel.rows[8].height == -396)
 panel.next.scripts.OnClick()
 assert(panel.rows[1].offer==ninth and not panel.rows[2].offer)
@@ -569,7 +507,7 @@ ui.Show(embedded)
 drain()
 assert(reads==before and panel.rows[1].offer==ninth, "refreshing the active page should not rescore or reset it")
 panel.more.scripts.OnClick()
-assert(not panel.advanced.visible and panel.rows[9].offer==ninth and not panel.next.enabled)
+assert(not panel.advanced.shown and panel.rows[9].offer==ninth and not panel.next.enabled)
 assert(panel.list.points.TOPLEFT[2] + panel.rows[11].points.TOPLEFT[2] - panel.rows[11].height == -396)
 panel.name:SetText("unconfirmed")
 drain()
@@ -578,7 +516,7 @@ panel.name:SetText("")
 panel.more.scripts.OnClick()
 panel.gold:SetText("bad")
 drain()
-assert(panel.empty.visible and panel.empty.text==L.FINDER_INVALID)
+assert(panel.empty.shown and panel.empty.text==L.FINDER_INVALID)
 panel.gold:SetText("0.05")
 drain()
 assert(reads==before and searches==0)
@@ -589,17 +527,17 @@ local target = panel.rows[1]
 local expected = target.offer.name
 throttled = true
 target.scripts.OnClick(target)
-assert(searches==0 and panel.visible and panel.hint.text==L.FINDER_BUSY)
+assert(searches==0 and panel.shown and panel.hint.text==L.FINDER_BUSY)
 throttled = false
 target.scripts.OnClick(target)
-assert(searches==1 and query==expected and not panel.visible)
+assert(searches==1 and query==expected and not panel.shown)
 ui.Show(embedded)
 drain()
 panel.next.scripts.OnClick()
 local last = panel.rows[1]
 local lastName = last.offer.name
 last.scripts.OnClick(last)
-assert(searches==2 and query==lastName and not panel.visible)
+assert(searches==2 and query==lastName and not panel.shown)
 ui.Show(embedded)
 drain()
 assert(panel.prev.enabled and panel.rows[1].offer.name==lastName, "returning from Buy keeps the same scan page")
@@ -618,12 +556,12 @@ do
     local first = panel.rows[1]
     local name = first.offer.name
     first.scripts.OnClick(first)
-    assert(query==name and not panel.visible)
+    assert(query==name and not panel.shown)
     ui.Show(embedded)
     drain()
     assert(panel.prev.enabled and panel.rows[1].offer.name==name, "loading stats must not overwrite page two")
     panel.minimum:SetText("11"); drain()
-    assert(panel.empty.visible)
+    assert(panel.empty.shown)
     panel.reset.scripts.OnClick()
     assert(not panel.prev.enabled and panel.rows[1].offer.name==later[1].name, "manual filters still reset the page")
     ui.Hide()
@@ -642,17 +580,17 @@ do
     assert(reads==before+2 and not panel.events.SKILL_LINES_CHANGED)
     panel.minGain:SetText("1000"); drain()
     panel.menus[1].options[L.FINDER_MODES.future]()
-    assert(not panel.minGain.visible and panel.rows[1].offer.link==upcoming.link and reads==before+2)
+    assert(not panel.minGain.shown and panel.rows[1].offer.link==upcoming.link and reads==before+2)
     assert(panel.rows[1].gain.text==L.FINDER_LATER and panel.rows[1].pick.text=="")
     panel.menus[5].options[L.FINDER_STATS.str]()
     drain()
     assert(panel.rows[1].offer.stats.str==12 and not panel.rows[1].offer.gain and reads==before+3)
     panel.minimum:SetText("13"); drain()
-    assert(panel.empty.visible and reads==before+3)
+    assert(panel.empty.shown and reads==before+3)
     panel.menus[5].options[L.FINDER_ANY]()
     panel.minimum:SetText("")
     panel.menus[1].options[L.FINDER_MODES.picks]()
-    assert(panel.minGain.visible and panel.empty.visible)
+    assert(panel.minGain.shown and panel.empty.shown)
     panel.minGain:SetText(""); drain()
     assert(panel.rows[1].offer.name==current.name)
     level = 45
@@ -660,7 +598,7 @@ do
     panel.menus[1].options[L.FINDER_MODES.upgrades]()
     assert(panel.rows[2].offer.name==upcoming.name and panel.rows[2].offer.gain>0)
     panel.menus[1].options[L.FINDER_MODES.future]()
-    assert(panel.empty.visible)
+    assert(panel.empty.shown)
     ui.Toggle()
     level = 35
 end
@@ -702,7 +640,7 @@ do
     cold[batch[2].id] = nil
     panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",batch[2].id,true)
     drain(0.2)
-    assert(panel.empty.visible, "a typed price cap must apply before the next background refresh")
+    assert(panel.empty.shown, "a typed price cap must apply before the next background refresh")
     panel.gold:SetText("")
     cold[batch[3].id] = nil
     ui.Toggle()
@@ -753,7 +691,7 @@ do
         "only a wearable, better bag item on this spec can replace the current baseline")
     panel.menus[2].options[L.GEAR_SPECS.arms]()
     panel.minGain:SetText("21"); drain()
-    assert(panel.empty.visible, "percentage threshold uses incremental gain over the bag upgrade")
+    assert(panel.empty.shown, "percentage threshold uses incremental gain over the bag upgrade")
     panel.minGain:SetText("20"); drain()
     assert(panel.rows[1].offer.name==better.name and not panel.rows[2].offer)
     panel.minGain:SetText(""); drain()
@@ -769,7 +707,7 @@ do
     assert(panel.rows[1].offer.name==staff.name and not panel.rows[2].offer)
     money=0
     panel.scripts.OnEvent(panel,"PLAYER_MONEY")
-    assert(panel.empty.visible)
+    assert(panel.empty.shown)
     money=secret
     panel.scripts.OnEvent(panel,"PLAYER_MONEY")
     assert(panel.empty.text==L.FINDER_MONEY_UNKNOWN)
@@ -978,16 +916,16 @@ ui.Refresh(false, false)
 snapshot = nil
 SlashCmdList.LITEPLUSGEAR()
 local shell = LitePlusGearFinderWindow
-assert(panel.empty.text==L.FINDER_FIRST and panel.parent==shell and shell.visible and #UISpecialFrames==1)
+assert(panel.empty.text==L.FINDER_FIRST and panel.parent==shell and shell.shown and #UISpecialFrames==1)
 assert(UISpecialFrames[1]=="LitePlusGearFinderWindow" and panel.points.TOPLEFT[1]==14)
 shell:Hide()
-assert(not panel.visible and not next(panel.events), "closing the movable shell releases the finder")
+assert(not panel.shown and not next(panel.events), "closing the movable shell releases the finder")
 SlashCmdList.LITEPLUSGEAR()
-assert(panel.parent==shell and shell.visible and #UISpecialFrames==1)
+assert(panel.parent==shell and shell.shown and #UISpecialFrames==1)
 ui.Refresh(true, false)
-assert(not shell.visible and not panel.visible)
+assert(not shell.shown and not panel.shown)
 SlashCmdList.LITEPLUSGEAR()
-assert(panel.parent==embedded and panel.visible and panel.advanced.visible and panel.points.TOPLEFT[1]==0)
+assert(panel.parent==embedded and panel.shown and panel.advanced.shown and panel.points.TOPLEFT[1]==0)
 local many = {}
 for n=1,250 do many[n]=offers[2] end
 snapshot={rows=many, time=66, partial=true}
@@ -1006,11 +944,11 @@ combat = true
 panel.scripts.OnEvent(panel, "PLAYER_REGEN_DISABLED")
 before = reads
 drain()
-assert(not panel.visible and reads==before and not next(panel.events))
+assert(not panel.shown and reads==before and not next(panel.events))
 combat, active = false, false
 ui.Refresh(true, false)
 ui.Show(embedded)
-assert(not panel.visible and not shell.visible)
+assert(not panel.shown and not shell.shown)
 active = true
 ui.Refresh(false, false)
 SlashCmdList.LITEPLUSGEAR()
@@ -1018,7 +956,7 @@ assert(shell.title:find(date(),1,true) and #UISpecialFrames==1)
 combat = true
 panel.scripts.OnEvent(panel,"PLAYER_REGEN_DISABLED")
 drain()
-assert(not shell.visible and not panel.visible and not next(panel.events))
+assert(not shell.shown and not panel.shown and not next(panel.events))
 locale = "enUS"
 assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(ns.L.FINDER_MORE=="More filters" and ns.L.FINDER_LESS=="Fewer filters")

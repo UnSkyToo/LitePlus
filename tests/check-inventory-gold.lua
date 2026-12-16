@@ -1,58 +1,36 @@
 -- Lua 5.1, repository root. Exercise Inventory's real login and money tooltip callbacks.
-local frames, locale, player, faction, ruleset, amount, shift, loggedIn
-local secret = {}
-local function noop() end
-function issecretvalue(value) return value == secret end
-function canaccesstable() return true end
-function wipe(t) for key in pairs(t) do t[key] = nil end end
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local frames, methods, fire = mock.frames, mock.methods, mock.fire
+mock.initiallyShown = false
+local locale, player, faction, ruleset, amount, shift, loggedIn
 function GetLocale() return locale end
 function UnitGUID() return player end
 function UnitName() return player end
 NameUtil = { GetFullNameWithoutRealm = function(name, surname) assert(not surname); return name end }
-function UnitClass() return "Warrior", "WARRIOR" end
 function UnitFactionGroup() return faction end
-function RegionalUniqueNamesEnabled() return true end
 function GetMoney() return amount end
 function IsShiftKeyDown() return shift end
 function IsLoggedIn() return loggedIn end
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1,
-        Characterbanktab = -2, CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 },
-    BankType = { Character = 0 }, TooltipDataType = { Item = 0 },
-    GameRule = { PvPRuleset = "PvP", RPRuleset = "RP", HardcoreRuleset = "HC" }, PlayerInteractionType = { Banker = 1 } }
+Enum.BankType = { Character = 0 }
+Enum.GameRule = { PvPRuleset = "PvP", RPRuleset = "RP", HardcoreRuleset = "HC" }
+Enum.PlayerInteractionType = { Banker = 1 }
 C_GameRules = { IsGameRuleActive = function(rule) return ruleset == rule end }
 C_PlayerInteractionManager = { IsInteractingWithNpcOfType = function() return false end }
 EventRegistry = { TriggerEvent = noop }
 EventUtil = { ContinueOnAddOnLoaded = function(_, callback) callback() end }
-MoneyFormatterPresets = { CompactWithZero = {} }
-MoneyFormatterUtil = { FormatMoney = function(value) return tostring(value) end }
 RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43 } }
-WHITE_FONT_COLOR = { r = 1, g = 1, b = 1 }
 UIParent = {}
 GameTooltip = { IsOwned = function() return false end, IsForbidden = function() return false end,
     IsShown = function() return false end }
 ItemRefTooltip = GameTooltip
-local methods = {}
-function methods:RegisterEvent(event) self.events[event] = true end
-function methods:UnregisterEvent(event) self.events[event] = nil end
-function methods:UnregisterAllEvents() wipe(self.events) end
-function methods:SetScript(event, callback) self.scripts[event] = callback end
-function methods:HookScript(event, callback) self.scripts[event] = callback end
-function methods:GetParent() return self.parent end
 function methods:SetOwner(owner, point) self.owner, self.point = owner, point end
-function methods:ClearLines() self.lines = {} end
 function methods:SetText(text) self.lines = { { text } } end
-function methods:AddLine(...) self.lines[#self.lines + 1] = { ... } end
-function methods:AddDoubleLine(...) self.lines[#self.lines + 1] = { ... } end
-function methods:Show() self.shown = true end
-function methods:Hide() self.shown = false end
-function methods:IsShown() return self.shown end
 function CreateFrame(kind, name, parent, template)
-    local frame = setmetatable({ events = {}, scripts = {}, lines = {}, parent = parent }, { __index = methods })
+    local frame = mock.create(kind, name, parent, template)
     if template == "SharedNoHeaderTooltipTemplate" then
         frame.TextRight1 = { SetJustifyH = function(_, alignment) assert(alignment == "RIGHT") end }
     end
-    if name then _G[name] = frame end
-    frames[#frames + 1] = frame
     return frame
 end
 local function bag()
@@ -62,17 +40,12 @@ local function bag()
     end
     return result
 end
-local function fire(event, ...)
-    for _, frame in ipairs(frames) do
-        if frame.events[event] then frame.scripts.OnEvent(frame, event, ...) end
-    end
-end
 local function record(name, realm, side, money)
     return { name = name, realm = realm, faction = side, money = money, classFile = "WARRIOR",
         bags = { [0] = { [123] = 2 } }, bankTabs = { [6] = { [123] = 8 } } }
 end
 do
-    frames, locale, player, faction, amount, loggedIn = {}, "enUS", "Current", "Alliance", 0, true
+    locale, player, faction, amount, loggedIn = "enUS", "Current", "Alliance", 0, true
     ContainerFrame1, ContainerFrameCombinedBags = bag(), bag()
     local ns = { ItemTips = { RefreshTooltips = noop } }
     assert(loadfile("Core.lua"))("LitePlus", ns)
@@ -105,7 +78,8 @@ do
     print("PASS: isolated malformed characters, missing bags, current record recovery and zero gold")
 end
 for _, client in ipairs({ "zhCN", "enUS" }) do
-    frames, locale = {}, client
+    wipe(frames)
+    locale = client
     player, faction, ruleset, amount, shift, loggedIn = "Current", "Alliance", "PvE", 100, false, true
     ContainerFrame1, ContainerFrameCombinedBags = bag(), bag()
     local records = {
@@ -227,7 +201,8 @@ for _, client in ipairs({ "zhCN", "enUS" }) do
 end
 
 -- Inventory and bank snapshots, plus an item link that stays open during transfers.
-frames,locale = {}, "enUS"
+wipe(frames)
+locale = "enUS"
 player, faction, ruleset, amount, shift, loggedIn = "Current","Alliance","PvE",100,false,true
 ContainerFrame1, ContainerFrameCombinedBags = bag(),bag()
 local sizes = { [0]=3, [1]=2, [6]=24, [7]=16, [8]=16, [9]=16 }
@@ -256,11 +231,13 @@ C_Bank = {
     FetchPurchasedBankTabIDs = function() return partial and {6} or {6,7,8,9} end,
     FetchNumPurchasedBankTabs = function() return 4 end,
 }
-C_Timer = { NewTicker = function(delay,callback,count)
+local clock = dofile("tests/support/timers.lua")
+local newTicker = C_Timer.NewTicker
+function C_Timer.NewTicker(delay, callback, count)
     assert(delay==0.5 and count==8)
-    ticker={fn=callback,remaining=count,Cancel=function(self) self.cancelled=true end}
+    ticker = newTicker(delay, callback, count)
     return ticker
-end }
+end
 local ns={AuctionPrices={IsEnabled=function() return false end}}
 local rec=record("Current","PvE",nil,100)
 assert(loadfile("Core.lua"))("LitePlus",ns)
@@ -270,7 +247,6 @@ local events=frames[#frames]
 local data={id=123,type=Enum.TooltipDataType.Item}
 local source={getterName="GetHyperlink",getterArgs={"item:123"},tooltipData=data}
 local render
-Enum.TooltipDataLineType={ItemName=22,ItemLevel=31,SellPrice=11}
 TooltipDataProcessor={AddLinePostCall=noop,AddLinePreCall=noop,AddTooltipPostCall=function(_,fn) render=fn end}
 C_Item.GetItemInfoInstant=function(link) return tonumber(link:match("item:(%d+)")) end
 assert(loadfile("Modules/GearScore.lua"))("LitePlus",ns)
@@ -294,10 +270,7 @@ local function tick()
     end
 end
 local function pulse()
-    if ticker and not ticker.cancelled and ticker.remaining>0 then
-        ticker.remaining=ticker.remaining-1
-        ticker.fn()
-    end
+    clock.advance(0.5)
     tick()
 end
 local function count(t)

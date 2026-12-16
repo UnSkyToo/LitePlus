@@ -1,20 +1,21 @@
 -- Run from the repository root with Lua 5.1. No game connection or dependencies.
-local ns, frames, timers, messages = {}, {}, {}, {}
-local now, faction, locale, combat = 10000, "Alliance", "enUS", false
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local clock = dofile("tests/support/timers.lua")
+mock.initiallyShown = false
+clock.now, clock.maxCalls = 10000, 20000
+local advance = clock.advance
+local ns, messages = {}, {}
+local faction, locale, combat = "Alliance", "enUS", false
 local replicate, browse, commodities, itemResults, names, metadata = {}, {}, {}, {}, {}, {}
 local itemClasses = { [1] = 7, [3] = 7, [5] = 7, [8] = 7, [10] = 7, [11] = 7,
     [5001] = 7, [6001] = 7, [6002] = 7, [6003] = 7, [6200] = 7, [7010] = 7, [7020] = 7, [7500] = 7, [4872] = 15 }
 for id = 6004, 6009 do itemClasses[id] = 7 end
 local fullItems, fullCommodities, requests, replicateCalls = true, true, {}, 0
-local secret = {}
 local realPrint = print
 function print(message) messages[#messages + 1] = message end
-function time() return math.floor(now) end
-function GetTime() return now end
+function time() return math.floor(GetTime()) end
 function date(_, stamp) return tostring(stamp) end
-function issecretvalue(value) return value == secret end
-function canaccesstable() return true end
-function wipe(t) for key in pairs(t) do t[key] = nil end end
 function GetLocale() return locale end
 function GetCurrentRegion() return 1 end
 function GetRealmName() return "" end
@@ -22,42 +23,12 @@ function UnitFullName() return "Seller", "Test Realm" end
 function UnitName() return "Seller", "Oak" end
 NameUtil = { GetFullNameWithoutRealm = function(name, surname) return name .. " " .. surname end }
 function UnitFactionGroup() return faction end
-function RegionalUniqueNamesEnabled() return true end
 function InCombatLockdown() return combat end
-Enum = { GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 },
-    BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 },
-    ItemBind = { None = 0, OnPickup = 1, OnEquip = 2, OnUse = 3 },
-    ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 },
-    TooltipComparisonMethod = {}, TooltipDataType = { Item = 0 },
-    TooltipDataLineType = { ItemName = 22, ItemLevel = 31, SellPrice = 11 } }
+Enum.GameRule = { PvPRuleset = 1, RPRuleset = 2, HardcoreRuleset = 3 }
+Enum.ItemBind = { None = 0, OnPickup = 1, OnEquip = 2, OnUse = 3 }
+Enum.TooltipComparisonMethod = {}
 C_GameRules = { IsGameRuleActive = function() return false end }
 
-local frameMethods = {}
-function frameMethods:SetScript(event, fn) self.scripts[event] = fn end
-function frameMethods:RegisterEvent(event) self.events[event] = true end
-function frameMethods:UnregisterEvent(event) self.events[event] = nil end
-function frameMethods:RegisterUnitEvent(event) self.events[event] = true end
-function frameMethods:UnregisterAllEvents() self.events = {} end
-function frameMethods:SetSize() end
-function frameMethods:SetPoint() end
-function frameMethods:SetText(value) self.label = value end
-function frameMethods:SetEnabled(value) self.enabled = value end
-function frameMethods:IsShown() return self.shown end
-function frameMethods:SetShown(value)
-    value = not not value
-    if self.shown == value then return end
-    self.shown = value
-    local fn = self.scripts[value and "OnShow" or "OnHide"]
-    if fn then fn(self) end
-end
-function frameMethods:Show() self:SetShown(true) end
-function frameMethods:Hide() self:SetShown(false) end
-function CreateFrame(_, name)
-    local frame = setmetatable({ events = {}, scripts = {}, shown = false }, { __index = frameMethods })
-    frames[#frames + 1] = frame
-    if name then _G[name] = frame end
-    return frame
-end
 AuctionHouseFrame = CreateFrame()
 AuctionHouseFrame.TitleContainer = CreateFrame()
 AuctionHouseFrame.CloseButton = CreateFrame()
@@ -65,39 +36,7 @@ local function fire(event, ...)
     if event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
         assert(select("#", ...) == 0, "Forever's commodity RECEIVED event has no payload")
     end
-    for _, frame in ipairs(frames) do
-        if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event, ...) end
-    end
-end
-local function timer(delay, fn, interval)
-    local value = { at = now + delay, fn = fn, interval = interval }
-    function value:Cancel() self.cancelled = true end
-    timers[#timers + 1] = value
-    return value
-end
-C_Timer = {
-    NewTimer = function(delay, fn) return timer(delay, fn) end,
-    NewTicker = function(delay, fn) return timer(delay, fn, delay) end,
-}
-local function advance(seconds)
-    local limit, calls = now + seconds, 0
-    while true do
-        local nextTimer
-        for _, value in ipairs(timers) do
-            if not value.cancelled and value.at <= limit and (not nextTimer or value.at < nextTimer.at) then nextTimer = value end
-        end
-        if not nextTimer then break end
-        now = nextTimer.at
-        if nextTimer.interval then nextTimer.at = now + nextTimer.interval else nextTimer.cancelled = true end
-        nextTimer.fn()
-        calls = calls + 1
-        assert(calls < 20000, "timer loop")
-    end
-    now = limit
-end
-function hooksecurefunc(owner, name, hook)
-    local original = owner[name]
-    owner[name] = function(...) original(...); hook(...) end
+    mock.fire(event, ...)
 end
 local function key(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end
 C_AuctionHouse = {
@@ -201,11 +140,11 @@ assert(price(1, "Ore").price == 25, "lowest buyout is divided by stack size; bid
 assert(price(2, "Sword of the Bear").price == 900 and price(2, "Sword of the Eagle").price == 500, "suffixes stay separate")
 local baseSword, anySuffix = ns.AuctionPrices.GetPrice(2, "Sword")
 assert(baseSword.price == 500 and anySuffix and not price(9, "Empty"), "gear base fallback is explicitly distinguished from an exact match")
-assert(LitePlusAuctionScanButton.label:match("15:00") and not LitePlusAuctionScanButton.enabled, "button cooldown")
+assert(LitePlusAuctionScanButton.text:match("15:00") and not LitePlusAuctionScanButton.enabled, "button cooldown")
 advance(61)
-assert(LitePlusAuctionScanButton.label:match("13:59"), "cooldown ticks while open")
+assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown ticks while open")
 ns.AuctionPrices.Initialize(saved)
-assert(LitePlusAuctionScanButton.label:match("13:59"), "cooldown survives initialization with saved data")
+assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown survives initialization with saved data")
 names[1] = "Ore"
 browse = { { itemKey = key(1), minPrice = 30, totalQuantity = 50 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
@@ -238,7 +177,7 @@ assert(attempt.status == "partial" and attempt.total == 1 and attempt.read == 0 
     "missing suffix data still saves the base quote and its diagnostic")
 assert(attempt.phase == "item_names" and attempt.visited == 1 and attempt.pending == 0 and attempt.skipped == 1,
     "diagnostics identify unread names after the bounded final pass")
-assert(LitePlusAuctionScanButton.label:match("Partly updated"), "partial variant coverage is visibly different from full coverage")
+assert(LitePlusAuctionScanButton.text:match("Partly updated"), "partial variant coverage is visibly different from full coverage")
 replicate = { auction(1, nil, 1, 80, false) }
 start(); fire("REPLICATE_ITEM_LIST_UPDATE")
 replicate[1][1], replicate[1][18] = "Ore", true
@@ -303,7 +242,7 @@ do
     end
     C_Item.IsItemDataCachedByID = function() return false end
     local function listening()
-        for _, frame in ipairs(frames) do
+        for _, frame in ipairs(mock.frames) do
             if frame.events.ITEM_DATA_LOAD_RESULT then return true end
         end
         return false
@@ -425,13 +364,12 @@ advance(2)
 assert(requests[7013] == stoppedRequests, "metadata retries stop after scan finalization")
 replicate = { blockedRow }
 do
-    local first = #timers + 1
     start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.2)
     local visited, total, pending = ns.AuctionScanner.GetProgress()
     assert(visited == 1 and total == 1 and pending == 1)
     close()
     assert(not ns.AuctionScanner.IsActive() and saved.auctionPrices.lastScanAttempt.pending == 1)
-    for i = first, #timers do assert(timers[i].cancelled, "closing must cancel all scan timers") end
+    for _, timer in ipairs(clock.pending) do assert(timer.cancelled, "closing must cancel all scan timers") end
 end
 stoppedRequests = requests[7013]
 advance(1)
@@ -482,7 +420,7 @@ local unknownVariant, unclassified = ns.AuctionPrices.GetPrice(7021, "Another va
 assert(unknownVariant.price == 1 and unclassified, "unresolved gear retains its ID-based reference quote")
 assert(saved.auctionPrices.markets["1:PvE:Alliance:enUS"].lastScan == lastFullScan,
     "a partial scan does not claim to be the last complete scan")
-assert(LitePlusAuctionScanButton.label:match("Partly updated"), "partial success is distinct from both complete and failed scans")
+assert(LitePlusAuctionScanButton.text:match("Partly updated"), "partial success is distinct from both complete and failed scans")
 realPrint("Large unresolved-tail replay: " .. partial.visited .. " visited, " .. partial.skipped .. " skipped; other prices saved.")
 
 start(); advance(61)
@@ -872,7 +810,6 @@ saved.inventory = { enabled = true, characters = { Test = {
 } } }
 assert(loadfile("Modules/Inventory.lua"))("LitePlus", ns)
 ns.Inventory.Initialize(saved)
-function UnitClass() return "Warrior", "WARRIOR" end
 function UnitLevel() return 60 end
 ITEM_LEVEL = "Item Level %d"
 ns.GearWeights = { WARRIOR = {} }
@@ -1512,7 +1449,7 @@ do
     local deadline = settings.nextScanAt
     assert(deadline == stamp + 900)
     prices.SetShowScanButton(true)
-    assert(button.shown and not button.enabled and button.label == ns.L.AUCTION_SCAN_WAITING)
+    assert(button.shown and not button.enabled and button.text == ns.L.AUCTION_SCAN_WAITING)
     prices.SetShowScanButton(false)
     advance(90)
     browse = { { itemKey = key(3), minPrice = 303, totalQuantity = 10 } }
@@ -1740,21 +1677,11 @@ do
     tooltipData, tooltipInfo = nil, nil
     local native, prices = AuctionHouseFrame, ns.AuctionPrices
     local controls, query, selected, searches, gearParent = {}, nil, nil, 0, nil
-    local function noop() end
-    for _, method in ipairs({"SetWidth","SetJustifyH","SetWordWrap","SetAllPoints","ClearAllPoints",
-        "SetAutoFocus","SetMaxLetters","SetHitRectInsets","SetHighlightTexture","SetColorTexture",
-        "SetTexture","SetTextColor","SetAtlas","EnableMouseWheel","SetTexCoord"}) do frameMethods[method] = noop end
-    frameMethods.HookScript = frameMethods.SetScript
-    function frameMethods:GetText() return self.label or "" end
-    function frameMethods:GetParent() return self.parent end
-    function frameMethods:GetChecked() return false end
-    function frameMethods:IsTruncated() return false end
-    function frameMethods:IsMouseOver() return false end
-    function frameMethods:SetPoint(_, target) self.anchor = target end
-    local make = CreateFrame
+    mock.initiallyShown = true
+    mock.methods.ClearAllPoints = noop
+    function mock.methods:SetPoint(_, target) self.anchor = target end
     function CreateFrame(kind, name, parent, template)
-        local f = make(kind, name)
-        f.parent, f.shown = parent, true
+        local f = mock.create(kind, name, parent, template)
         if template == "AuctionHouseFrameTopTabTemplate" or template == "AuctionHouseFrameTabTemplate" then
             parent.Tabs = parent.Tabs or {}
             table.insert(parent.Tabs,f)
@@ -1762,8 +1689,6 @@ do
         end
         return f
     end
-    frameMethods.CreateFontString, frameMethods.CreateTexture = function() return CreateFrame() end, function() return CreateFrame() end
-    ITEM_QUALITY_COLORS = {}
     function PanelTemplates_SelectTab(tab) tab.selected = true end
     function PanelTemplates_DeselectTab(tab) tab.selected = false end
     PanelTemplates_TabResize = noop
@@ -1816,7 +1741,7 @@ do
     tab.scripts.OnClick()
     assert(button.shown and tab.selected and controls[2].selected and not controls[1].shown)
     local view = LitePlusVendorFinder
-    assert(view.shown and view.empty.label==ns.L.FINDER_FIRST)
+    assert(view.shown and view.empty.text==ns.L.FINDER_FIRST)
     prices.SetGearFinder(true)
     ns.AuctionHelper.ToggleGear()
     assert(gearParent and controls[1].selected and not view.shown)
@@ -1927,7 +1852,7 @@ do
         and confirmed.rows[3].name=="Ring of the Owl", "confirmed deals from different variants stay separate")
     assert(confirmed.rows[2].name=="Herb" and confirmed.rows[2].count==5 and confirmed.rows[2].profit==19
         and #confirmed.rows[2].tiers==2, "class availability must not split a material into two rows")
-    assert(view.hint.label:find(ns.L.VENDOR_PARTIAL,1,true))
+    assert(view.hint.text:find(ns.L.VENDOR_PARTIAL,1,true))
     prices.SetVendorFinder(false)
     assert(not prices.GetVendorSnapshot() and not view.shown and button.shown and price(ore,"Ore"))
     prices.SetVendorFinder(true)

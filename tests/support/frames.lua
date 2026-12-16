@@ -1,0 +1,71 @@
+local mock = { frames = {}, methods = {}, initiallyShown = true }
+local methods = mock.methods
+
+function methods:SetScript(event, fn) self.scripts[event] = fn end
+function methods:HookScript(event, fn)
+    local old = self.scripts[event]
+    self.scripts[event] = function(...)
+        if old then old(...) end
+        fn(...)
+    end
+end
+function methods:RegisterEvent(event) self.events[event] = true end
+methods.RegisterUnitEvent = methods.RegisterEvent
+function methods:UnregisterEvent(event) self.events[event] = nil end
+function methods:UnregisterAllEvents() wipe(self.events) end
+
+function mock.fire(event, ...)
+    for _, frame in ipairs(mock.frames) do
+        if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event, ...) end
+    end
+end
+
+function methods:GetParent() return self.parent end
+function methods:IsShown() return self.shown end
+function methods:SetShown(value)
+    value = not not value
+    if self.shown == value then return end
+    self.shown = value
+    local fn = self.scripts[value and "OnShow" or "OnHide"]
+    if fn then fn(self) end
+end
+function methods:Show() self:SetShown(true) end
+function methods:Hide() self:SetShown(false) end
+function methods:SetEnabled(value) self.enabled = value end
+function methods:SetChecked(value) self.checked = value end
+function methods:GetChecked() return self.checked or false end
+function methods:IsMouseOver() return false end
+function methods:IsTruncated() return self.truncated end
+function methods:SetTitle(title) self.title = title end
+function methods:SetText(value)
+    self.text = tostring(value)
+    if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
+end
+function methods:GetText() return self.text end
+function methods:SetSize(width, height) self.width, self.height = width, height end
+function methods:CreateTexture() return CreateFrame("Texture", nil, self) end
+function methods:CreateFontString() return CreateFrame("FontString", nil, self) end
+function methods:ClearLines() self.lines = {} end
+function methods:AddLine(...) self.lines[#self.lines + 1] = { ... } end
+methods.AddDoubleLine = methods.AddLine
+
+local function noop() end
+for _, name in ipairs({ "SetPoint", "SetWidth", "SetJustifyH", "SetWordWrap", "SetColorTexture", "SetAutoFocus",
+    "SetMaxLetters", "SetTextColor", "SetHighlightTexture", "SetAtlas", "SetTexture", "SetAllPoints",
+    "SetHitRectInsets", "SetTexCoord", "EnableMouseWheel", "SetFrameStrata", "SetMovable",
+    "SetClampedToScreen", "RegisterForDrag", "ClearFocus" }) do
+    methods[name] = noop
+end
+
+-- Replays with native templates can extend the frame after this call.
+function mock.create(kind, name, parent, template)
+    local frame = setmetatable({ name = name, parent = parent, template = template, scripts = {}, events = {},
+        shown = mock.initiallyShown, text = "" }, { __index = methods })
+    if kind == "GameTooltip" then frame:ClearLines() end
+    mock.frames[#mock.frames + 1] = frame
+    if name then _G[name] = frame end
+    return frame
+end
+CreateFrame = mock.create
+
+return mock

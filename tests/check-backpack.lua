@@ -27,32 +27,30 @@ local function loadRange(first, last)
     assert(loadstring(native:sub(start, finish - 1), "@Forever/ContainerFrame.lua"))()
 end
 
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local frames, Methods, fire = mock.frames, mock.methods, mock.fire
 local combat, modified, hardware, ready = false, false, false, false
-local frames, callbacks, logs = {}, {}, {}
+local callbacks, logs = {}, {}
 local created, renders, money, sizeQueries = 0, 0, 100782, 0
 local sizes = { [0] = 16, [1] = 4, [2] = 0, [3] = 0, [4] = 0, [5] = 6, [-1] = 2 }
 local data = { [0] = { { itemID = 100, stackCount = 10, iconFileID = 100, name = "Potion" } },
     [1] = {}, [2] = {}, [3] = {}, [4] = {}, [5] = { { itemID = 200, stackCount = 7, iconFileID = 200, name = "Ore" } }, [-1] = {} }
 local cursor, search = nil, ""
 local uncached, pendingItems = {}, {}
-local secret, bagItems, bagTypes, metadataRequests = {}, {}, {}, {}
+local bagItems, bagTypes, metadataRequests = {}, {}, {}
 for bag = 1, 5 do
     bagItems[bag] = 1000 + bag
     bagTypes[1000 + bag] = { class = 1, subclass = 0, icon = 2000 + bag }
 end
 local combined, allowed, sortCalls, characterPanels = false, true, 0, {}
-local function noop() end
 SOUNDKIT = { IG_BACKPACK_OPEN = 1, IG_BACKPACK_CLOSE = 2 }
 function PlaySound() end
 function InCombatLockdown() return combat end
-function issecretvalue(value) return value == secret end
-function canaccesstable() return true end
 function canaccessallvalues(...) for i=1,select("#",...) do if select(i,...) == secret then return false end end; return true end
-function wipe(t) for k in pairs(t) do t[k] = nil end end
 function GetLocale() return "enUS" end
 function GetMoney() return money end
 function UnitName() return "Test", "Surname" end
-function RegionalUniqueNamesEnabled() return true end
 function GetInventoryItemID(_, slot) return bagItems[slot - 20] end
 function ToggleCharacter(panel) characterPanels[#characterPanels + 1] = panel end
 Constants = { CharacterNameSeparatorConsts = { CHARACTERNAME_SURNAME_SEPARATOR = " " },
@@ -109,10 +107,7 @@ EventUtil = { ContinueOnAddOnLoaded = function(name, callback)
     assert(name == "Blizzard_UIPanels_Game")
     if ready then callback() else callbacks[#callbacks + 1] = callback end
 end }
-Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 }, ItemClass = { Container = 1, Quiver = 11 } }
 UISpecialFrames, SlashCmdList = {}, {}
-MoneyFormatterPresets = { CompactWithZero = {} }
-MoneyFormatterUtil = { FormatMoney = function(amount) return tostring(amount) end }
 GameTooltip = {
     GetOwner = function(self) return self.owner end,
     IsOwned = function(self, owner) return self.owner == owner end,
@@ -132,11 +127,6 @@ function SetItemButtonDesaturated(button, locked) button.locked = locked end
 EnchantingItemButtonAnimMixin = { OnLoad = noop, OnHide = noop }
 InputUtil = { IsGamepadUIEnabled = hidden }
 
-local function fire(event, ...)
-    for _, frame in ipairs(frames) do
-        if frame.events[event] and frame.scripts.OnEvent then frame.scripts.OnEvent(frame, event, ...) end
-    end
-end
 local function tick()
     for _, frame in ipairs(frames) do if frame.scripts.OnUpdate then frame.scripts.OnUpdate(frame) end end
 end
@@ -252,16 +242,6 @@ loadRange("function ContainerFrameItemButtonMixin:SetIsExtended", "function Cont
 local originalRender = ContainerFrameMixin.UpdateItems
 ContainerFrameMixin.UpdateItems = function(self) renders = renders + 1; originalRender(self) end
 
-local Methods = {}
-function Methods:SetScript(k, f) self.scripts[k] = f end
-function Methods:HookScript(k, f)
-    local old = self.scripts[k]
-    self.scripts[k] = function(...) if old then old(...) end; f(...) end
-end
-function Methods:RegisterEvent(k) self.events[k] = true end
-function Methods:UnregisterEvent(k) self.events[k] = nil end
-function Methods:UnregisterAllEvents() self.events = {} end
-function Methods:GetParent() return self.parent end
 function Methods:GetName() return self.name end
 function Methods:SetParent(parent)
     assert(not combat, "native bag reparented during combat")
@@ -283,7 +263,6 @@ function Methods:SetParent(parent)
     end
 end
 function Methods:SetUserPlaced(value) self.userPlaced = value end
-function Methods:SetTitle(value) self.title = value end
 function Methods:GetRight()
     if self == UIParent then return self.width end
     return self.right or UIParent.width + self.point[4]
@@ -321,12 +300,7 @@ function Methods:SetShown(shown)
     end
     notify(self)
 end
-function Methods:Show() self:SetShown(true) end
-function Methods:Hide() self:SetShown(false) end
-function Methods:IsShown() return self.shown end
 function Methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
-function Methods:SetText(text) self.text = text; if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end end
-function Methods:GetText() return self.text or "" end
 function Methods:GetMaxLetters() return self.maxLetters end
 function Methods:SetMaxLetters(max) self.maxLetters = max end
 function Methods:IsInIMECompositionMode() return self.composing end
@@ -339,7 +313,6 @@ function Methods:SetItemLocationCallback(cb) self.locationCallback = cb end
 function Methods:CheckForTutorials() return false end
 function Methods:EnableMouse(value) self.mouseEnabled = value end
 function Methods:SetToplevel(value) self.toplevel = value end
-function Methods:SetEnabled(value) self.enabled = value end
 function Methods:SetMotionScriptsWhileDisabled(value) self.motionWhileDisabled = value end
 function Methods:SetAlpha(value) self.alpha = value end
 function Methods:SetNormalTexture(value) self.normalTexture = value end
@@ -353,23 +326,18 @@ function Methods:FullUpdate()
 end
 function Methods:SetHighlightTexture(value) self.highlightTexture = value end
 function Methods:SetOwner(owner) self.owner = owner end
-function Methods:ClearLines() self.lines = {} end
-function Methods:AddLine(text) self.lines[#self.lines + 1] = { text } end
-function Methods:AddDoubleLine(left, right) self.lines[#self.lines + 1] = { left, right } end
 function Methods:SetFontObject() end
 function Methods:SetJustifyH(value) self.justifyH = value end
 function Methods:SetJustifyV(value) self.justifyV = value end
-for _, key in ipairs({ "SetFrameStrata", "SetMovable", "SetClampedToScreen", "RegisterForDrag", "RegisterForClicks",
-    "SetAutoFocus", "ClearFocus", "SetColorTexture", "SyncAppearanceWithHasItem", "UpdateQuestItem", "UpdateNewItem",
+for _, key in ipairs({ "RegisterForClicks", "SyncAppearanceWithHasItem", "UpdateQuestItem", "UpdateNewItem",
     "UpdateJunkItem", "UpdateItemContextMatching", "UpdateCooldown", "SetReadable", "CheckUpdateTooltip" }) do Methods[key] = noop end
 function CreateFrame(kind, name, parent, template)
     assert(not combat, "frame allocated during combat")
     created = created + 1
-    local frame = setmetatable({ scripts = {}, events = {}, children = {}, parent = parent, name = name, shown = true, template = template }, { __index = Methods })
+    local frame = mock.create(kind, name, parent, template)
+    frame.children = {}
     frame.mouseEnabled = kind == "ItemButton" or kind == "Button" or kind == "EditBox"
     if parent then parent.children[#parent.children + 1] = frame end
-    frames[#frames + 1] = frame
-    if name then _G[name] = frame end
     if template == "SharedNoHeaderTooltipTemplate" then
         frame.TextLeft1 = CreateFrame("FontString", nil, frame)
         frame.TextRight1 = CreateFrame("FontString", nil, frame)
@@ -396,8 +364,6 @@ function CreateFrame(kind, name, parent, template)
     end
     return frame
 end
-function Methods:CreateTexture() return CreateFrame("Texture", nil, self) end
-function Methods:CreateFontString() return CreateFrame("FontString", nil, self) end
 UIParent = CreateFrame("Frame"); UIParent.height, UIParent.width = 900, 1600
 do
     local source = readSource("Blizzard_UIPanelTemplates/Shared/UIPanelTemplatesShared.lua")
@@ -425,15 +391,6 @@ ScrollUtil = {
 }
 
 -- Run the native nesting of bag open/close/toggle entry points.
-function hooksecurefunc(owner, name, hook)
-    if type(owner) == "string" then owner, name, hook = _G, owner, name end
-    local original = assert(owner[name], name)
-    owner[name] = function(...)
-        local result = { original(...) }
-        hook(...)
-        return unpack(result)
-    end
-end
 NUM_CONTAINER_FRAMES, NUM_TOTAL_BAG_FRAMES, KEYRING_CONTAINER = 7, 5, -1
 for i = 1, NUM_CONTAINER_FRAMES do
     local frame = CreateFrame("Frame", "ContainerFrame" .. i, UIParent)
