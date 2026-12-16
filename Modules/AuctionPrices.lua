@@ -480,32 +480,27 @@ local function showButtonTip()
     GameTooltip:Show()
 end
 
+function module.CreateScanButton(parent)
+    button = CreateFrame("Button", "LitePlusAuctionScanButton", parent, "UIPanelButtonTemplate")
+    button:Hide()
+    button:SetScript("OnClick", startScan)
+    button:SetScript("OnEnter", showButtonTip)
+    button:SetScript("OnLeave", function() if GameTooltip:IsOwned(button) then GameTooltip:Hide() end end)
+    button:SetScript("OnShow", function()
+        updateButton()
+        if buttonTicker then buttonTicker:Cancel() end
+        buttonTicker = C_Timer.NewTicker(1, updateButton)
+    end)
+    button:SetScript("OnHide", function()
+        if buttonTicker then buttonTicker:Cancel(); buttonTicker = nil end
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end)
+    return button
+end
+
 function module.RefreshScanButton()
-    if not opened or not module.IsEnabled() or not db.showScanButton or not ns.AuctionHelper.IsShown() then
-        if button then button:Hide() end
-        return
-    end
-    if not button then
-        if InCombatLockdown() then return end
-        -- The title container sits above the portrait frame's NineSlice border.
-        button = CreateFrame("Button", "LitePlusAuctionScanButton", AuctionHouseFrame.TitleContainer, "UIPanelButtonTemplate")
-        button:SetSize(230, 20)
-        button:SetPoint("RIGHT", AuctionHouseFrame.CloseButton, "LEFT", -4, 0)
-        button:SetScript("OnClick", startScan)
-        button:SetScript("OnEnter", showButtonTip)
-        button:SetScript("OnLeave", function() if GameTooltip:IsOwned(button) then GameTooltip:Hide() end end)
-        button:SetScript("OnShow", function()
-            updateButton()
-            if buttonTicker then buttonTicker:Cancel() end
-            buttonTicker = C_Timer.NewTicker(1, updateButton)
-        end)
-        button:SetScript("OnHide", function()
-            if buttonTicker then buttonTicker:Cancel(); buttonTicker = nil end
-            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
-        end)
-        button:Hide()
-    end
-    button:Show()
+    if not button then return end
+    button:SetShown(opened and module.IsEnabled() and db.showScanButton and ns.AuctionHelper.IsShown())
     updateButton()
 end
 

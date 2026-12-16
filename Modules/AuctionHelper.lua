@@ -3,7 +3,7 @@ local L, prices = ns.L, ns.AuctionPrices
 local helper = {}
 ns.AuctionHelper = helper
 
-local panel, tab, content, gearTab, vendorTab, stamp, notice
+local panel, tab, content, gearHeader, vendorTab, scanButton, stamp, notice
 local opened, scanning, active, showVendor
 local mode = { "LitePlusAuctionHelper" }
 
@@ -58,6 +58,9 @@ local function refreshVendor(statusOnly)
 end
 
 local function showPage()
+    stamp:ClearAllPoints()
+    if prices.GetShowScanButton() then stamp:SetPoint("RIGHT", scanButton, "LEFT", -12, 0)
+    else stamp:SetPoint("RIGHT", panel, "TOPRIGHT", -14, -42) end
     if InCombatLockdown() then
         ns.GearFinder.Hide()
         hideVendor()
@@ -67,11 +70,11 @@ local function showPage()
     end
     local gear, vendor = prices.GetGearFinder(), prices.GetVendorFinder()
     showVendor = vendor and (showVendor or not gear)
-    gearTab:SetShown(gear)
+    gearHeader:SetShown(gear)
     if vendorTab then
         vendorTab:SetShown(vendor)
         vendorTab:ClearAllPoints()
-        if gear then vendorTab:SetPoint("LEFT", gearTab, "RIGHT", 3, 0)
+        if gear then vendorTab:SetPoint("LEFT", gearHeader, "RIGHT", 3, 0)
         else vendorTab:SetPoint("TOPLEFT", 55, -26) end
     end
     notice:SetText(L.AUCTION_SCAN_ONLY)
@@ -82,7 +85,7 @@ local function showPage()
         hideVendor()
     elseif showVendor then
         ns.GearFinder.Hide()
-        PanelTemplates_DeselectTab(gearTab)
+        PanelTemplates_DeselectTab(gearHeader)
         PanelTemplates_SelectTab(vendorTab)
         snapshot = prices.GetVendorSnapshot()
         refreshVendor()
@@ -90,8 +93,10 @@ local function showPage()
         ns.AuctionVendor.Load(snapshot, refreshVendor)
     else
         hideVendor()
-        PanelTemplates_SelectTab(gearTab)
-        if vendorTab then PanelTemplates_DeselectTab(vendorTab) end
+        if vendorTab then
+            PanelTemplates_SelectTab(gearHeader)
+            PanelTemplates_DeselectTab(vendorTab)
+        end
         snapshot = prices.GetGearSnapshot()
         ns.GearFinder.Show(content)
     end
@@ -144,16 +149,21 @@ local function build(frame)
     frame.LitePlusAuctionHelper = panel
     panel:Hide()
     panel:SetAllPoints(frame)
-    gearTab = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
-    gearTab:SetPoint("TOPLEFT", 55, -26)
-    gearTab:SetText(L.FINDER_TITLE)
-    gearTab:SetScript("OnClick", function() showVendor = false; showPage() end)
     if prices.HasVendorFinder() then
+        gearHeader = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
+        gearHeader:SetPoint("TOPLEFT", 55, -26)
+        gearHeader:SetText(L.FINDER_TITLE)
+        gearHeader:SetScript("OnClick", function() showVendor = false; showPage() end)
         vendorTab = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
         vendorTab:SetText(L.VENDOR_TITLE)
         vendorTab:SetScript("OnClick", function() showVendor = true; showPage() end)
+    else
+        gearHeader = helper.Label(panel, L.FINDER_TITLE, 60, 34, 220, "GameFontNormalLarge")
     end
-    stamp = helper.Label(panel, "", 427, 38, 346, "GameFontHighlightSmall", "RIGHT")
+    scanButton = prices.CreateScanButton(panel)
+    scanButton:SetSize(230, 22)
+    scanButton:SetPoint("TOPRIGHT", -14, -31)
+    stamp = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 14, -61)
     content:SetSize(772, 466)

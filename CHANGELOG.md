@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- **Auction Helper** now shows **Gear Finder** directly. **Scan prices** sits beside the last scan time inside the page, leaving the auction house title bar free for other addons.
+
 ## 0.5.1
 
 ### Hotfix for Vendor Deals

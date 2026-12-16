@@ -30,8 +30,6 @@ Enum.TooltipComparisonMethod = {}
 C_GameRules = { IsGameRuleActive = function() return false end }
 
 AuctionHouseFrame = CreateFrame()
-AuctionHouseFrame.TitleContainer = CreateFrame()
-AuctionHouseFrame.CloseButton = CreateFrame()
 local function fire(event, ...)
     if event == "COMMODITY_SEARCH_RESULTS_RECEIVED" then
         assert(select("#", ...) == 0, "Forever's commodity RECEIVED event has no payload")
@@ -117,6 +115,7 @@ assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
+ns.AuctionPrices.CreateScanButton(AuctionHouseFrame)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)
 do
@@ -1823,8 +1822,8 @@ do
     realPrint("PASS: tooltip errors cannot interrupt batch writes or leave scan timeouts active")
 end
 
--- Exercise the full tab -> scan -> vendor list -> native search path. The
--- scoring replay covers the gear view itself, so just track its host here.
+-- Exercise the shipped helper first, then the suspended two-page layout.
+-- The scoring replay covers the gear view itself, so just track its host here.
 do
     close()
     ns.AuctionPrices.SetEnabled(false)
@@ -1833,7 +1832,7 @@ do
     local controls, query, selected, searches, gearParent = {}, nil, nil, 0, nil
     mock.initiallyShown = true
     mock.methods.ClearAllPoints = noop
-    function mock.methods:SetPoint(_, target) self.anchor = target end
+    function mock.methods:SetPoint(point, target) self.point, self.anchor = point, target end
     function CreateFrame(kind, name, parent, template)
         local f = mock.create(kind, name, parent, template)
         if template == "AuctionHouseFrameTopTabTemplate" or template == "AuctionHouseFrameTabTemplate" then
@@ -1849,8 +1848,6 @@ do
     ns.GearFinder = {
         Show = function(parent) gearParent = parent end, Hide = function() gearParent = nil end, Refresh = noop,
     }
-    assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
-    assert(loadfile("Modules/VendorFinder.lua"))("LitePlus", ns)
     native.Tabs = {CreateFrame(), CreateFrame(), CreateFrame()}
     native.AuctionsTab = native.Tabs[3]
     local modes = {Buy={"SearchBar"}, ItemSell={"ItemSellFrame"}, Auctions={"AuctionsFrame"}}
@@ -1880,12 +1877,52 @@ do
         return true
     end
     function native.SearchBar:StartSearch() searches = searches + 1 end
+    AuctionatorAHTabsContainer = {Tabs={CreateFrame(),CreateFrame()}}
+    native:SetDisplayMode(modes.Buy)
+    do
+        assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+        prices.Initialize({auctionPrices={vendorFinder=true}})
+        open()
+        local tab, button, panel = LitePlusAuctionHelperTab, LitePlusAuctionScanButton, native.LitePlusAuctionHelper
+        assert(#controls==0 and not button.shown and button.parent==panel and button.point=="TOPRIGHT")
+        tab.scripts.OnClick()
+        local title, stamp
+        for _, f in ipairs(mock.frames) do
+            if f.parent==panel and f.text==ns.L.FINDER_TITLE then title=f end
+            if f.parent==panel and f.anchor==button then stamp=f end
+        end
+        assert(title and title.shown and not title.scripts.OnClick and not title.selected and button.shown)
+        assert(gearParent.width==772 and gearParent.height==466)
+        button.scripts.OnClick()
+        assert(button.text==ns.L.AUCTION_SCAN_WAITING)
+        replicate={auction(1,"Ore",2,100)}
+        fire("REPLICATE_ITEM_LIST_UPDATE")
+        assert(stamp and stamp.text==ns.L.AUCTION_SNAPSHOT:format(date("%m-%d %H:%M", prices.GetGearSnapshot().time)))
+        prices.SetShowScanButton(false)
+        assert(gearParent and not button.shown and stamp.anchor==panel)
+        prices.SetGearFinder(false)
+        assert(not tab.shown and native.displayMode==modes.Buy)
+        prices.SetShowScanButton(true)
+        tab.scripts.OnClick()
+        assert(not title.shown and not gearParent and stamp.text=="" and button.shown)
+        advance(901)
+        button.scripts.OnClick()
+        native:SetDisplayMode(modes.Buy)
+        assert(not button.shown and ns.AuctionScanner.IsActive())
+        replicate={auction(1,"Ore",2,80)}
+        fire("REPLICATE_ITEM_LIST_UPDATE")
+        assert(not prices.GetGearSnapshot() and price(1,"Ore").price==40)
+        close()
+        prices.SetEnabled(false)
+        realPrint("PASS: single Gear Finder heading, in-page scan button, timestamp and independent settings")
+    end
+
+    assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+    assert(loadfile("Modules/VendorFinder.lua"))("LitePlus", ns)
     local data = {auctionPrices={gearFinder=false}}
     prices.Initialize(data)
     local settings = data.auctionPrices
     assert(settings.vendorFinder and not settings.gearFinder and not prices.GetVendorSnapshot())
-    AuctionatorAHTabsContainer = {Tabs={CreateFrame(),CreateFrame()}}
-    native:SetDisplayMode(modes.Buy)
     open()
     local tab, button = LitePlusAuctionHelperTab, LitePlusAuctionScanButton
     assert(tab.shown and not button.shown and #native.Tabs==3 and tab.anchor==AuctionatorAHTabsContainer.Tabs[2])
