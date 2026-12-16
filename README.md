@@ -140,7 +140,9 @@ Choose **All upgrades**, **Wearable now** or **All gear** to broaden the list. T
 - **Affordable only** uses the current character's balance and respects any lower per-item price limit.
 - **Min. gain (%)** uses the unrounded increase and is inactive in **Higher levels**. A positive gain from an empty or zero-score slot still qualifies.
 
-The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear. Check current availability and attributes before buying. Click a row at the auction house to search by name in Blizzard's Buy tab. The search clears the selected category and keeps Blizzard's saved filters. Returning to the same scan restores your page. Purchases are manual.
+The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear.
+
+Click a row at the auction house to search Blizzard's Buy tab by the item's base name. If the base name is unavailable, Gear Finder uses the full name shown in the list. The search clears the selected category and keeps Blizzard's saved filters. Several variants can appear, so check the suffix, stats and current buyout before buying. Purchases are manual. Returning to the same scan restores your page.
 
 Browsing and individual searches update tooltip prices only. A partial snapshot omits items whose minimum could not be established. Interrupting a scan keeps the previous snapshot. Turning off Gear Finder or auction prices clears the in-memory list and keeps the saved price history. Closing the window or entering combat stops scoring.
 

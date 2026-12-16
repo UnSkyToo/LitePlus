@@ -51,7 +51,12 @@ local function search(button)
     local row = button.offer
     if not row or not enabled() or InCombatLockdown() then return end
     if not opened then window.hint:SetText(L.FINDER_AWAY); return end
-    helper.Search(row.name, window.hint)
+    -- A localized random attribute can prevent Buy from matching the full name.
+    local name = C_Item.GetItemNameByID(row.id)
+    if issecretvalue(name) or type(name) ~= "string" or name == "" or name == RETRIEVING_ITEM_INFO then
+        name = row.name
+    end
+    helper.Search(name, window.hint)
 end
 
 local function gainText(row)

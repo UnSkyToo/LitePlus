@@ -107,7 +107,7 @@ local function evaluate(offer, class, level, carried, browseStats)
     local hand = gearScore.hands[loc]
     local slot = hand and hand.slot or slots[loc]
     if not slot then return end
-    local row = { name = offer.name, price = offer.price, slot = slot, hand = hand }
+    local row = { id = offer.id, name = offer.name, price = offer.price, slot = slot, hand = hand }
     if hand and hand.twoHanded then row.bothHands = true end
     if number(icon) then row.icon = icon end
     if not issecretvalue(subtype) and type(subtype) == "string" and subtype ~= "" and number(classID)
@@ -330,7 +330,7 @@ local function update(index)
         if row.kind then result.kinds[row.kind] = true end
     elseif job.positions[index] then
         local position = job.positions[index]
-        result[position] = { slot = result[position].slot, name = offer.name, price = offer.price }
+        result[position] = { id = offer.id, slot = result[position].slot, name = offer.name, price = offer.price }
     end
     if row and row.usable and row.hand then job.hands[index] = true
     elseif not offer then job.hands[index] = nil end

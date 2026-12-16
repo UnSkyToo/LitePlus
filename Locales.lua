@@ -120,8 +120,8 @@ local L = {
     FINDER_FIRST = "请在拍卖行完成一次全量扫描，并保持拍卖行开启直到读取结束。",
     FINDER_EMPTY = "没有符合条件的装备。可切换到「全部装备」或重置筛选。",
     FINDER_INVALID = "请检查等级、价格、属性和提升数值。",
-    FINDER_NO_LINK = "无法确认完整属性，可在拍卖行搜索此名称。",
-    FINDER_SEARCH = "点击在原生拍卖行搜索，购买前请核对属性和当前一口价。",
+    FINDER_NO_LINK = "无法确认完整属性，请在拍卖行核对实际挂单。",
+    FINDER_SEARCH = "点击按装备基础名称搜索，购买前请核对词缀、属性和一口价。",
     FINDER_AWAY = "仅供参考。打开拍卖行后可点击装备搜索当前挂单。",
     FINDER_BUSY = "拍卖行暂不可搜索，请稍后重试。",
     FINDER_PREV = "上一页", FINDER_NEXT = "下一页", FINDER_PAGE = "%d / %d  ·  %d 条",
@@ -312,8 +312,8 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_FIRST = "Complete a full scan at the auction house. Keep it open until reading finishes."
     L.FINDER_EMPTY = "No matching gear. Try All gear or reset the filters."
     L.FINDER_INVALID = "Check the level, price, stat and gain limits."
-    L.FINDER_NO_LINK = "Stats unconfirmed. Search the auction house by name."
-    L.FINDER_SEARCH = "Click to search. Check the item's stats and live buyout before purchasing."
+    L.FINDER_NO_LINK = "Stats unconfirmed. Check the live listing at the auction house."
+    L.FINDER_SEARCH = "Click to search by base name. Check the suffix, stats and buyout before buying."
     L.FINDER_AWAY = "Snapshot only. Open the auction house to search current listings."
     L.FINDER_BUSY = "Auction search is unavailable. Try again shortly."
     L.FINDER_PREV, L.FINDER_NEXT, L.FINDER_PAGE = "Prev", "Next", "%d / %d  ·  %d results"

@@ -544,6 +544,33 @@ assert(panel.prev.enabled and panel.rows[1].offer.name==lastName, "returning fro
 ui.Hide()
 
 do
+    -- Keep the exact roll on the row even when the search uses the base item.
+    local gloves = offer(10110, 10500, 24, 15, 30, 2, "INVTYPE_HAND")
+    gloves.name = "野猪之天使手套"
+    items[gloves.id].name, linkNames[gloves.link] = "天使手套", gloves.name
+    local function checkSearch(expected)
+        snapshot = {rows={gloves}, time=61}
+        ui.Show(embedded)
+        panel.menus[1].options[L.FINDER_MODES.all]()
+        drain()
+        local row, count = panel.rows[1], searches
+        assert(row.name.text==gloves.name and row.offer.link==gloves.link)
+        row.scripts.OnClick(row)
+        assert(searches==count+1 and query==expected and not panel.shown, "expected Buy search for " .. expected)
+    end
+    checkSearch("天使手套")
+    gloves.link = nil
+    checkSearch("天使手套")
+    linkNames[gloves.id] = secret
+    checkSearch(gloves.name)
+    linkNames[gloves.id] = nil
+    items[gloves.id].name = nil
+    checkSearch(gloves.name)
+    gloves.name, items[gloves.id].name = "Gloves of the Boar", "Gloves"
+    checkSearch("Gloves")
+end
+
+do
     -- Browse stats are fetched in a second pass when returning from Buy.
     local later = {}
     for i=1,24 do later[i]=offer(8000+i,i*100,10,0,45) end
