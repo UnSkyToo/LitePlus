@@ -1,37 +1,33 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.5.0
 
-- Updated leveling weights and set pieces for Forever build 71427. Spirit of Eskhandar now counts its base 1% critical strike bonus at three pieces, including at night.
-- Added the level 60 Mount Hyjal quest **Skill Issue** to the leveling database. Its pickup location and XP reward are still unknown.
-- **Auction Helper** now groups **Gear Finder** and **Vendor Deals** in one auction house tab. **Scan prices** appears only on that tab. Switching tabs keeps the scan running.
-- **Vendor Deals** shows buyouts below vendor price, with quantities by price, total cost and estimated profit. Filter by profit, return or affordability, then click an item to check current listings.
-- Vendor Deals rechecks cached prices at the end of a scan and skips sorting and redrawing the list when a late price adds no deals.
-- Vendor Deals keeps quantities, costs, profits and returns visible when Shift or new item data refreshes a tooltip.
-- Individual auction searches now update gear variant prices when only the result link shows the full name.
-- Gear Finder restores your page after a search even when a stat filter needs to load item attributes.
-- Gear Finder keeps the most-used filters above the list. Expand **More filters** for the remaining options. The `/lpgear` command still works away from the auction house.
-- Updated quest pickup locations and removed nine quests that start only from items. Leveling recommendations now skip one more repeatable quest and three more dungeon quests.
-- Item tooltips and Gear Finder now use revised leveling weights for Stamina across 22 specs and Intellect in 16 of them. Healing profiles and level 60 PvE weights are unchanged.
-- Gear Finder scores wearable gear against your equipment and bag upgrades. Filter by affordability, minimum gain or armor and weapon type. Browse higher-level gear by required level and price.
-- Item tooltips and Gear Finder now give hit rating less weight while leveling as a Frost mage, Affliction warlock, Enhancement shaman or Shadow priest. Level 60 PvE scores are unchanged.
-- Open **Gear Finder** at the auction house or type `/lpgear` after a full scan. Compare upgrades and value by slot, filter gear for current or future levels, and click a result to search Blizzard's Buy tab.
-- Gear Finder excludes identified listings from your current character and refreshes affected offers together as item data and bag pairings become available.
-- Item tooltips and Gear Finder share weapon slot comparisons, including identical equipped weapons. Gear Finder leaves ambiguous swaps unrated.
-- Full auction scans now recheck missing gear names as each item loads. An incomplete listing with only a base name can still contribute to the correct variant's lowest price once it loads. Listings for the same item share a data request.
-- Auction scans now distinguish gear variants when only the listing or the item link shows the full name. Browse tooltips use the selected variant's price even when the sample link lacks its suffix.
-- An incomplete character record no longer prevents LitePlus settings from loading. Invalid auction quotes are ignored.
-- Inventory and auction updates now save the whole batch before requesting an item tooltip refresh.
-- LitePlus now reads full auction house scans started by other addons, including DungeonsForever's profession module. Turn off **Show auction house scan button** under **Item tooltips** to hide the button while keeping price updates and tooltip prices active.
-- Enabling price tracking mid-scan preserves newer search prices and avoids restarting the cooldown when results arrive. LitePlus can also use a late reply after the initial wait times out if you keep the auction house open.
-- The unified backpack checks each bag once when opening and reuses its layout during routine item updates.
-- Leveling zone previews now use Blizzard's shared tooltip, just like quest markers on the map.
-- The unified backpack and bank now keep their search text and results in sync, whichever window you open first.
-- Auction price updates refresh only tooltips for the affected items. Closing the auction house releases temporary price tracking data and keeps saved quotes.
-- The leveling window sorts quest details when you first view a zone's list.
-- A small dot beside an NPC's health bar marks unfinished quest objectives. Toggle it under **Maps and leveling**.
-- Hovering over a quest marker inside a blue objective area now shows only the marker's quests. Moving back onto the area restores Blizzard's objective tooltip.
-- Item tooltips hide the gear scores and their blank line when all three talent trees show 0% change.
+### Auction Helper
+
+- Open the new **Auction Helper** tab at the auction house and click **Scan prices**. One full scan fills both **Gear Finder** and **Vendor Deals**. You can switch tabs while scanning. Keep the auction house open until LitePlus finishes.
+- **Gear Finder** ranks upgrades by slot and specialization. **Best gain** highlights the biggest improvement. **Best value** highlights the lowest cost per point among upgrades worth at least 25% of the best gain for that slot.
+- Gear Finder compares offers against the better of your equipped gear and usable upgrades in your bags, including weapon combinations. Filter by budget, stats, armor or weapon type, and minimum gain. Use **Higher levels** to browse future gear by required level and price. Outside combat, type `/lpgear` to review the current session's scan away from the auction house.
+- **Vendor Deals** finds listings you could buy for less than a vendor would pay. Expand an item to see quantities, costs, and estimated profit at each price. Filter by profit, return, or affordability.
+- Both lists exclude auctions LitePlus can identify as yours on the current character. Click a result at the auction house to check live listings in Blizzard's **Buy** tab. Gear Finder remembers your page when you return. Purchases and sales are manual.
+
+### Scans and prices
+
+- LitePlus can use full scans started by other addons. Under **Settings → AddOns → LitePlus → Item tooltips**, you can hide the scan button and still receive price updates. Both lists require **Show auction prices** and start fresh after login or `/reload`.
+- Auction scans and searches now distinguish gear variants more reliably when names or links load late. Newer search prices take precedence over older scan results. Vendor Deals updates as missing vendor prices arrive.
+- If a full scan times out while waiting for a reply, LitePlus can still process a late response while the auction house stays open.
+
+### Quests and leveling
+
+- A dot beside an NPC's health bar marks unfinished quest objectives. It disappears when you finish them. **Mark quest objectives on nameplates** is on by default under **Maps and leveling**.
+- Quest markers and leveling previews now use Blizzard's shared tooltip. Hovering over a marker inside a blue objective area shows the marker's quests. Moving off it restores the area's tooltip.
+- Refreshed Forever quest data and pickup locations for build 71427. Added the level 60 Mount Hyjal quest **Skill Issue** and removed nine quests that start only from items.
+
+### Bags and gear scores
+
+- The unified backpack and bank now share one search. Type or clear it in either window to filter both. Closing one window keeps the search active in the other.
+- Updated leveling weights for Stamina, Intellect, and hit rating. The three-piece Spirit of Eskhandar bonus now contributes its base 1% critical strike chance both day and night.
+- Gear Finder and item tooltips now handle identical equipped weapons consistently. Item tooltips hide the score section when all three talent trees show 0% change.
+- Incomplete character records no longer prevent settings from loading. LitePlus ignores invalid saved auction prices.
 
 ## 0.4.3
 
