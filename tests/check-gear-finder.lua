@@ -50,6 +50,7 @@ local items, cold, loads, reads = {}, {}, {}, 0
 local bag, equipment, linkNames = {}, {}, {}
 local bagItemID
 C_Container = {
+    ContainerIDToInventoryID = function(b) return 19+b end,
     GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
     GetContainerItemLink = function(_, slot) return bag[slot] end,
     GetContainerItemID = function() return bagItemID end,
@@ -570,6 +571,93 @@ do
     checkSearch("Gloves")
 end
 
+local function checkHints(button, first, second)
+    local oldTip, oldInfo = GameTooltip, CreateBaseTooltipInfo
+    function CreateBaseTooltipInfo(getter, link)
+        assert(getter=="GetHyperlink" and link==button.offer.link)
+        return {}
+    end
+    GameTooltip = { IsForbidden=function() return false end, Show=noop }
+    function GameTooltip:SetOwner(owner) self.owner=owner end
+    function GameTooltip:IsOwned(owner) return owner==self.owner end
+    function GameTooltip:ProcessInfo(info) self.info, self.lines=info, {}; return true end
+    function GameTooltip:AddLine(text) table.insert(self.lines, text) end
+    button.scripts.OnEnter(button)
+    assert(#GameTooltip.lines==2)
+    GameTooltip:ProcessInfo(GameTooltip.info)
+    GameTooltip.info.rebuildPostCall(GameTooltip)
+    assert(GameTooltip.lines[1]==first and GameTooltip.lines[2]==second)
+    GameTooltip, CreateBaseTooltipInfo = oldTip, oldInfo
+end
+
+do
+    local sizes, families = {8, 12, 6, 4}, {0, 0, 32, 1}
+    local slots, exists = C_Container.GetContainerNumSlots, C_Item.DoesItemExist
+    C_Container.GetContainerNumSlots = function(b) return sizes[b] or slots(b) end
+    C_Container.GetContainerNumFreeSlots = function(b) return 0, families[b] end
+    C_Item.DoesItemExist = function(slot)
+        if slot > 19 then return sizes[slot-19] ~= 0 end
+        return exists(slot)
+    end
+    local function container(id, name, capacity, price)
+        offer(id, price, 0, 0, 0, 1, "INVTYPE_BAG")
+        items[id].name, items[id].capacity = name, capacity
+        return {id=id, price=price, bag=true}
+    end
+    C_TooltipInfo.GetItemByID = function(id)
+        if cold[id] then return end
+        local text = items[id].capacity .. "格容器"
+        return {lines={{}, {leftText="物品等级 35"}, {leftText=text}}}
+    end
+    local small = container(5763,"红色毛纺包",10,1900)
+    local medium = container(10050,"魔纹包",12,4143)
+    local large = container(14156,"无底包",20,500000)
+    local same = container(5764,"绿色丝质包",12,5000)
+    local equal = container(4240,"毛纺包",8,400)
+    local chest = offer(6400,200,50,50)
+    snapshot = {rows={chest,small,same,medium,large,equal},time=61}
+    cold[large.id] = true
+    ui.Show(embedded)
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    drain()
+    local first, second = panel.rows[1], panel.rows[2]
+    assert(first.offer.id==chest.id and second.offer.id==medium.id and loads[large.id]==1)
+    cold[large.id] = nil
+    panel.scripts.OnEvent(panel,"ITEM_DATA_LOAD_RESULT",large.id,true); drain()
+    panel.menus[3].options[L.FINDER_SLOTS.bag]()
+    assert(first.offer.id==large.id and first.offer.best and first.offer.gain==12)
+    assert(second.offer.id==small.id and second.offer.value and second.offer.gain==2,
+        "compare cost per extra slot even below the gear score cutoff")
+    assert(second.name.text=="红色毛纺包（10格）" and second.gain.text:find("+2格",1,true))
+    panel.menus[1].options[L.FINDER_MODES.upgrades]()
+    assert(second.offer.id==medium.id and second.offer.gain==4 and not panel.rows[4].offer)
+    checkHints(second, L.FINDER_BAG_REPLACE:format(8), L.FINDER_BAG_COST:format("1036"))
+    panel.name:SetText("绿色"); drain()
+    assert(first.offer.id==same.id and first.pick.text==L.FINDER_BOTH, "filter before choosing one bag per size")
+    panel.name:SetText(""); panel.gold:SetText("0.42"); drain()
+    assert(first.offer.id==medium.id and first.offer.best and second.offer.value)
+    sizes[1] = 10
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(first.offer.gain==2 and not second.offer, "capacity changes alone must refresh the picks")
+    sizes[1] = 0
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(first.offer.gain==12 and panel.rows[3].offer.id==equal.id, "use an empty slot first")
+    checkHints(first, L.FINDER_BAG_EMPTY, L.FINDER_BAG_COST:format("345"))
+    sizes[1], families[1], families[2] = 8, 32, 1
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    assert(panel.empty.shown, "never suggest replacing a profession bag or quiver")
+    families[1], families[2] = 0, 0
+    panel.scripts.OnEvent(panel,"BAG_UPDATE_DELAYED"); drain()
+    first.scripts.OnClick(first)
+    assert(query=="魔纹包" and not panel.shown, "search by item name without capacity text")
+    ui.Show(embedded); drain()
+    panel.reset.scripts.OnClick()
+    ui.Hide()
+    C_Container.GetContainerNumSlots, C_Item.DoesItemExist = slots, exists
+    C_Container.GetContainerNumFreeSlots, C_TooltipInfo.GetItemByID = nil, nil
+    print("PASS: general bag sizes, empty slots, per-slot cost, late loads, filters and Buy handoff")
+end
+
 do
     -- Browse stats are fetched in a second pass when returning from Buy.
     local later = {}
@@ -692,25 +780,7 @@ do
     local first = panel.rows[1].offer
     assert(first.name==better.name and first.gain==10 and first.percent==20 and first.alternative==spare.name)
     assert(panel.rows[2].offer.name==staff.name and not panel.rows[3].offer)
-    do
-        local oldTip, oldInfo = GameTooltip, CreateBaseTooltipInfo
-        local button = panel.rows[1]
-        function CreateBaseTooltipInfo(getter, link)
-            assert(getter=="GetHyperlink" and link==first.link)
-            return {}
-        end
-        GameTooltip = { IsForbidden=function() return false end, Show=noop }
-        function GameTooltip:SetOwner(owner) self.owner=owner end
-        function GameTooltip:IsOwned(owner) return owner==self.owner end
-        function GameTooltip:ProcessInfo(info) self.info, self.lines=info, {}; return true end
-        function GameTooltip:AddLine(text) table.insert(self.lines, text) end
-        button.scripts.OnEnter(button)
-        assert(#GameTooltip.lines==2)
-        GameTooltip:ProcessInfo(GameTooltip.info)
-        GameTooltip.info.rebuildPostCall(GameTooltip)
-        assert(GameTooltip.lines[1]==L.FINDER_BAG_HINT:format(spare.name) and GameTooltip.lines[2]==L.FINDER_PICKS_HINT)
-        GameTooltip, CreateBaseTooltipInfo = oldTip, oldInfo
-    end
+    checkHints(panel.rows[1], L.FINDER_BAG_HINT:format(spare.name), L.FINDER_PICKS_HINT)
     panel.menus[1].options[L.FINDER_MODES.all]()
     assert(panel.rows[2].offer.gain==-5 and panel.rows[2].pick.text==L.FINDER_OWNED)
     panel.menus[2].options[L.GEAR_SPECS.fury]()

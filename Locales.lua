@@ -95,7 +95,7 @@ local L = {
     FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
     FINDER_MODES = { picks = "部位推荐", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
     FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
-        [10] = "手", [11] = "戒指", [13] = "饰品", [15] = "背部", [16] = "主手", [17] = "副手", [18] = "远程" },
+        [10] = "手", [11] = "戒指", [13] = "饰品", [15] = "背部", [16] = "主手", [17] = "副手", [18] = "远程", bag = "背包" },
     FINDER_STATS = { str = "力量", agi = "敏捷", sta = "耐力", int = "智力", spi = "精神", ap = "攻击强度",
         rap = "远程攻击强度", sp = "法术伤害", heal = "治疗效果", mp5 = "每5秒回蓝", critRating = "爆击", hitRating = "命中",
         haste = "急速", expertise = "精准", armor = "护甲", defense = "防御", dodgeRating = "躲闪", parryRating = "招架",
@@ -110,7 +110,11 @@ local L = {
     FINDER_OWNED = "已有替代",
     FINDER_FUTURE_STATUS = "按部位、需求等级和价格排列，仅供查询",
     FINDER_BAG_HINT = "列表按背包中可穿戴的「%s」计算额外提升，物品提示仍与当前穿戴比较。",
-    FINDER_LEVEL = "等级", FINDER_PRICE = "扫描一口价", FINDER_GAIN = "评分变化", FINDER_BADGE = "推荐",
+    FINDER_BAG_FORMAT = "%d格%s", FINDER_BAG_NAME = "%s（%d格）", FINDER_BAG_GAIN = "+%d格",
+    FINDER_BAG_EMPTY = "可放入空背包栏位。",
+    FINDER_BAG_REPLACE = "按替换当前最小的普通背包（%d格）计算。",
+    FINDER_BAG_COST = "每新增一格约需 %s",
+    FINDER_LEVEL = "等级", FINDER_PRICE = "扫描一口价", FINDER_GAIN = "提升", FINDER_BADGE = "推荐",
     FINDER_BEST = "提升最大", FINDER_VALUE = "性价比最高", FINDER_BOTH = "双优",
     FINDER_LATER = "等级不足", FINDER_UNUSABLE = "无法穿戴", FINDER_UNRATED = "未评分",
     FINDER_PICKS_HINT = "双优表示提升和性价比均为本部位最高。性价比按每点评分提升的花费计算，仅比较提升达到本部位最高值 25% 的装备。",
@@ -287,7 +291,7 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."
     L.FINDER_MODES = { picks = "Top picks", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
     L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",
-        [10] = "Hands", [11] = "Rings", [13] = "Trinkets", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged" }
+        [10] = "Hands", [11] = "Rings", [13] = "Trinkets", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged", bag = "Bags" }
     L.FINDER_STATS = { str = "Strength", agi = "Agility", sta = "Stamina", int = "Intellect", spi = "Spirit", ap = "Attack power",
         rap = "Ranged AP", sp = "Spell damage", heal = "Healing", mp5 = "Mana per 5 sec", critRating = "Crit", hitRating = "Hit",
         haste = "Haste", expertise = "Expertise", armor = "Armor", defense = "Defense", dodgeRating = "Dodge", parryRating = "Parry",
@@ -302,7 +306,11 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_OWNED = "Bag option"
     L.FINDER_FUTURE_STATUS = "Browse by slot, required level and price."
     L.FINDER_BAG_HINT = "The list measures extra gain over %s in your bags. The item tooltip compares against equipped gear."
-    L.FINDER_LEVEL, L.FINDER_PRICE, L.FINDER_GAIN, L.FINDER_BADGE = "Level", "Scan buyout", "Score change", "Pick"
+    L.FINDER_BAG_FORMAT, L.FINDER_BAG_NAME, L.FINDER_BAG_GAIN = "%d Slot %s", "%s (%d slots)", "+%d slots"
+    L.FINDER_BAG_EMPTY = "Fills an empty bag slot."
+    L.FINDER_BAG_REPLACE = "Replaces your smallest general-purpose bag (%d slots)."
+    L.FINDER_BAG_COST = "About %s per extra slot"
+    L.FINDER_LEVEL, L.FINDER_PRICE, L.FINDER_GAIN, L.FINDER_BADGE = "Level", "Scan buyout", "Gain", "Pick"
     L.FINDER_BEST, L.FINDER_VALUE, L.FINDER_BOTH = "Best gain", "Best value", "Both"
     L.FINDER_LATER, L.FINDER_UNUSABLE, L.FINDER_UNRATED = "Later", "Unusable", "Unrated"
     L.FINDER_PICKS_HINT = "Both means best gain and best value for the slot. Best value is the lowest cost per point among upgrades with at least 25% of the largest gain."

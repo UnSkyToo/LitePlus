@@ -39,7 +39,15 @@ local function showTip(button)
         if row.alternative then
             tooltip:AddLine(L.FINDER_BAG_HINT:format(row.alternative), 1, 0.82, 0, true)
         end
-        if row.best or row.value then tooltip:AddLine(L.FINDER_PICKS_HINT, 0.8, 0.8, 0.8, true) end
+        if row.capacity then
+            local size = row.capacity - row.gain
+            local target = size == 0 and L.FINDER_BAG_EMPTY or L.FINDER_BAG_REPLACE:format(size)
+            local cost = GetMoneyString(math.floor(row.price / row.gain + 0.5), true)
+            tooltip:AddLine(target, 1, 0.82, 0, true)
+            tooltip:AddLine(L.FINDER_BAG_COST:format(cost), 0.8, 0.8, 0.8, true)
+        elseif row.best or row.value then
+            tooltip:AddLine(L.FINDER_PICKS_HINT, 0.8, 0.8, 0.8, true)
+        end
         tooltip:Show()
     end
     local info = CreateBaseTooltipInfo("GetHyperlink", row.link)
@@ -61,6 +69,7 @@ end
 
 local function gainText(row)
     local gain = row.gain
+    if row.capacity then return "|cff40ff40" .. L.FINDER_BAG_GAIN:format(gain) .. "|r" end
     if not gain then
         if row.level and row.level > level then return L.FINDER_LATER end
         return row.usable == false and L.FINDER_UNUSABLE or L.FINDER_UNRATED
@@ -90,7 +99,7 @@ local function displayPage(number)
             local color = ITEM_QUALITY_COLORS[row.quality] or WHITE_FONT_COLOR
             button.icon:SetTexture(row.icon or "Interface\\Icons\\INV_Misc_QuestionMark")
             button.slot:SetText(L.FINDER_SLOTS[row.slot])
-            button.name:SetText(row.name)
+            button.name:SetText(row.capacity and L.FINDER_BAG_NAME:format(row.name, row.capacity) or row.name)
             button.name:SetTextColor(color.r, color.g, color.b)
             button.level:SetText(row.level or "—")
             button.price:SetText(GetMoneyString(math.floor(row.price), true))

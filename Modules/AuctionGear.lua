@@ -11,7 +11,7 @@ local slots = {
     INVTYPE_LEGS = 7, INVTYPE_FEET = 8, INVTYPE_FINGER = 11, INVTYPE_TRINKET = 13,
     INVTYPE_RANGED = 18, INVTYPE_RANGEDRIGHT = 18, INVTYPE_THROWN = 18, INVTYPE_RELIC = 18,
 }
-gear.slots = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 13, 16, 17, 18 }
+gear.slots = { 1, 2, 3, 15, 5, 9, 10, 6, 7, 8, 11, 13, 16, 17, 18, "bag" }
 gear.stats = { "str", "agi", "sta", "int", "spi", "ap", "rap", "sp", "heal", "mp5", "critRating",
     "hitRating", "haste", "expertise", "armor", "defense", "dodgeRating", "parryRating", "blockRating",
     "blockValue", "dps", "spArcane", "spFire", "spFrost", "spHoly", "spNature", "spShadow" }
@@ -98,9 +98,36 @@ local function wearable(id, link)
     return true
 end
 
+-- Unequipped bags expose their capacity in the localized tooltip.
+local bagPattern = "^" .. (CONTAINER_SLOTS or ns.L.FINDER_BAG_FORMAT):gsub("%%d", "(%%d+)"):gsub("%%s", ".*") .. "$"
+
+local function bagOffer(offer, level)
+    local id = offer.id
+    local name, link, quality, _, required, _, _, _, _, icon = C_Item.GetItemInfo(id)
+    if issecretvalue(name) or issecretvalue(link) then return end
+    if not name or name == "" or name == RETRIEVING_ITEM_INFO or not link or link == "" then return nil, id end
+    if not number(required) or required > level then return end
+    local usable = C_PlayerInfo.CanUseItem(id)
+    if issecretvalue(usable) or not usable then return end
+    local tip = C_TooltipInfo.GetItemByID(id)
+    if not readable(tip) or not readable(tip.lines) or #tip.lines < 2 then return nil, id end
+    for i = 2, #tip.lines do
+        local line = tip.lines[i]
+        if readable(line) and not issecretvalue(line.leftText) and type(line.leftText) == "string" then
+            local capacity = tonumber(line.leftText:match(bagPattern))
+            if capacity and capacity > 0 then
+                return { id = id, slot = "bag", capacity = capacity, usable = true, price = offer.price,
+                    name = name, link = link, level = math.max(1, required),
+                    quality = number(quality) and quality or nil, icon = number(icon) and icon or nil }
+            end
+        end
+    end
+end
+
 -- Keep all named offers searchable, but never infer a roll's stats from the
 -- generic item ID. A second return value identifies data still loading.
 local function evaluate(offer, class, level, carried, browseStats)
+    if offer.bag then return bagOffer(offer, level) end
     local _, _, subtype, loc, icon, classID, subID = C_Item.GetItemInfoInstant(offer.id)
     if issecretvalue(loc) then return end
     if not loc then return nil, offer.id end
@@ -179,13 +206,29 @@ local function bagItem(bag, slot)
     if not issecretvalue(loc) then return id, loc end
 end
 
+local function canReplaceBag(bag, size)
+    if size > 0 then
+        local _, family = C_Container.GetContainerNumFreeSlots(bag)
+        return not issecretvalue(family) and family == 0
+    end
+    -- Zero slots can also mean an equipped bag is still loading.
+    local slot = C_Container.ContainerIDToInventoryID(bag)
+    if not number(slot) then return false end
+    local exists = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
+    return not issecretvalue(exists) and exists == false
+end
+
 -- Full links retain random attributes. Only carried items can be verified
 -- here; the inventory module's bank counts do not identify individual rolls.
 local function bagGear()
-    local items, hands, incomplete = {}, {}, false
+    local items, hands, incomplete, smallest = {}, {}, false, nil
     for bag = Enum.BagIndex.Backpack, Enum.BagIndex.Bag_4 do
         local size = ns.GetBagSize(bag)
-        if not number(size) then incomplete, size = true, 0 end
+        if not number(size) then
+            incomplete, size = true, 0
+        elseif bag ~= Enum.BagIndex.Backpack and (not smallest or size < smallest) and canReplaceBag(bag, size) then
+            smallest = size
+        end
         for slot = 1, size do
             local id, loc, link = bagItem(bag, slot)
             local hand = gearScore.hands[loc]
@@ -200,7 +243,7 @@ local function bagGear()
         end
     end
     table.sort(hands)
-    return items, table.concat(hands, "\n"), incomplete
+    return items, table.concat(hands, "\n"), incomplete, smallest
 end
 
 -- Changes are merged by index before the next batch. Bag links and numeric
@@ -219,8 +262,9 @@ function gear.BagsChanged()
 end
 
 local function collectBags()
-    local bags, partners, incomplete = bagGear()
-    local changed = incomplete ~= job.incomplete
+    local bags, partners, incomplete, smallest = bagGear()
+    local changed = incomplete ~= job.incomplete or smallest ~= job.result.bagSize
+    job.result.bagSize = smallest
     for link in pairs(job.bags) do
         if not bags[link] then enqueue(link) end
     end
@@ -340,9 +384,10 @@ end
 function gear.Evaluate(snapshot, class, level, onProgress, onDone)
     gear.Cancel()
     gearScore.InvalidateEquipment()
-    local bags, partners, incomplete = bagGear()
+    local bags, partners, incomplete, smallest = bagGear()
     local state = {
-        source = snapshot.rows, class = class, level = level, result = { owned = {}, kinds = {} }, positions = {},
+        source = snapshot.rows, class = class, level = level, positions = {},
+        result = { owned = {}, kinds = {}, bagSize = smallest },
         bags = bags, partners = partners, incomplete = incomplete, hands = {},
         queue = {}, queued = {}, missing = {}, waiting = {},
     }
@@ -501,23 +546,40 @@ function gear.Filter(rows, filters)
     local spec = filters.spec
     local picks = filters.mode == "picks"
     local alternatives, pending = bagAlternatives(rows, spec)
-    for _, row in ipairs(rows) do
-        if row.gains then
-            local slot = row.bothHands and "hands" or row.slot
-            compareOwned(row, spec, alternatives[slot], pending[slot])
-            row.best, row.value = nil, nil
+    local bags = {}
+    local function add(row, upgrade)
+        local group = groups[row.slot]
+        if not group then group = {}; groups[row.slot] = group end
+        group[#group + 1] = row
+        if upgrade then
+            upgrades = upgrades + 1
+            if not group.best or order(row, group.best) then group.best = row end
         end
-        local upgrade = row.usable and row.gain and row.gain > 0
-        if (upgrade or (not picks and filters.mode ~= "upgrades")) and matches(row, filters) then
-            local group = groups[row.slot]
-            if not group then group = {}; groups[row.slot] = group end
-            group[#group + 1] = row
-            if upgrade then
-                upgrades = upgrades + 1
-                if not group.best or order(row, group.best) then group.best = row end
+    end
+    for _, row in ipairs(rows) do
+        if row.capacity then
+            -- Only show the cheapest matching upgrade of each size.
+            row.best, row.value = nil, nil
+            local size = rows.bagSize
+            row.gain = size and row.capacity - size
+            row.percent = size and size > 0 and 100 * row.gain / size or nil
+            if row.gain and row.gain > 0 and matches(row, filters) then
+                local current = bags[row.capacity]
+                if not current or order(row, current) then bags[row.capacity] = row end
+            end
+        else
+            if row.gains then
+                local slot = row.bothHands and "hands" or row.slot
+                compareOwned(row, spec, alternatives[slot], pending[slot])
+                row.best, row.value = nil, nil
+            end
+            local upgrade = row.usable and row.gain and row.gain > 0
+            if (upgrade or (not picks and filters.mode ~= "upgrades")) and matches(row, filters) then
+                add(row, upgrade)
             end
         end
     end
+    for _, row in pairs(bags) do add(row, true) end
     for _, slot in ipairs(gear.slots) do
         local group = groups[slot]
         if group then
@@ -526,7 +588,7 @@ function gear.Filter(rows, filters)
                 best.best = true
                 value = best
                 for _, row in ipairs(group) do
-                    if row.usable and row.gain and row.gain >= best.gain * 0.25 then
+                    if row.capacity or (row.usable and row.gain and row.gain >= best.gain * 0.25) then
                         local cost, lowest = row.price / row.gain, value.price / value.gain
                         if cost < lowest or (cost == lowest and order(row, value)) then value = row end
                     end

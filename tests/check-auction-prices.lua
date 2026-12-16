@@ -1182,6 +1182,27 @@ show("item:7021:new")
 local fallbackRow = findRow("Auction")
 assert(fallbackRow and rows[fallbackRow][2] == "1c", "base gear prices use the same Auction label")
 
+do
+    local instant = C_Item.GetItemInfoInstant
+    C_Item.GetItemInfoInstant = function(id)
+        if id==10050 then return id,nil,nil,"INVTYPE_BAG",nil,Enum.ItemClass.Container,Enum.ItemContainerSubclass.Bag end
+        if id==22251 then return id,nil,nil,"INVTYPE_BAG",nil,Enum.ItemClass.Container,Enum.ItemContainerSubclass.Herb end
+        if id==2101 then return id,nil,nil,"INVTYPE_BAG",nil,Enum.ItemClass.Quiver,0 end
+        return instant(id)
+    end
+    local own = auction(10050, "Mageweave Bag", 1, 800)
+    own[14] = "Seller"
+    replicate = { own, auction(10050,nil,1,4143,false), auction(10050,"Mageweave Bag",1,6000),
+        auction(10050,nil,2,2000), auction(22251,"Herb bag",1,500), auction(2101,"Quiver",1,750) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    local bags = ns.AuctionPrices.GetGearSnapshot().rows
+    assert(#bags==1 and bags[1].bag and bags[1].id==10050 and bags[1].price==4143,
+        "only single general-purpose bags from other sellers belong in the gear snapshot")
+    assert(price(10050,"Mageweave Bag").price==800 and price(22251,"Herb bag").price==500)
+    assert(not requests[10050] and not ns.AuctionScanner.IsActive(), "bag names must not delay a full scan")
+    C_Item.GetItemInfoInstant = instant
+end
+
 -- Forever can provide a full localized name on only one side of a replicate row.
 do
     local id, base = 8178, "训练用剑"

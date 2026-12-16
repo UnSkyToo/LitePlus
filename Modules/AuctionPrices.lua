@@ -109,13 +109,25 @@ local function variantKey(id, name)
     if number(id) and id > 0 and itemName(name) then return id .. ":" .. name end
 end
 
-local function isEquipment(id)
-    if equipmentTypes[id] ~= nil then return equipmentTypes[id] end
-    local class = select(6, C_Item.GetItemInfoInstant(id))
+local function equipmentType(id)
+    local kind = equipmentTypes[id]
+    if kind ~= nil then return kind end
+    local class, subclass = select(6, C_Item.GetItemInfoInstant(id))
     if not number(class) then return end
-    local gear = class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor
-    equipmentTypes[id] = gear
-    return gear
+    if class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor then
+        kind = "gear"
+    elseif class == Enum.ItemClass.Container and number(subclass) and subclass == Enum.ItemContainerSubclass.Bag then
+        kind = "bag"
+    else
+        kind = false
+    end
+    equipmentTypes[id] = kind
+    return kind
+end
+
+local function mayHaveVariants(id)
+    local kind = equipmentType(id)
+    return kind == nil or kind == "gear"
 end
 
 local function selectMarket()
@@ -235,7 +247,7 @@ function module.GetPrice(id, name, link, itemKey)
     local key = priceKey(id)
     local market = db.markets[marketKey]
     if not key or type(market) ~= "table" or type(market.prices) ~= "table" then return end
-    local gear = isEquipment(id) ~= false
+    local gear = mayHaveVariants(id)
     local baseName = gear and itemName(C_Item.GetItemNameByID(id))
     if gear and text(link) then
         -- Prefer the selected variant, but a plain key can have a more specific link.
@@ -285,29 +297,30 @@ local function readScanQuote(prices, index)
     -- Numeric listing fields are usable before names or other item data load.
     -- Always keep the base item quote; names are only needed to refine gear.
     local price = buyout / quantity
-    lowest(prices, priceKey(id), price)
-    local gear = isEquipment(id)
-    if gear == false then
-        if vendorListings and not ownListing(owner, fullName) then
-            ns.AuctionVendor.Add(vendorListings, id, quantity, buyout)
-        end
+    local key = priceKey(id)
+    lowest(prices, key, price)
+    local kind = equipmentType(id)
+    local name, link
+    if kind == nil or kind == "gear" then
+        name, link = listingName(id, listing, C_AuctionHouse.GetReplicateItemLink(index),
+            not issecretvalue(ready) and ready == true)
+        key = variantKey(id, name)
+        if not key then return "item_name", id end
+        lowest(prices, key, price)
+    elseif not kind and not vendorListings then
         return
     end
-    local name, link = listingName(id, listing, C_AuctionHouse.GetReplicateItemLink(index),
-        not issecretvalue(ready) and ready == true)
-    local key = variantKey(id, name)
-    if not key then return "item_name", id end
-    lowest(prices, key, price)
     -- Keep a separate, session-only list. A listing name may be enough for
     -- pricing even when its link would score the wrong random attributes.
     if not (gearListings or vendorListings) or ownListing(owner, fullName) then return end
     if vendorListings then
         ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, link)
     end
-    if gearListings and gear and quantity == 1 then
+    if gearListings and kind and quantity == 1 then
         local offer = gearListings[key]
         if not offer or price < offer.price then
             offer = { id = id, name = name, price = price }
+            if kind == "bag" then offer.bag = true end
             gearListings[key] = offer
         end
         if price == offer.price and link then offer.link = link end
@@ -518,7 +531,7 @@ local function resolveObservation(batch, changed)
     for _, quote in ipairs(batch.quotes) do
         local id = quote.itemKey.itemID
         lowest(prices, priceKey(id), quote.price)
-        if isEquipment(id) ~= false then
+        if mayHaveVariants(id) then
             local group = groups[id]
             if not group then group = { quotes = {}, prices = {} }; groups[id] = group end
             group.quotes[#group.quotes + 1] = quote

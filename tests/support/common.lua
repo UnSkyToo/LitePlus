@@ -21,6 +21,7 @@ Enum = {
     BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1,
         Characterbanktab = -2, CharacterBankTab_1 = 6, CharacterBankTab_9 = 14 },
     ItemClass = { Container = 1, Weapon = 2, Armor = 4, Quiver = 11 },
+    ItemContainerSubclass = { Bag = 0, Herb = 2 },
     ItemWeaponSubclass = { Wand = 19 },
     TooltipDataType = { Item = 0 },
     TooltipDataLineType = { None = 0, SellPrice = 11, EquipSlot = 21, ItemName = 22, ItemLevel = 31, UsageRequirement = 43 },
