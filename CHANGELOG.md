@@ -1,13 +1,20 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.5.2
 
-- **Leveling zones** now shows three level ranges, local and in-progress work, and projected follow-ups. Recommendations favor zones where you can keep questing. Expand a zone to see worthwhile low-level prerequisites, including steps available after local turn-ins, and quests that start elsewhere. Shared follow-ups count once. Current, projected and ready-to-turn-in XP are shown separately.
-- **Auction Helper** now shows **Gear Finder** directly. **Scan prices** sits beside the last scan time inside the page, leaving the auction house title bar free for other addons.
-- **Gear Finder** keeps the full variant name in the list and searches by base name when you click a row. This helps find gear when a random prefix or suffix prevents a match in the Buy tab.
-- **Gear Finder** now includes general-purpose bag upgrades. Choose **Bags** in the slot filter to compare extra slots and hover to see the cost per extra slot.
-- Choose **Lowest cost** to see the cheapest upgrade per slot that meets your filters. Set a minimum gain to skip small upgrades.
-- After a Gear Finder search, matching item tooltips in Blizzard's Buy tab show the selected variant's original scan price in a separate row.
+### Leveling zones
+
+- The leveling window now groups quests into three level ranges. **To do** counts suitable quests you can pick up locally or already have in progress for that zone. **Next** estimates how many more you could unlock over two rounds of local turn-ins.
+- Expand a zone to see which low-level prerequisites can unlock more quests, including steps that become available after local turn-ins. Shared follow-ups count once. Quests that start outside the zone or lack a known pickup location are listed separately until you accept them.
+- A zone with no suitable quests available yet can appear as a **backup** if local turn-ins or prerequisites could unlock more work there.
+- The summary shows XP for current quests, projected follow-ups, and ready turn-ins separately. Only known rewards ready to turn in here count toward the level-up hint.
+
+### Auction Helper and Gear Finder
+
+- **Auction Helper** opens directly to **Gear Finder**. **Scan prices** now sits beside the last scan time at the top right of the page.
+- Choose **Lowest cost** to find the cheapest upgrade per slot that meets your filters. For example, set **Min. gain (%)** to 10 under **More filters** to find upgrades of at least 10%.
+- Select **Bags** and **All upgrades** to compare general-purpose bags by extra slots. Hover over a bag to see the cost per extra slot. Gear Finder assumes you fill an empty bag slot first or replace your smallest general-purpose bag.
+- Gear Finder displays the full item name but searches Blizzard's **Buy** tab by base name when available. Hover over a matching variant to see the green **Gear Finder target · Scan price** line. It keeps the original scan price even if the auction quote changes.
 
 ## 0.5.1
 
