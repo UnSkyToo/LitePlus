@@ -7,7 +7,7 @@ original LitePlus code, including the offline conversion scripts, under the
 MIT terms reproduced in section 1. Third-party material retains its
 respective copyrights, notices and applicable terms.
 
-UnSkyToo modified the quest database on 2026-12-15. LitePlus selected
+UnSkyToo modified the quest database on 2026-12-16. LitePlus selected
 Forever leveling quests, converted area and eligibility IDs, reconciled
 quest chains and experience rewards, derived pickup and turn-in regions,
 and indexed NPC and world object pickup coordinates by regional map.
@@ -73,7 +73,7 @@ SOFTWARE.
 2. QuestieDB
 ============
 
-Source: https://github.com/Questie/QuestieDB/tree/8495a119bb78f3eddcffe5d4557794247396566b
+Source: https://github.com/Questie/QuestieDB/tree/766b8de76b3c678417b0cdcc86e498171992a7e0
 QuestieDB supplies Forever quest records, regional mappings, eligibility
 conditions, corrections, and observed or estimated base XP. The upstream
 statement below includes qualifications about historical contributions.
@@ -195,7 +195,7 @@ The following contributors have agreed to put their individual contributions und
 4. All The Things (ATT)
 =======================
 
-Source: https://github.com/ATTWoWAddon/AllTheThings/tree/212110ee831de0157618534422f5c5d0943c4449
+Source: https://github.com/ATTWoWAddon/AllTheThings/tree/0ec0c2ce2e453b141269327e23f3d57a4fe4d84e
 ATT's Camelot quest categories supply zone and faction context, targets and
 access conditions. Regional map IDs are from the WoW Forever client UiMap
 table (build 1.60.1.71427, wago.tools export distributed with ATT).
@@ -226,7 +226,7 @@ SOFTWARE.
 5. Forever equipment weights and set bonuses
 ===========================================
 
-Source: https://github.com/sam-dumont/wow-mcp/tree/6b7a4a8fdde5b659004f5c59052babec31f9d0fb
+Source: https://github.com/sam-dumont/wow-mcp/tree/fecd3abf17d999e4ace9eac73c4f572d554bd228
 Upstream files: data/level-weights.json, data/item-sets.json, data/game-items.json
 The wow-mcp authors distribute their work under GPLv3. See LICENSE.
 On 2026-12-10 UnSkyToo selected the leveling brackets and level-60 PvE
@@ -243,8 +243,11 @@ On the same date UnSkyToo imported the revised leveling Intellect and
 Stamina weights for 22 specializations. The wow-mcp model uses Blizzard's
 ExpectedStat table and estimates of fight duration, extra enemies and
 time lost to deaths from Polestar by fitzforge and contributors.
+On 2026-12-16 UnSkyToo refreshed the leveling weights and set membership
+for Forever 1.60.1.71427. LitePlus counts the base 1% critical strike
+bonus from three Spirit of Eskhandar pieces at all times.
 The item and set data come from Blizzard Entertainment's client tables
-via wago.tools and the upstream maintainer's Forever 1.60.1.71346 hotfix
+via wago.tools and the upstream maintainer's Forever 1.60.1.71427 hotfix
 cache. The original item file also includes Classic Era 1.15.9.70576
 records and shield block data. Game data © Blizzard Entertainment, used
 as facts.

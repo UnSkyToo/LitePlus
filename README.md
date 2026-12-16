@@ -85,7 +85,7 @@ For damage and tank specs, leveling scores value Intellect and Stamina based on 
 
 Leveling hit weights assume same-level enemies and preset talent builds. They stay fixed within each bracket even if you choose different talents. Hit rating adds no points for Frost mages and Affliction warlocks at levels 21–59, Enhancement shamans at 41–59, or Shadow priests at 51–59.
 
-Scores include known static set bonuses gained or lost in the swap. For example, equipping a third distinct Dreadmist piece adds 18 spell power. Going from four pieces to three keeps that bonus, and going from three to two loses it. Triggered and on-use effects, resistances and unsupported attributes are outside the estimate. LitePlus skips the comparison if it cannot read the equipped pieces needed to count a set.
+Scores include known static set bonuses gained or lost in the swap. For example, equipping a third distinct Dreadmist piece adds 18 spell power. Going from four pieces to three keeps that bonus, and going from three to two loses it. For Spirit of Eskhandar, LitePlus counts the base 1% critical strike bonus from three pieces during both day and night. Triggered and on-use effects, resistances and unsupported attributes are outside the estimate. LitePlus skips the comparison if it cannot read the equipped pieces needed to count a set.
 
 Profession bonuses count only when LitePlus can confirm the required skill rank. For example, Bloodvine needs 300 Tailoring. Equal physical and spell critical strike bonuses on the same set threshold count once. For Enhancement shamans and Protection or Retribution paladins, the weights combine both types, so the estimate skips set bonuses limited to one type.
 

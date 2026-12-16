@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Updated leveling weights and set pieces for Forever build 71427. Spirit of Eskhandar now counts its base 1% critical strike bonus at three pieces, including at night.
+- Added the level 60 Mount Hyjal quest **Skill Issue** to the leveling database. Its pickup location and XP reward are still unknown.
 - **Auction Helper** now groups **Gear Finder** and **Vendor Deals** in one auction house tab. **Scan prices** appears only on that tab. Switching tabs keeps the scan running.
 - **Vendor Deals** shows buyouts below vendor price, with quantities by price, total cost and estimated profit. Filter by profit, return or affordability, then click an item to check current listings.
 - Gear Finder keeps the most-used filters above the list. Expand **More filters** for the remaining options. The `/lpgear` command still works away from the auction house.

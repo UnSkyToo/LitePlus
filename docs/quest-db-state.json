@@ -1,17 +1,17 @@
 {
   "snapshot": {
-    "modified": "2026-12-15",
+    "modified": "2026-12-16",
     "interface": 16001,
     "att": {
       "repo": "ATTWoWAddon/AllTheThings",
-      "commit": "212110ee831de0157618534422f5c5d0943c4449",
+      "commit": "0ec0c2ce2e453b141269327e23f3d57a4fe4d84e",
       "uiMapTable": ".contrib/.db/forever/.config/.wago/UiMap.1.60.1.71427.csv"
     },
     "questie": {
       "repo": "Questie/QuestieDB",
-      "commit": "8495a119bb78f3eddcffe5d4557794247396566b",
-      "archiveRef": "8495a119bb78f3eddcffe5d4557794247396566b",
-      "archiveSHA256": "1ac10dac33d7c9c841d93a9c679fa366f587dc5803fc486b8f9eb6f93c58090c"
+      "commit": "766b8de76b3c678417b0cdcc86e498171992a7e0",
+      "archiveRef": "766b8de76b3c678417b0cdcc86e498171992a7e0",
+      "archiveSHA256": "6cb4b49da35064e60735dc8b1ac4979294b5b1af8b353139672ce8c8c74600fc"
     },
     "originalQuestieLicenseCommit": "bf6e0fc6d0daf0a443f50c7e609dbf4f3fa34e9a",
     "reviewedRows": {},
@@ -26,10 +26,10 @@
   },
   "sourceCounts": {
     "QuestieDB": 6133,
-    "ATT": 5323
+    "ATT": 5324
   },
   "candidateIDs": 6172,
-  "releasedIDs": 4145,
+  "releasedIDs": 4146,
   "mapCount": 49,
   "pickupPins": {
     "quests": 3864,
@@ -39,15 +39,15 @@
       "repeatable": 221,
       "no verified regional coordinates": 22,
       "no verified regional object coordinates": 13,
-      "no NPC or object starter": 25
+      "no NPC or object starter": 26
     }
   },
   "bothEndpointMaps": 3780,
   "crossMapTurnIns": 760,
   "fieldCounts": {
-    "lv": 4145,
-    "minLv": 4145,
-    "mapID": 4145,
+    "lv": 4146,
+    "minLv": 4146,
+    "mapID": 4146,
     "startMap": 3947,
     "endMap": 3854,
     "race": 3070,
@@ -57,24 +57,23 @@
     "preAny": 2431,
     "flags": 429,
     "preAll": 106,
-    "class": 791,
+    "class": 792,
     "req": 373
   },
   "fieldSourceCounts": {
     "lv": {
       "Q.trace": 3501,
       "Q.base": 470,
-      "Q.fix": 174
+      "Q.fix": 175
     },
     "minLv": {
       "Q.base": 3927,
-      "Q.fix": 212,
-      "A": 6
+      "Q.fix": 219
     },
     "mapID": {
       "Q.base": 2243,
       "A": 850,
-      "Q.fix": 1052
+      "Q.fix": 1053
     },
     "startMap": {
       "Q.npcSpawn": 3735,
@@ -126,7 +125,7 @@
     },
     "class": {
       "Q.base": 514,
-      "Q.fix": 277
+      "Q.fix": 278
     },
     "req": {
       "skill=Q.base": 92,
@@ -1538,6 +1537,7 @@
       92458,
       92489,
       92753,
+      93314,
       93404,
       93862,
       94004,
@@ -1798,7 +1798,9 @@
       98916,
       98917,
       98918,
-      98919
+      98919,
+      99600,
+      99602
     ],
     "profession specialization gate": [
       3526,
@@ -2169,7 +2171,6 @@
       91908,
       93161,
       93163,
-      93314,
       93653,
       93654,
       93655,
@@ -2181,7 +2182,6 @@
       95751,
       96087,
       96344,
-      96351,
       96404,
       96414,
       96422,
@@ -2195,8 +2195,6 @@
       99036,
       99039,
       99042,
-      99600,
-      99602,
       100282
     ]
   },
@@ -10215,6 +10213,20 @@
       "race": {
         "QuestieDB": 0,
         "ATT": 4294967373
+      }
+    },
+    "93422": {
+      "prerequisites": {
+        "QuestieDB": {
+          "preQuestGroup": null,
+          "preQuestSingle": null
+        },
+        "ATT": {
+          "sourceQuests": [
+            93127,
+            96303
+          ]
+        }
       }
     },
     "93443": {

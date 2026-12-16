@@ -30,7 +30,7 @@ STATS = set("""str agi sta int spi ap rap armor sp heal dmgheal spArcane spFire 
     spHoly spNature spShadow mp5 hitRating critRating haste expertise defense dodgeRating
     parryRating blockRating blockValue dps rdps ohdps wand""".split())
 
-# Forever 71346 set requirements and spell scopes omitted by the upstream stat totals.
+# Forever set requirements and spell scopes omitted by the upstream stat totals.
 # See docs/forever-gear-weights.md for the reviewed tooltips.
 SET_SKILLS = {
     421: (197, 300),  # Bloodvine Garb
@@ -42,6 +42,7 @@ CRIT_BY_SPELL = {
     7597: "physicalCrit", 7598: "physicalCrit",
     18382: "spellCrit", 18384: "spellCrit",
     1251991: "critRating", 1314795: "critRating",
+    1314828: "critRating",  # Spirit of Eskhandar always uses the base 1% for scoring.
 }
 SET_STATS = STATS | set(CRIT_BY_SPELL.values())
 CRIT_BY_FAMILY = {

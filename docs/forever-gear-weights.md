@@ -10,7 +10,7 @@ LitePlus 使用 [sam-dumont/wow-mcp 的 Forever 权重](https://github.com/sam-d
 
 ## 当前快照与离线重建
 
-[快照清单](../GearWeightSource/snapshot.json)记录 [wow-mcp 固定提交 6b7a4a8](https://github.com/sam-dumont/wow-mcp/tree/6b7a4a8fdde5b659004f5c59052babec31f9d0fb)和三份原始 JSON 的 SHA-256。[权重模型](../GearWeightSource/level-weights.json)引用构建 1.60.1.71139。[套装表](../GearWeightSource/item-sets.json)与[单件属性表](../GearWeightSource/game-items.json.gz)使用同一 Forever 构建 1.60.1.71346 及其热修正。单件属性表用 gzip 无损压缩，校验解压后的原始字节。[转换脚本](../GearWeightSource/build.py)使用 Python 3 标准库，在仓库根目录运行。
+[快照清单](../GearWeightSource/snapshot.json)记录 [wow-mcp 固定提交 fecd3ab](https://github.com/sam-dumont/wow-mcp/tree/fecd3abf17d999e4ace9eac73c4f572d554bd228)和三份原始 JSON 的 SHA-256。[权重模型](../GearWeightSource/level-weights.json)、[套装表](../GearWeightSource/item-sets.json)与[单件属性表](../GearWeightSource/game-items.json.gz)均使用 Forever 构建 1.60.1.71427。套装和单件属性包含该构建的热修正。单件属性表用 gzip 无损压缩，校验解压后的原始字节。[转换脚本](../GearWeightSource/build.py)使用 Python 3 标准库，在仓库根目录运行。
 
 ```powershell
 python -B GearWeightSource/build.py
@@ -29,21 +29,21 @@ python -B GearWeightSource/build.py --check
 2. 将下面的变量替换为选定提交的 **40 位完整 SHA**。需要确认主分支的当前提交时，运行 `git ls-remote https://github.com/sam-dumont/wow-mcp.git refs/heads/main`。下载及结构验证通过后，脚本才替换快照、清单和生成物。
 
    ```powershell
-   $weightsCommit = '6b7a4a8fdde5b659004f5c59052babec31f9d0fb'
+   $weightsCommit = 'fecd3abf17d999e4ace9eac73c4f572d554bd228'
    python -B GearWeightSource/build.py --sync $weightsCommit
    if ($LASTEXITCODE -ne 0) { throw 'Gear weight synchronization failed' }
    python -B GearWeightSource/build.py --check
    ```
 
 3. 对比 `GearWeightSource/snapshot.json`、原始数据和生成物。预期为 9 职业、27 专精、162 行练级权重和 27 行满级 PvE 权重。脚本遇到新专精、等级区间或属性键会报错。先查明上游定义，再同步调整转换脚本、[装备评分模块](../Modules/GearScore.lua)、本地化与本文。新键需要确认单位以及客户端能否读到对应数据。
-4. 对照过滤后的套装部件、激活件数和奖励属性。当前有 172 套、1,109 个物品 ID 和 311 档可评分奖励。用两三个实物链接复核换装方向。更新 `NOTICES.txt` 中的修改日期、固定来源与适用声明，按需更新 changelog。玩家包须包含 `Data/GearWeights.lua`、`Data/GearSets.lua`、`Modules/GearScore.lua` 和 `Modules/ItemTips.lua`，并按此顺序加载。对应源码 ZIP 还包含完整 `GearWeightSource/`，应能离线执行上面的检查。[发行命令](../AGENTS.md)
+4. 对照过滤后的套装部件、激活件数和奖励属性。当前有 173 套、1,212 个物品 ID 和 312 档可评分奖励。用两三个实物链接复核换装方向。更新 `NOTICES.txt` 中的修改日期、固定来源与适用声明，按需更新 changelog。玩家包须包含 `Data/GearWeights.lua`、`Data/GearSets.lua`、`Modules/GearScore.lua` 和 `Modules/ItemTips.lua`，并按此顺序加载。对应源码 ZIP 还包含完整 `GearWeightSource/`，应能离线执行上面的检查。[发行命令](../AGENTS.md)
 
 ## 评分口径
 
 - 每个专精单独累加「属性数量 × 该专精权重」。百分比为 `(候选分 − 现有分) / 现有分 × 100`，比较对象是游戏原生比较提示选中的第一件装备。双手武器换主副手，以及游戏指定背包武器配对时，按原生组合计算两侧总分。戒指和饰品沿用游戏首选的比较栏位。
 - 读取实际物品链接的静态数值。命中、爆击、急速等保留 API 的等级点数，直接配合 wow-mcp 的每点权重。法术强度同时增加伤害和治疗，并与各自独立字段累加；两者总值相等时按合并属性计一次。护甲及回蓝的多个支持字段累加。格挡值和武器 DPS 直接取 API 字段。武器区分主手、副手、远程和魔杖。上游练级猎人的 `dps` 表示远程 DPS。缺省副手系数是主手的一半，上游明确给出的零值保留其含义。
-- [上游练级模型](https://github.com/sam-dumont/wow-mcp/blob/6b7a4a8fdde5b659004f5c59052babec31f9d0fb/docs/level-weights.md#L45-L59)按同级目标和推荐天赋路线逐级估算装备命中的收益，再取各等级段的平均值。当前表中，冰霜法师和痛苦术士在 21–59 级、增强萨满在 41–59 级、暗影牧师在 51–59 级的命中权重为零。物品提示和「装备选购」都使用固定权重，不随角色实际天赋或已穿装备的命中总值调整。
-- [智力和耐力的练级权重](https://github.com/sam-dumont/wow-mcp/blob/6b7a4a8fdde5b659004f5c59052babec31f9d0fb/docs/level-weights.md#L65-L69)考虑击杀同级野外怪物时的法力与生命消耗、战后恢复时间和额外引怪的风险。五个治疗专精沿用副本治疗模型。LitePlus 直接使用各等级段的结果，不在游戏中模拟战斗。
+- [上游练级模型](https://github.com/sam-dumont/wow-mcp/blob/fecd3abf17d999e4ace9eac73c4f572d554bd228/docs/level-weights.md#L45-L59)按同级目标和推荐天赋路线逐级估算装备命中的收益，再取各等级段的平均值。当前表中，冰霜法师和痛苦术士在 21–59 级、增强萨满在 41–59 级、暗影牧师在 51–59 级的命中权重为零。物品提示和「装备选购」都使用固定权重，不随角色实际天赋或已穿装备的命中总值调整。
+- [智力和耐力的练级权重](https://github.com/sam-dumont/wow-mcp/blob/fecd3abf17d999e4ace9eac73c4f572d554bd228/docs/level-weights.md#L65-L69)考虑击杀同级野外怪物时的法力与生命消耗、战后恢复时间和额外引怪的风险。构建 71427 的客户端表已包含饮水回蓝和野外怪物伤害的热修正，上游不再重复套用这两个倍率。五个治疗专精沿用副本治疗模型。LitePlus 直接使用各等级段的结果，不在游戏中模拟战斗。
 - 这是一项静态属性估算。使用或触发特效、抗性、技能强化、玩家当前属性上限和不同战斗情景不参与打分。数据尚未载入或含受限值时不计算百分比。
 - 三个专精的最终评分变化均为 0% 时，隐藏整个评分区及其前置空行。部分专精同分时保留三行，同分显示灰色 0%。没有对照或基准为零时仍显示文字。同一物品 ID 的不同后缀按实际属性比较。
 - `NOTICES.txt` 列出本表的 GPLv3 来源和相关第三方声明。核对归档时，不要对 `GearWeightSource/` 设置全局 `export-ignore`。
@@ -65,6 +65,7 @@ python -B GearWeightSource/build.py --check
 [Pawn 的提示解析](https://github.com/VgerMods/Pawn/blob/main/TooltipParsing.lua)在套装段落前停止，[Forever 评分配置](https://github.com/VgerMods/Pawn/blob/main/ClassicHawsJon.lua)区分物理与法术暴击。LitePlus 沿用 wow-mcp 的数值和单位，按法术 ID 区分套装奖励的适用范围。更新时若遇到新的暴击法术，先核对 Forever 提示再补充 `CRIT_BY_SPELL`。
 
 - [7597](https://www.wowhead.com/forever/spell=7597/increased-critical-1) 和 [7598](https://www.wowhead.com/forever/item-set=489/black-dragon-mail) 计物理暴击，[18382](https://www.wowhead.com/forever/spell=18382/increased-critical-spell) 和 [18384](https://www.wowhead.com/forever/spell=18384/increased-critical-spell) 计法术暴击。[帝王板甲](https://www.wowhead.com/forever/item-set=321/imperial-plate)和[角斗士](https://www.wowhead.com/forever/item=11726/savage-gladiator-chain)的通用暴击直接使用 `critRating`。同一档等量的物理与法术暴击合并为一次通用暴击，血虎两件套计 14 点。
+- [艾斯卡达尔之魂三件套（法术 1314828）](https://www.wowhead.com/forever/spell=1314828/spirit-of-eskhandar)按基础 1% 通用暴击计入 `critRating = 14`。游戏内夜间效果翻倍，LitePlus 全天按基础值评分。两件套对人型生物的攻强和四件套的触发效果不计分。
 - 按快照中的专精 `family` 生成 `setCrit`。施法与治疗专精取法术暴击，战士、盗贼、野性德鲁伊和猎人取物理暴击。增强萨满、防护和惩戒圣骑士的 `mana melee` 权重无法拆分，跳过仅限一种类型的套装暴击。通用暴击和单件属性照常评分。
 
 登录、换装或重新启用后，第一次涉及套装的比较才读取身上装备。按物品 ID 去重，保留副本数以便换掉两枚相同戒指中的一枚。用原生比较的两侧物品一次算出换装前后件数。新激活的档位加到候选侧，失去的档位加到现有侧，两边都保持的档位不加分。鬼雾 2→3 件获得 18 法术强度，4→3 件保留该奖励，6→5 件仅失去每 5 秒 8 点回蓝。雷德双刀合计一次 50 攻强。
@@ -86,6 +87,8 @@ LitePlus 当前使用结构化属性表，已移除 `GEAR_STAT_LINES`、单系�
 用带命中等级的装备对照物品提示和「装备选购」的评分。冰霜法师和痛苦术士跨越 20/21 级、增强萨满跨越 40/41 级、暗影牧师跨越 50/51 级时，确认命中部分的分数降至零。升到 60 级后复核 PvE 权重。
 
 用裁缝不足 300 和已达 300 的角色分别比较第三件血藤，核对原生套装提示和双向评分。制皮 300 的角色换上第二件血虎时，确认等效暴击只增加 1%。检查专业升到 300 后已打开的物品链接能更新。
+
+用艾斯卡达尔之魂的第三件装备对照物品提示和「装备选购」。白天和夜间从两件换到三件都应增加 14 点暴击等级，反向换装失去同样的奖励。从四件换到三件时保留奖励。
 
 要验证已激活套装的 API 行为，可固定鬼雾面具和腰带，战斗外穿脱第三件鬼雾，每次待属性刷新后运行 `/dump C_Item.GetItemStats(GetInventoryItemLink("player", 1))`。确认原生套装提示在两件与三件之间切换，比较同一面具前后的法术强度、法伤和治疗字段，记录构建及结果。若单件返回值也随套装激活而增加，需复核是否重复计分。另查鬼雾第三件的得失、两套互换、相同戒指及雷德双刀与双手武器的双向比较。
 

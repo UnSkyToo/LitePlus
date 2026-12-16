@@ -1,5 +1,5 @@
 -- LitePlus Forever quest database. SPDX-License-Identifier: GPL-3.0-only
--- Modified 2026-12-15: normalized QuestieDB Forever quest data with ATT regional and eligibility evidence.
+-- Modified 2026-12-16: normalized QuestieDB Forever quest data with ATT regional and eligibility evidence.
 -- Attribution and corresponding source: see NOTICES.txt.
 local _, ns = ...
 
@@ -3702,6 +3702,7 @@ ns.QuestDB = {
     [96303]={map=2482, startMap=2482, endMap=2482, lv=60, min=54, xp=3300, preAny={93584}},
     [96321]={map=2482, startMap=2482, endMap=2482, lv=58, min=54, xp=620, excl={96131}},
     [96322]={map=2482, startMap=2482, endMap=2482, lv=58, min=54, xp=7750, preAll={95379, 96255}},
+    [96351]={map=2482, lv=60, min=60, class=1298},
     [96390]={map=1426, startMap=1426, endMap=1426, lv=13, min=9, xp=910, race=A, preAny={96392}},
     [96392]={map=1426, startMap=1426, endMap=1426, lv=13, min=9, xp=680, race=A, excl={96390}},
     [96408]={map=1426, startMap=1426, endMap=1426, lv=13, min=9, xp=680, race=A, excl={96392}},

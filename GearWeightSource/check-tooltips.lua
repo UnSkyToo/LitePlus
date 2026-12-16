@@ -183,9 +183,23 @@ local function checkConditionalSets()
     show(false)
     result(2, "+16.6%")
 
+    -- Equal necklaces isolate Spirit of Eskhandar's base 1% crit at three pieces.
+    local stats = { ITEM_MOD_CRIT_RATING_SHORT = 14 }
+    shown = item("item:18205", stats, "INVTYPE_NECK")
+    worn = item("plain-neck", stats, "INVTYPE_NECK")
+    equip({ [2] = 1, [15] = 18204, [16] = 18203 })
+    show(false)
+    result(2, "+100%")
+    shown, worn = worn, shown
+    equip({ [2] = 18205, [15] = 18204, [16] = 18203 })
+    show(false)
+    result(2, "-50%")
+    equip({ [2] = 18205, [15] = 18204, [16] = 18203, [17] = 18202 })
+    show(false)
+    onlyLevel("four to three Eskhandar pieces keeps the crit bonus")
+
     -- Isolate the three-piece bonus for different talent trees with equal base items.
     class = "SHAMAN"
-    local stats = { ITEM_MOD_CRIT_RATING_SHORT = 14 }
     shown = item("item:20056", stats, "INVTYPE_SHOULDER")
     worn = item("plain-shoulders", stats, "INVTYPE_SHOULDER")
     equip({ [6] = 20044, [8] = 20051, [3] = 1 })
@@ -215,7 +229,7 @@ end
 
 local function checkSets()
     class, level = "WARLOCK", 60
-    -- Unenchanted item stats from the pinned 71346 game-items.json.
+    -- Unenchanted item stats from the pinned 71427 game-items.json.
     local mask = item("item:16698", { ITEM_MOD_SPELL_POWER_SHORT = 14, ITEM_MOD_INTELLECT_SHORT = 23,
         ITEM_MOD_SPIRIT_SHORT = 12, ITEM_MOD_STAMINA_SHORT = 15, RESISTANCE0_NAME = 71 })
     local hat = item("item:18727", { ITEM_MOD_SPELL_POWER_SHORT = 30, ITEM_MOD_INTELLECT_SHORT = 10,
@@ -231,7 +245,7 @@ local function checkSets()
     result(3, "+19.4%", true)
     level = 59
     show(false)
-    result(1, "+18.8%")
+    result(1, "+18.4%")
     assert(scans == before + 1, "reuse the worn set pieces across trees and hovers")
     level = 60
     shown, worn = hat, mask
@@ -345,7 +359,8 @@ end
 assert(ns.GearSets[41].pieces[1] == 12939 and ns.GearSets[41].pieces[2] == 12940, "set membership uses item IDs")
 assert(ns.GearSets[185].bonuses[3].ap == 30 and ns.GearSets[185].bonuses[3].dmgheal == 18)
 assert(ns.GearSets[124].bonuses[5].expertise == 20 and not ns.GearSets[124].bonuses[3])
-assert(not ns.GearSets[261] and not ns.GearSets[462], "incomplete or Era-only sets")
+assert(ns.GearSets[261].bonuses[3].critRating == 14, "Spirit of Eskhandar grants 1% general crit")
+assert(not ns.GearSets[462], "Era-only sets")
 for _, client in ipairs({ "zhCN", "enUS", "deDE" }) do
     locale, level, class = client, 60, "PRIEST"
     ITEM_LEVEL = locale == "enUS" and "Item Level %d" or "物品等级 %d"
