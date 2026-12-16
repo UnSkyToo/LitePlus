@@ -3,6 +3,12 @@ local secret = {}
 local function noop() end
 function issecretvalue(value) return value == secret end
 function canaccesstable() return true end
+function canaccessallvalues(...)
+    for i = 1, select("#", ...) do
+        if select(i, ...) == secret then return false end
+    end
+    return true
+end
 function wipe(t) for key in pairs(t) do t[key] = nil end end
 function RegionalUniqueNamesEnabled() return true end
 function UnitClass() return "Warrior", "WARRIOR" end

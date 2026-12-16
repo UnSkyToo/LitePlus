@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Leveling zones** now shows three level ranges, local and in-progress work, and projected follow-ups. Recommendations favor zones where you can keep questing. Expand a zone to see worthwhile low-level prerequisites, including steps available after local turn-ins, and quests that start elsewhere. Shared follow-ups count once. Current, projected and ready-to-turn-in XP are shown separately.
 - **Auction Helper** now shows **Gear Finder** directly. **Scan prices** sits beside the last scan time inside the page, leaving the auction house title bar free for other addons.
 - **Gear Finder** keeps the full variant name in the list and searches by base name when you click a row. This helps find gear when a random prefix or suffix prevents a match in the Buy tab.
 - **Gear Finder** now includes general-purpose bag upgrades. Choose **Bags** in the slot filter to compare extra slots and hover to see the cost per extra slot.

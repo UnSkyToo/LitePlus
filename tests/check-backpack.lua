@@ -47,7 +47,6 @@ local combined, allowed, sortCalls, characterPanels = false, true, 0, {}
 SOUNDKIT = { IG_BACKPACK_OPEN = 1, IG_BACKPACK_CLOSE = 2 }
 function PlaySound() end
 function InCombatLockdown() return combat end
-function canaccessallvalues(...) for i=1,select("#",...) do if select(i,...) == secret then return false end end; return true end
 function GetLocale() return "enUS" end
 function GetMoney() return money end
 function UnitName() return "Test", "Surname" end

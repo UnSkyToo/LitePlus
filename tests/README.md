@@ -1,8 +1,10 @@
 # LitePlus regression checks
 
-Run each script from the repository root in a separate Lua 5.1 process. The scripts simulate the game client and use synthetic data. They do not read or write your WoW saved variables.
+Run each script from the repository root in a separate Lua 5.1 process. The scripts simulate the game client. They do not read or write your WoW saved variables.
 
 ```sh
+lua tests/check-leveling-zones.lua
+lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
 lua tests/check-auction-prices.lua
 lua tests/check-gear-finder.lua
@@ -10,7 +12,9 @@ lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
-These cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
+The leveling replay uses synthetic quests for eligibility, mixed faction masks, weights, chain cutoffs and score limits. It checks low-level steps after local hand-ins, alternating quest levels and shared follow-ups reached through separate branches. It then loads the bundled quests and runs the actual window with a simulated character, including Darkshore's #3524 hand-in, the current-zone badge, next-level preview, delayed names and rewards, and a collapsed log. Run both languages after changing window text.
+
+Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh.
 

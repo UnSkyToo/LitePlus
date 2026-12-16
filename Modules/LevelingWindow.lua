@@ -5,13 +5,13 @@ local module = { defaultEnabled = true }
 ns.LevelingWindow = module
 
 local events = CreateFrame("Frame")
-local options, button, panel, player, current, preview
+local options, button, panel, player, current, preview, hereCount
 local tipContents
 local selected, pinned, previewing, refreshTimer, textTimer, progressTicker
 local played = {}
 local requestedNames = {}
 local requestedRewards = {}
-local width, rowHeight, maxZones = 350, 25, 4
+local width, rowHeight, maxZones = 438, 25, 4
 local minBadgeDiameter = 16
 -- Button center as a fraction of UIParent, measured from the bottom left.
 local defaultButtonX, defaultButtonY = 0.02, 0.40
@@ -35,8 +35,12 @@ local function valueText(value, color, format)
     return color:WrapTextInColorCode(format and string.format(format, value) or tostring(value))
 end
 
-local function questDescription(id, ready)
-    local q = quests[id]
+local function followText(zone)
+    local count = zone.follow + zone.extra
+    return valueText(count, favorableColor, count > 0 and "+%d" or nil)
+end
+
+local function questTitle(id)
     local title = C_QuestLog.GetTitleForQuestID(id)
     if issecretvalue(title) then title = nil end
     if not title or title == "" then
@@ -46,54 +50,97 @@ local function questDescription(id, ready)
             C_QuestLog.RequestLoadQuestByID(id)
         end
     end
-    local status
-    if ready then
-        status = q.endMap and L.ZONE_READY or L.ZONE_READY_UNKNOWN
-    elseif player.log[id] then
-        status = L.ZONE_ACTIVE
-    elseif not q.startMap then
-        status = L.ZONE_PICKUP_UNKNOWN
-    elseif q.startMap ~= q.map then
-        status = string.format(L.ZONE_PICKUP_IN, mapName(q.startMap))
-    else
-        status = L.ZONE_AVAILABLE
-    end
-    local statusColor = ready and q.endMap and favorableColor or LIGHTGRAY_FONT_COLOR
-    return title .. "  " .. statusColor:WrapTextInColorCode(status)
+    return title
 end
 
-local function layoutDetails(contents, zone, count, spacing)
+local function pickupNote(id)
+    local maps = model.PickupMaps(id, player)
+    if #maps == 0 then return L.ZONE_PICKUP_UNKNOWN end
+    for i, map in ipairs(maps) do maps[i] = mapName(map) end
+    return string.format(L.ZONE_PICKUP_IN, table.concat(maps, L.ZONE_MAP_SEPARATOR))
+end
+
+local function layoutDetails(contents, zone, spacing, limit)
     model.SortDetails(zone)
     local previewLevel = previewing and player.level + 1
-    for i = 1, count do
-        local ready = i > #zone.todo
-        local id = zone.todo[i] or zone.ready[i - #zone.todo]
-        questRows.Set(contents, i, quests[id].lv, questDescription(id, ready), previewLevel)
+    local count = 0
+    local function add(id, status, color)
+        count = count + 1
+        if limit and count > limit then return end
+        local text = status
+        if id then
+            text = questTitle(id) .. "  " .. (color or LIGHTGRAY_FONT_COLOR):WrapTextInColorCode(status or pickupNote(id))
+        end
+        questRows.Set(contents, count, id and quests[id].lv, text, previewLevel)
+    end
+    if #zone.routes > 0 then
+        add(nil, L.ZONE_PREREQS)
+        for _, route in ipairs(zone.routes) do
+            for step, id in ipairs(route.ids) do
+                local status
+                if route.shared then
+                    status = string.format(L.ZONE_PREREQ_SHARED, questTitle(route.shared), route.count)
+                elseif step < #route.ids then
+                    status = string.format(L.ZONE_PREREQ_STEP, step, #route.ids)
+                else
+                    status = string.format(L.ZONE_PREREQ_GAIN, route.count)
+                end
+                if player.log[id] then
+                    status = L.ZONE_ACTIVE .. "  " .. status
+                elseif route.delayed == id then
+                    status = L.ZONE_PREREQ_LATER .. "  " .. status
+                end
+                add(id, status, favorableColor)
+            end
+        end
+        if zone.joint then add(nil, string.format(L.ZONE_PREREQ_JOINT, zone.joint)) end
+        if #zone.todo > 0 then add(nil, L.ZONE_TODO) end
+    end
+    for _, id in ipairs(zone.todo) do
+        add(id, player.log[id] and L.ZONE_ACTIVE or L.ZONE_AVAILABLE)
+    end
+    for _, id in ipairs(zone.ready) do
+        local known = quests[id].endMap
+        add(id, known and L.ZONE_READY or L.ZONE_READY_UNKNOWN, known and favorableColor)
+    end
+    if #zone.outside > 0 then
+        add(nil, L.ZONE_NOT_COUNTED)
+        for _, id in ipairs(zone.outside) do add(id) end
     end
     if count == 0 then
-        questRows.Set(contents, 1, nil, HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(L.ZONE_NO_TASKS))
-        count = 1
+        add(nil, HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(L.ZONE_NO_TASKS))
     end
-    questRows.Layout(contents, count, spacing, width - 56)
+    questRows.Layout(contents, limit and math.min(limit, count) or count, spacing, width - 56)
+    return limit and count > limit
 end
 
 local function hideTip(owner)
     if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
 end
 
+local function loadCurrent()
+    if player and not current then current = model.Compare(player, player.level) end
+end
+
+local function zoneName(zone)
+    local name = mapName(zone.map)
+    return #zone.todo == 0 and zone.bonus > 0 and string.format(L.ZONE_BACKUP, name) or name
+end
+
 local function showButtonTip()
+    loadCurrent()
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
     GameTooltip:SetText(L.LEVELING_ZONES)
     if not current then
         GameTooltip:AddLine(L.ZONE_LOADING)
-    elseif #current.ranked == 0 then
+    elseif #current.ranked == 0 and not current.backup then
         GameTooltip:AddLine(L.ZONE_NO_TASKS)
     else
-        for i = 1, math.min(2, #current.ranked) do
-            local zone = current.ranked[i]
+        for i = 1, math.min(2, #current.ranked + (current.backup and 1 or 0)) do
+            local zone = current.ranked[i] or current.backup
             local comparison = string.format(L.ZONE_COMPARE,
-                valueText(#zone.todo, NORMAL_FONT_COLOR), valueText(zone.easy, favorableColor))
-            GameTooltip:AddDoubleLine(mapName(zone.map), comparison, 1, 1, 1, 1, 1, 1)
+                valueText(#zone.todo, NORMAL_FONT_COLOR), followText(zone))
+            GameTooltip:AddDoubleLine(zoneName(zone), comparison, 1, 1, 1, 1, 1, 1)
         end
     end
     GameTooltip:AddLine(L.ZONE_BUTTON_HINT, 0.8, 0.8, 0.8, true)
@@ -106,11 +153,10 @@ local function showRowTip(row)
     GameTooltip:SetOwner(row, panel:GetCenter() < UIParent:GetWidth() / 2 and "ANCHOR_RIGHT" or "ANCHOR_LEFT")
     GameTooltip:ClearLines()
     GameTooltip:SetMinimumWidth(0)
-    GameTooltip:SetText(mapName(row.zone.map))
-    local total = #row.zone.todo + #row.zone.ready
-    layoutDetails(tipContents, row.zone, math.min(total, 5), GameTooltip:GetCustomLineSpacing() or 2)
+    GameTooltip:SetText(zoneName(row.zone))
+    local more = layoutDetails(tipContents, row.zone, GameTooltip:GetCustomLineSpacing() or 2, 5)
     GameTooltip_InsertFrame(GameTooltip, tipContents)
-    if total > 5 then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
+    if more then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
     GameTooltip:Show()
 end
 
@@ -137,18 +183,29 @@ local function readTurnInXP(id)
     end
 end
 
+local function baseXP(amount, known, total, format, unknown, maxXP)
+    if known == 0 and total > 0 then return LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(unknown) end
+    local text = string.format(format, valueText(amount, xpColor))
+    if maxXP then
+        text = text .. string.format(L.ZONE_PERCENT, valueText(100 * amount / maxXP, xpColor, "%.1f%%"))
+    end
+    if known < total then text = text .. string.format(L.ZONE_KNOWN, known, total) end
+    return text
+end
+
 local function updateStatus(zone)
-    local lines = { mapName(zone.map) }
+    local lines = { zoneName(zone) }
     local maxXP, xp = UnitXPMax("player"), UnitXP("player")
     local hasBar = canaccessallvalues(maxXP, xp) and maxXP and maxXP > 0 and xp and xp < maxXP
-    local work = string.format(L.ZONE_WORK_XP, valueText(zone.xp, xpColor))
-    if zone.xpKnown == 0 and #zone.todo > 0 then
-        work = LIGHTGRAY_FONT_COLOR:WrapTextInColorCode(L.ZONE_WORK_XP_UNKNOWN)
-    elseif hasBar then
-        work = work .. string.format(L.ZONE_PERCENT, valueText(100 * zone.xp / maxXP, xpColor, "%.1f%%"))
+    table.insert(lines, baseXP(zone.xp, zone.xpKnown, #zone.todo, L.ZONE_WORK_XP,
+        L.ZONE_WORK_XP_UNKNOWN, hasBar and maxXP))
+    local future = zone.follow + zone.extra
+    if future > 0 then
+        table.insert(lines, string.format(L.ZONE_FORECAST, valueText(future, favorableColor),
+            valueText(zone.follow, favorableColor), valueText(zone.extra, favorableColor)))
+        table.insert(lines, baseXP(zone.futureXP, zone.futureKnown, future,
+            L.ZONE_FUTURE_XP, L.ZONE_FUTURE_XP_UNKNOWN))
     end
-    if zone.xpKnown < #zone.todo then work = work .. string.format(L.ZONE_KNOWN, zone.xpKnown, #zone.todo) end
-    table.insert(lines, work)
     local count, known, readyXP = 0, 0, 0
     for _, id in ipairs(zone.ready) do
         if quests[id].endMap == zone.map then
@@ -227,15 +284,26 @@ local function updateProgress()
     panel:SetHeight(y + 11)
 end
 
+local function levelRange(low)
+    if not low or low < 0 then return "–" end
+    if low == 0 then return "1" end
+    return string.format(L.ZONE_RANGE, low, low + 1)
+end
+
 local function render()
     if not button then return end
-    local here = current and current.zones[player.map]
-    button.badge:SetText(here and #here.todo or "–")
+    local open = panel and panel:IsShown()
+    if open and not previewing then loadCurrent() end
+    if player and hereCount == nil then
+        local here = current and current.zones[player.map]
+        hereCount = here and #here.todo or model.CurrentCount(player)
+    end
+    button.badge:SetText(hereCount or "–")
     local diameter = math.max(minBadgeDiameter, math.ceil(button.badge:GetStringWidth()) + 6,
         math.ceil(button.badge:GetStringHeight()))
     button.badge:GetParent():SetSize(diameter, diameter)
     if GameTooltip:IsOwned(button) then showButtonTip() end
-    if not panel or not panel:IsShown() then return end
+    if not open then return end
 
     if previewing and not preview and player then preview = model.Compare(player, player.level + 1) end
     local data = previewing and preview or current
@@ -245,6 +313,9 @@ local function render()
     panel.switch:SetText(level and string.format(previewing and L.ZONE_BACK or L.ZONE_PREVIEW,
         previewing and level or level + 1) or "")
     panel.switch:SetShown(level ~= nil and level < GetMaxPlayerLevel())
+    for i, header in ipairs(panel.bandHeaders) do
+        header:SetText(levelRange(data and data.level - 3 + (i - 1) * 2))
+    end
 
     local shown, appended = {}, false
     if data then
@@ -253,6 +324,10 @@ local function render()
             local zone = data.ranked[i]
             shown[i] = zone
             if zone.map == player.map then includesCurrent = true end
+        end
+        if data.backup then
+            table.insert(shown, data.backup)
+            if data.backup.map == player.map then includesCurrent = true end
         end
         if not includesCurrent and player.map then
             appended = #shown > 0
@@ -273,9 +348,12 @@ local function render()
         row.zone = zone
         row:SetShown(zone ~= nil)
         if zone then
-            row.name:SetText((zone.map == player.map and star or "") .. mapName(zone.map))
+            row.name:SetText((zone.map == player.map and star or "") .. zoneName(zone))
+            for band, text in ipairs(row.bands) do
+                text:SetText(valueText(zone.bands[band], HIGHLIGHT_FONT_COLOR))
+            end
             row.count:SetText(valueText(#zone.todo, NORMAL_FONT_COLOR))
-            row.easy:SetText(valueText(zone.easy, favorableColor))
+            row.follow:SetText(followText(zone))
             row.selected:SetShown(zone.map == selected)
             if GameTooltip:IsOwned(row) then showRowTip(row) end
         end
@@ -286,7 +364,7 @@ local function render()
     panel.scroll:SetShown(pinned and selectedZone ~= nil)
     if pinned and selectedZone then
         panel.scroll:SetPoint("TOPLEFT", 16, -y - 5)
-        layoutDetails(panel.content, selectedZone, #selectedZone.todo + #selectedZone.ready, 4)
+        layoutDetails(panel.content, selectedZone, 4)
         local contentHeight = panel.content:GetHeight() + 5
         panel.content:SetHeight(contentHeight)
         local viewHeight = math.min(145, contentHeight)
@@ -338,26 +416,32 @@ local function createPanel()
         render()
     end)
 
-    local headerTop, columnGap = 44, 12
-    local function numericHeader(title, right)
+    local headerTop, columnGap = 44, 9
+    local right, headerHeight = width - 16, 0
+    local function numericHeader(title)
         local header = panel:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
         header:SetPoint("TOPRIGHT", panel, "TOPLEFT", right, -headerTop)
         header:SetWordWrap(false)
         header:SetText(title)
-        local columnWidth = math.max(40, math.ceil(header:GetStringWidth()))
-        return right - columnWidth, header:GetStringHeight()
+        local columnWidth = math.max(42, math.ceil(header:GetStringWidth()))
+        headerHeight = math.max(headerHeight, header:GetStringHeight())
+        right = right - columnWidth - columnGap
+        return header, right + columnGap - 10, columnWidth
     end
-    local easyRight = width - 16
-    local easyLeft, easyHeight = numericHeader(L.ZONE_EASY, easyRight)
-    local countRight = easyLeft - columnGap
-    local countLeft, countHeight = numericHeader(L.ZONE_TODO, countRight)
-    local nameWidth = countLeft - columnGap - 15
+    local _, followX, followWidth = numericHeader(L.ZONE_FOLLOW)
+    local _, countX, countWidth = numericHeader(L.ZONE_TODO)
+    panel.bandHeaders = {}
+    local bandX, bandWidth = {}, {}
+    for i = 3, 1, -1 do
+        panel.bandHeaders[i], bandX[i], bandWidth[i] = numericHeader(levelRange(58))
+    end
+    local nameWidth = right - 15
     local nameHeader = label(panel, "GameFontNormalSmall", 15, -headerTop, nameWidth)
     nameHeader:SetWordWrap(false)
     nameHeader:SetText(L.ZONE_MAP)
-    panel.rowsTop = headerTop + math.ceil(math.max(easyHeight, countHeight, nameHeader:GetStringHeight())) + 4
+    panel.rowsTop = headerTop + math.ceil(math.max(headerHeight, nameHeader:GetStringHeight())) + 4
     panel.rows = {}
-    for i = 1, maxZones + 1 do
+    for i = 1, maxZones + 2 do
         local row = CreateFrame("Button", nil, panel)
         panel.rows[i] = row
         row:SetSize(width - 20, rowHeight)
@@ -368,8 +452,12 @@ local function createPanel()
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         row.name = label(row, "GameFontHighlight", 5, -5, nameWidth)
         row.name:SetWordWrap(false)
-        row.count = label(row, "GameFontHighlight", countLeft - 10, -5, countRight - countLeft, "RIGHT")
-        row.easy = label(row, "GameFontHighlight", easyLeft - 10, -5, easyRight - easyLeft, "RIGHT")
+        row.bands = {}
+        for band = 1, 3 do
+            row.bands[band] = label(row, "GameFontHighlight", bandX[band], -5, bandWidth[band], "RIGHT")
+        end
+        row.count = label(row, "GameFontHighlight", countX, -5, countWidth, "RIGHT")
+        row.follow = label(row, "GameFontHighlight", followX, -5, followWidth, "RIGHT")
         row:SetScript("OnEnter", showRowTip)
         row:SetScript("OnLeave", hideTip)
         row:SetScript("OnHide", hideTip)
@@ -509,8 +597,7 @@ end
 local function refresh()
     refreshTimer = nil
     player = model.ReadPlayer()
-    current = player and model.Compare(player, player.level)
-    preview = nil
+    current, preview, hereCount = nil, nil, nil
     if not player or player.level >= GetMaxPlayerLevel() then previewing = false end
     render()
 end
@@ -573,7 +660,7 @@ local function applyEnabled()
         EventRegistry:UnregisterCallback("WorldMapOnHide", module)
         if refreshTimer then refreshTimer:Cancel() end
         if textTimer then textTimer:Cancel() end
-        refreshTimer, textTimer, player, current, preview = nil, nil, nil, nil, nil
+        refreshTimer, textTimer, player, current, preview, hereCount = nil, nil, nil, nil, nil, nil
         model.InvalidateLog()
         wipe(requestedNames)
         wipe(requestedRewards)
