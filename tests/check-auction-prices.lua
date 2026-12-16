@@ -1156,6 +1156,45 @@ do
     show(bonus)
     assert(rows[findRow("Auction")][2] == "900c", "the tooltip must use the bonus link's localized name")
 
+    -- A detail search can return a plain key even for a specific variant.
+    local vendorSnapshot = ns.AuctionPrices.GetVendorSnapshot()
+    local eagleKey = key(id)
+    eagleKey.itemSuffix = 81782
+    names[eagleKey.itemSuffix] = eagle
+    itemResults[id] = {
+        {itemKey=key(id), itemLink=bonus, quantity=1, buyoutAmount=400},
+        {itemKey=key(id), itemLink=bonus, quantity=1, buyoutAmount=650},
+        {itemKey=eagleKey, itemLink=plain, quantity=1, buyoutAmount=450},
+    }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key(id))
+    show(bonus)
+    assert(rows[findRow("Auction")][2] == "400c" and price(id,strength).price == 400
+        and price(id,eagle).price == 450, "use the full name from either side and the minimum for each variant")
+    assert(ns.AuctionPrices.GetGearSnapshot()==snapshot and ns.AuctionPrices.GetVendorSnapshot()==vendorSnapshot,
+        "search prices must not change either full-scan list")
+
+    itemResults[id] = {
+        {itemKey=eagleKey, itemLink=bonus, quantity=1, buyoutAmount=100},
+        {itemKey=key(id), itemLink=bonus, quantity=1, buyoutAmount=900},
+    }
+    fire("ITEM_SEARCH_RESULTS_ADDED", key(id))
+    assert(price(id,base).price==100 and price(id,strength).price==400 and price(id,eagle).price==450,
+        "conflicting detail names update only the base quote for this item")
+
+    local later = key(id)
+    later.itemSuffix = 81783
+    names[later.itemSuffix] = secret
+    itemResults[id] = {{itemKey=later,itemLink=bonus,quantity=1,buyoutAmount=350}}
+    local observed = time()
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key(id))
+    assert(price(id,base).price==350 and price(id,strength).price==400)
+    itemResults[id] = {}
+    advance(1)
+    names[later.itemSuffix] = base
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED",id)
+    assert(price(id,strength).price==350 and price(id,strength).updated==observed,
+        "a delayed key still uses its original search link and timestamp")
+
     local delayed = auction(id, nil, 1, 300, false)
     delayed.link = plain
     replicate = { delayed, replicate[1] }
@@ -1212,6 +1251,9 @@ do
     assert(price(6538, names[robe]).price == 450 and price(6538, "Robe of the Owl").price == 250
         and saved.auctionPrices.lastScanAttempt.status == "complete", "name-only and listing-only variants remain distinct")
     assert(price(6538, metadata[falcon].name).price == 600, "a base-only name must not hide a full GetItemInfo name")
+    itemResults[6538] = {{itemKey=key(6538),itemLink=falcon,quantity=1,buyoutAmount=420}}
+    fire("ITEM_SEARCH_RESULTS_UPDATED",key(6538))
+    assert(price(6538,metadata[falcon].name).price == 420, "detail links also use the full GetItemInfo name")
     RETRIEVING_ITEM_INFO = "Retrieving item information"
     replicate = { auction(6538, RETRIEVING_ITEM_INFO, 1, 50), auction(6538, names[robe], 1, 900) }
     replicate[2].link = robe

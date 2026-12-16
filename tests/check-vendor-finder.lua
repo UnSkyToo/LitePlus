@@ -49,14 +49,28 @@ function CreateFrame(_, name, parent)
 end
 function widget:CreateTexture() return CreateFrame(nil, nil, self) end
 widget.CreateFontString = widget.CreateTexture
+function CreateBaseTooltipInfo(getter, link)
+    assert(getter=="GetHyperlink")
+    return {link=link}
+end
 GameTooltip = {IsForbidden=function() return false end, Show=function() end}
-function GameTooltip:SetOwner(row) self.owner, self.lines = row, {} end
+function GameTooltip:SetOwner(row) self.owner, self.lines, self.info = row, {}, nil end
 function GameTooltip:IsOwned(row) return self.owner == row end
 function GameTooltip:Hide() self.owner = nil end
-function GameTooltip:SetHyperlink(link) self.link = link end
+function GameTooltip:ProcessInfo(info)
+    self.link, self.info, self.lines = info.link, info, {}
+    return true
+end
+function GameTooltip:RebuildFromTooltipInfo()
+    self:ProcessInfo(self.info)
+    if self.info.rebuildPostCall then self.info.rebuildPostCall(self) end
+end
 function GameTooltip:SetText(name) self.title = name end
 function GameTooltip:AddLine() end
-function GameTooltip:AddDoubleLine(label, value) self.lines[label] = value end
+function GameTooltip:AddDoubleLine(label, value)
+    assert(not self.lines[label], "duplicate detail line")
+    self.lines[label] = value
+end
 
 ns.AuctionPrices = {GetVendorSnapshot=function() return snapshot end}
 assert(loadfile("Locales.lua"))("LitePlus", ns)
@@ -103,6 +117,12 @@ finder.Refresh(true)
 rows[1].scripts.OnEnter(rows[1])
 assert(rows[1].buy.text == "600c …" and GameTooltip.lines[L.VENDOR_BUY] == "600c – 900c")
 assert(GameTooltip.lines[L.VENDOR_COUNT] == "100" and ui.hint.text:find(L.FINDER_SCANNING,1,true))
+for i=1,2 do
+    GameTooltip:RebuildFromTooltipInfo()
+    assert(GameTooltip.lines[L.VENDOR_COUNT]=="100" and GameTooltip.lines[L.VENDOR_COST]=="79000c"
+        and GameTooltip.lines[L.VENDOR_PROFIT]=="21000c" and GameTooltip.lines[L.VENDOR_RATE]=="26.58%",
+        "the offer details survive Shift press and release")
+end
 rows[1].buy.truncated = false
 finder.Refresh(false)
 rows[1].toggle:Click()
@@ -110,13 +130,21 @@ assert(rows[2].tier == ore.tiers[1] and rows[2].profit.text == "+8000c" and rows
 assert(ui.page.text == L.VENDOR_PAGE:format(1,1), "tier rows must not count as additional deals")
 assert(rows[5].offer == hide and ui.total.text == L.VENDOR_TOTAL:format(4,205) and ui.profit.text:find("37007c"))
 rows[2].scripts.OnEnter(rows[2])
+GameTooltip:RebuildFromTooltipInfo()
 assert(GameTooltip.link == ore.link and GameTooltip.lines[L.VENDOR_RATE] == "66.67%")
+assert(GameTooltip.lines[L.VENDOR_COUNT]=="20" and GameTooltip.lines[L.VENDOR_PROFIT]=="8000c")
+local oldTier = GameTooltip.info.rebuildPostCall
 rows[2]:Click()
 assert(search == ore.name)
 rows[5].toggle:Click()
 assert(not GameTooltip.owner and rows[2].offer == hide and rows[3].tier == hide.tiers[1])
+rows[2].scripts.OnEnter(rows[2])
+oldTier(GameTooltip)
+assert(GameTooltip.lines[L.VENDOR_COUNT]=="60", "reusing the row discards its old tier")
 rows[3].scripts.OnEnter(rows[3])
-assert(GameTooltip.title == hide.name)
+oldTier(GameTooltip)
+assert(GameTooltip.title == hide.name and GameTooltip.lines[L.VENDOR_COUNT]=="30",
+    "a prior tier must not write into a different row's tooltip")
 rows[2].toggle:Click()
 ui.sort:Click()
 assert(rows[1].offer == dust and rows[4].offer == ore and snapshot.rows[1] == ore)

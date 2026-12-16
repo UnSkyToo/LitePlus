@@ -28,23 +28,31 @@ local function hideTip(row)
 end
 
 local function showTip(row)
-    local offer = row.offer
+    local offer, tier = row.offer, row.tier
     if not offer or GameTooltip:IsForbidden() then return end
-    local entry = row.tier or offer
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+
+    local function addDetails(tooltip)
+        if not tooltip:IsOwned(row) or row.offer ~= offer or row.tier ~= tier then return end
+        local entry = tier or offer
+        tooltip:AddLine(" ")
+        tooltip:AddDoubleLine(L.VENDOR_BUY, buyout(offer, tier), 1, 0.82, 0, 1, 1, 1)
+        tooltip:AddDoubleLine(L.VENDOR_COUNT, tostring(entry.count), 1, 0.82, 0, 1, 1, 1)
+        tooltip:AddDoubleLine(L.VENDOR_COST, GetMoneyString(entry.cost, true), 1, 0.82, 0, 1, 1, 1)
+        tooltip:AddDoubleLine(L.VENDOR_PROFIT, GetMoneyString(entry.profit, true), 1, 0.82, 0, 0.25, 1, 0.25)
+        tooltip:AddDoubleLine(L.VENDOR_RATE, ("%.2f%%"):format(entry.profit * 100 / entry.cost), 1, 0.82, 0, 1, 1, 1)
+        tooltip:Show()
+    end
+
     if offer.link then
-        GameTooltip:SetHyperlink(offer.link)
+        local info = CreateBaseTooltipInfo("GetHyperlink", offer.link)
+        info.rebuildPostCall = addDetails
+        if GameTooltip:ProcessInfo(info) then addDetails(GameTooltip) end
     else
         GameTooltip:SetText(offer.name)
         GameTooltip:AddDoubleLine(L.VENDOR_SELL, GetMoneyString(offer.vendor, true), 1, 0.82, 0, 1, 1, 1)
+        addDetails(GameTooltip)
     end
-    GameTooltip:AddLine(" ")
-    GameTooltip:AddDoubleLine(L.VENDOR_BUY, buyout(offer, row.tier), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.VENDOR_COUNT, tostring(entry.count), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.VENDOR_COST, GetMoneyString(entry.cost, true), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L.VENDOR_PROFIT, GetMoneyString(entry.profit, true), 1, 0.82, 0, 0.25, 1, 0.25)
-    GameTooltip:AddDoubleLine(L.VENDOR_RATE, ("%.2f%%"):format(entry.profit * 100 / entry.cost), 1, 0.82, 0, 1, 1, 1)
-    GameTooltip:Show()
 end
 
 local function showRow(row, offer, tierIndex, first)

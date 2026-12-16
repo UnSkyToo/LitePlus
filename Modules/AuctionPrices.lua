@@ -55,6 +55,26 @@ function module.GearLinkName(base, link, infoName)
     return gearName(itemName(base), itemName(C_Item.GetItemNameByID(link)), itemName(infoName))
 end
 
+-- A full scan and an item search can both supply a plain name alongside
+-- a variant link, or vice versa. Only a matching link can be used for scoring.
+local function listingName(id, listing, link, ready)
+    local base = itemName(C_Item.GetItemNameByID(id))
+    local linked
+    if text(link) then
+        local linkedID = C_Item.GetItemInfoInstant(link)
+        if not number(linkedID) or linkedID ~= id then return end
+        linked = itemName(C_Item.GetItemNameByID(link))
+        if not linked or linked == base then
+            linked = itemName(C_Item.GetItemInfo(link)) or linked
+        end
+    end
+    local name = gearName(base, linked, itemName(listing))
+    if not name then return end
+    -- A plain link can acquire its variant when the listing finishes loading.
+    if (not linked or name == base) and (issecretvalue(ready) or ready ~= true) then return end
+    return name, linked == name and link or nil
+end
+
 -- Only the current character is identifiable from a full scan. An explicit
 -- realm on a listing takes precedence over a matching short name.
 local function playerNames()
@@ -258,20 +278,7 @@ local function readScanQuote(prices, index)
         end
         return
     end
-    local baseName = itemName(C_Item.GetItemNameByID(id))
-    local linked
-    local link = C_AuctionHouse.GetReplicateItemLink(index)
-    if text(link) then
-        local linkedID = C_Item.GetItemInfoInstant(link)
-        if not number(linkedID) or linkedID ~= id then return "item_name", id end
-        linked = itemName(C_Item.GetItemNameByID(link))
-        if not linked or linked == baseName then
-            linked = itemName(C_Item.GetItemInfo(link)) or linked
-        end
-    end
-    -- A plain link can acquire its variant when the listing finishes loading.
-    local name = gearName(baseName, linked, itemName(listing))
-    if (not linked or name == baseName) and (issecretvalue(ready) or ready ~= true) then return "item_name", id end
+    local name, link = listingName(id, listing, C_AuctionHouse.GetReplicateItemLink(index), ready)
     local key = variantKey(id, name)
     if not key then return "item_name", id end
     lowest(prices, key, price)
@@ -279,7 +286,7 @@ local function readScanQuote(prices, index)
     -- pricing even when its link would score the wrong random attributes.
     if not (gearListings or vendorListings) or ownListing(owner, fullName) then return end
     if vendorListings then
-        ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, linked == name and link or nil)
+        ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, link)
     end
     if gearListings and gear and quantity == 1 then
         local offer = gearListings[key]
@@ -287,7 +294,7 @@ local function readScanQuote(prices, index)
             offer = { id = id, name = name, price = price }
             gearListings[key] = offer
         end
-        if price == offer.price and linked == name then offer.link = link end
+        if price == offer.price and link then offer.link = link end
     end
 end
 
@@ -504,11 +511,13 @@ local function resolveObservation(batch, changed)
             local group = groups[id]
             if not group then group = { quotes = {}, prices = {} }; groups[id] = group end
             group.quotes[#group.quotes + 1] = quote
-            local key = variantKey(id, itemKeyName(quote.itemKey))
-            if key then
-                lowest(group.prices, key, quote.price)
-            else
+            local name = itemKeyName(quote.itemKey)
+            if not name then
                 group.missing = true
+            else
+                if quote.link then name = listingName(id, name, quote.link, true) end
+                if name then lowest(group.prices, variantKey(id, name), quote.price)
+                else group.conflict = true end
             end
         end
     end
@@ -516,18 +525,18 @@ local function resolveObservation(batch, changed)
     -- minima only when this response's entire itemID group is resolved, keeping
     -- its already-readable quotes for the eventual merge. Base prices stay immediate.
     for id, group in pairs(groups) do
-        if group.missing then
+        if group.missing and not group.conflict then
             local pending = pendingObservations[id] or {}
             pendingObservations[id] = pending
             pending[#pending + 1] = { quotes = group.quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
-        else
+        elseif not group.conflict then
             for key, value in pairs(group.prices) do prices[key] = value end
         end
     end
     if next(prices) then commit(batch, prices, changed) end
 end
 
-local function addQuote(quotes, itemKey, price)
+local function addQuote(quotes, itemKey, price, link)
     if not readable(itemKey) or not number(itemKey.itemID) or not number(price) or price <= 0 then return end
     local copy = { itemID = itemKey.itemID }
     for _, field in ipairs({ "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
@@ -536,7 +545,7 @@ local function addQuote(quotes, itemKey, price)
         copy[field] = value or 0
     end
     if copy.battlePetSpeciesID ~= 0 then return end
-    quotes[#quotes + 1] = { itemKey = copy, price = price }
+    quotes[#quotes + 1] = { itemKey = copy, price = price, link = text(link) and link or nil }
 end
 
 local function observe(quotes, changed)
@@ -587,7 +596,7 @@ local function observeItem(itemKey, changed)
         local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
         if readable(result) and number(result.quantity) and result.quantity > 0
             and number(result.buyoutAmount) and result.buyoutAmount > 0 then
-            addQuote(quotes, result.itemKey, result.buyoutAmount / result.quantity)
+            addQuote(quotes, result.itemKey, result.buyoutAmount / result.quantity, result.itemLink)
         end
     end
     observe(quotes, changed)
