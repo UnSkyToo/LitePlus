@@ -148,9 +148,17 @@ ui.reset:Click()
 snapshot = {rows={}, pending=2, partial=true, time=34}
 finder.Refresh(false)
 assert(ui.empty.text == L.VENDOR_PENDING:format(2) and ui.hint.text:find(L.VENDOR_PARTIAL,1,true))
+snapshot.pending = 0
+finder.Refresh(false, true)
+assert(ui.empty.visible and ui.empty.text == L.VENDOR_EMPTY, "the last pending item can be unprofitable")
 snapshot.rows[1], snapshot.pending = ore, 1
 finder.Refresh(false)
 rows[1].toggle:Click()
+rows[2].scripts.OnEnter(rows[2])
+snapshot.pending = 0
+finder.Refresh(false, true)
+assert(GameTooltip.owner == rows[2] and not ui.hint.text:find(L.VENDOR_PENDING:format(1),1,true),
+    "progress alone must not redraw the visible tier or dismiss its tooltip")
 snapshot.rows[2], snapshot.pending = hide, 0
 finder.Refresh(false)
 assert(rows[2].tier == ore.tiers[1] and ui.total.text == L.VENDOR_TOTAL:format(2,160))

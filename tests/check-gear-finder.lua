@@ -585,6 +585,30 @@ assert(panel.prev.enabled and panel.rows[1].offer.name==lastName, "returning fro
 ui.Hide()
 
 do
+    -- Browse stats are fetched in a second pass when returning from Buy.
+    local later = {}
+    for i=1,24 do later[i]=offer(8000+i,i*100,10,0,45) end
+    snapshot = {rows=later, time=62}
+    ui.Show(embedded)
+    panel.menus[1].options[L.FINDER_MODES.future]()
+    panel.menus[5].options[L.FINDER_STATS.str]()
+    drain()
+    panel.next.scripts.OnClick()
+    local first = panel.rows[1]
+    local name = first.offer.name
+    first.scripts.OnClick(first)
+    assert(query==name and not panel.visible)
+    ui.Show(embedded)
+    drain()
+    assert(panel.prev.enabled and panel.rows[1].offer.name==name, "loading stats must not overwrite page two")
+    panel.minimum:SetText("11"); drain()
+    assert(panel.empty.visible)
+    panel.reset.scripts.OnClick()
+    assert(not panel.prev.enabled and panel.rows[1].offer.name==later[1].name, "manual filters still reset the page")
+    ui.Hide()
+end
+
+do
     -- Opening recommendations and browsing prices skip higher-level stats.
     local current = offer(110,500,20,1)
     local upcoming = offer(111,250,12,9,45)

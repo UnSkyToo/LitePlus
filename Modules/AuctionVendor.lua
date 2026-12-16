@@ -17,6 +17,11 @@ local function readItem(row)
     return true
 end
 
+local function readCachedItem(row)
+    local cached = C_Item.IsItemDataCachedByID(row.id)
+    if not issecretvalue(cached) and cached then row.valid = readItem(row) end
+end
+
 -- Only called once a scan row has resolved. A retry for a missing gear name
 -- must never count the stack twice. Keep integer costs even for fractional units.
 function vendor.Add(book, id, count, cost, key, name, link)
@@ -27,8 +32,7 @@ function vendor.Add(book, id, count, cost, key, name, link)
     if not row then
         row = { id = id, name = name, link = link }
         book[key] = row
-        local cached = C_Item.IsItemDataCachedByID(id)
-        if not issecretvalue(cached) and cached then row.valid = readItem(row) end
+        readCachedItem(row)
     elseif link and not row.link then
         row.link = link
         row.valid = readItem(row)
@@ -69,6 +73,7 @@ local function publish(snapshot, row)
     row.count, row.cost, row.profit = count, cost, count * row.vendor - cost
     row.levels, row.valid, row.tiers = nil, nil, tiers
     snapshot.rows[#snapshot.rows + 1] = row
+    return true
 end
 
 function vendor.Finish(book, scan)
@@ -77,6 +82,8 @@ function vendor.Finish(book, scan)
     -- The price cache needs a proven minimum. Each resolved buyout here
     -- stands on its own, even when another listing for this ID was skipped.
     for _, row in pairs(book) do
+        -- Other listings can have loaded this item since its first appearance.
+        if row.valid == nil then readCachedItem(row) end
         if row.valid == nil then
             local group = snapshot.waiting[row.id]
             if not group then
@@ -103,7 +110,7 @@ function vendor.Stop()
     events:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     if job.timer then job.timer:Cancel() end
     if job.grace then job.grace:Cancel() end
-    if job.dirty then table.sort(job.snapshot.rows, moreProfit) end
+    if job.added then table.sort(job.snapshot.rows, moreProfit) end
     job = nil
 end
 
@@ -114,7 +121,7 @@ local function resolve(state, id)
     for index, row in pairs(group) do
         row.valid = readItem(row)
         if row.valid ~= nil then
-            publish(snapshot, row)
+            if publish(snapshot, row) then state.added = true end
             group[index] = nil
             state.dirty = true
         end
@@ -150,10 +157,11 @@ local function process()
     state.timer = nil
     local busy = #state.queue > 0 or next(state.ready)
     if state.dirty and (not busy or GetTime() >= state.nextUpdate) then
-        state.dirty = nil
+        local statusOnly = not state.added
+        state.dirty, state.added = nil, nil
         state.nextUpdate = GetTime() + 0.25
-        table.sort(snapshot.rows, moreProfit)
-        state.refresh()
+        if not statusOnly then table.sort(snapshot.rows, moreProfit) end
+        state.refresh(statusOnly)
     end
     if snapshot.pending == 0 then
         vendor.Stop()

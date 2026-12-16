@@ -63,7 +63,8 @@ end
 local function displayPage(number)
     local pages = math.max(1, math.ceil(#results / pageSize))
     page = math.max(1, math.min(pages, number))
-    if rows then pageByScan[snapshot] = page end
+    -- A stat filter can temporarily shrink the list while browse stats load.
+    if rows and (not pending or number <= pages) then pageByScan[snapshot] = page end
     window.prev:SetEnabled(page > 1)
     window.next:SetEnabled(page < pages)
     window.page:SetText(L.FINDER_PAGE:format(page, pages, #results))

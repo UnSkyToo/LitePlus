@@ -6,6 +6,8 @@
 - Added the level 60 Mount Hyjal quest **Skill Issue** to the leveling database. Its pickup location and XP reward are still unknown.
 - **Auction Helper** now groups **Gear Finder** and **Vendor Deals** in one auction house tab. **Scan prices** appears only on that tab. Switching tabs keeps the scan running.
 - **Vendor Deals** shows buyouts below vendor price, with quantities by price, total cost and estimated profit. Filter by profit, return or affordability, then click an item to check current listings.
+- Vendor Deals rechecks cached prices at the end of a scan and skips sorting and redrawing the list when a late price adds no deals.
+- Gear Finder restores your page after a search even when a stat filter needs to load item attributes.
 - Gear Finder keeps the most-used filters above the list. Expand **More filters** for the remaining options. The `/lpgear` command still works away from the auction house.
 - Updated quest pickup locations and removed nine quests that start only from items. Leveling recommendations now skip one more repeatable quest and three more dungeon quests.
 - Item tooltips and Gear Finder now use revised leveling weights for Stamina across 22 specs and Intellect in 16 of them. Healing profiles and level 60 PvE weights are unchanged.

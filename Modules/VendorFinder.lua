@@ -102,16 +102,14 @@ local function input(box)
     if value and value >= 0 and value < math.huge then return value end
 end
 
-local function filter(keepPage, toggled)
+local function filter(keepPage, toggled, statusOnly)
     if resetting or not window:IsShown() then return end
-    wipe(results)
     local snapshot, expanded = selection.snapshot, selection.expanded
     local min, rate = input(window.minimum), input(window.rate)
     local affordable = window.affordable:GetChecked()
     local money = affordable and GetMoney()
     local empty, status = L.VENDOR_EMPTY, ""
-    local count, types, cost, profit = 0, 0, 0, 0
-    local target = keepPage and page or 1
+    local rows
     if not snapshot then
         empty = scanning and L.FINDER_SCANNING or L.FINDER_FIRST
     elseif not min or not rate then
@@ -119,7 +117,22 @@ local function filter(keepPage, toggled)
     elseif affordable and (issecretvalue(money) or type(money) ~= "number" or money < 0) then
         empty = L.FINDER_MONEY_UNKNOWN
     else
-        local rows = snapshot.rows
+        rows = snapshot.rows
+        if snapshot.partial then status = "|cffffa040" .. L.VENDOR_PARTIAL .. "|r  " end
+        if (snapshot.pending or 0) > 0 then
+            empty = L.VENDOR_PENDING:format(snapshot.pending)
+            status = status .. empty .. "  "
+        end
+        if scanning then status = status .. L.FINDER_SCANNING end
+    end
+    window.hint:SetText(status ~= "" and status or L.VENDOR_SEARCH)
+    window.empty:SetText(empty)
+    if statusOnly then return end
+
+    wipe(results)
+    local count, types, cost, profit = 0, 0, 0, 0
+    local target = keepPage and page or 1
+    if rows then
         for i = 1, #rows do
             local offer = rows[ascending and #rows - i + 1 or i]
             if offer.profit / 100 >= min and offer.profit * 100 / offer.cost >= rate
@@ -137,15 +150,7 @@ local function filter(keepPage, toggled)
                 end
             end
         end
-        if snapshot.partial then status = "|cffffa040" .. L.VENDOR_PARTIAL .. "|r  " end
-        if (snapshot.pending or 0) > 0 then
-            empty = L.VENDOR_PENDING:format(snapshot.pending)
-            status = status .. empty .. "  "
-        end
-        if scanning then status = status .. L.FINDER_SCANNING end
     end
-    window.hint:SetText(status ~= "" and status or L.VENDOR_SEARCH)
-    window.empty:SetText(empty)
     window.empty:SetShown(types == 0)
     window.total:SetText(types > 0 and L.VENDOR_TOTAL:format(types, count) or "")
     window.cost:SetText(types > 0 and L.VENDOR_COST .. "  " .. GetMoneyString(cost, true) or "")
@@ -288,12 +293,12 @@ function finder.Hide()
     if window then window:Hide() end
 end
 
-function finder.Refresh(isScanning)
+function finder.Refresh(isScanning, statusOnly)
     scanning = isScanning
     if not window or not window:IsShown() then return end
     local current = prices.GetVendorSnapshot()
     local same = current and selection.snapshot == current
     if not same then selection.expanded = nil end
     selection.snapshot = current
-    filter(same)
+    filter(same, nil, same and statusOnly)
 end

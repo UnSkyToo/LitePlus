@@ -53,10 +53,12 @@ local function waitForName(state, id, index)
         itemEvents:RegisterEvent("ITEM_DATA_LOAD_RESULT")
         state.listening = true
     end
-    -- A waiting group can outlive its request when the cache changes mid-scan.
+    -- The auction link can lag behind a cached item. Share the same interval
+    -- for cache checks and requests across all listings of this ID.
     if state.requested[id] then return end
     state.requested[id] = GetTime()
-    C_Item.RequestLoadItemDataByID(id)
+    local cached = C_Item.IsItemDataCachedByID(id)
+    if issecretvalue(cached) or not cached then C_Item.RequestLoadItemDataByID(id) end
     if state.itemTimer then return end
     -- Retry by itemID independently of the listing queue. A common item can
     -- have thousands of listings ahead of another item that also needs data.

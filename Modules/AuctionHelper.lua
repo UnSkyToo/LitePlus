@@ -52,8 +52,8 @@ local function hideVendor()
     ns.VendorFinder.Hide()
 end
 
-local function refreshVendor()
-    ns.VendorFinder.Refresh(scanning)
+local function refreshVendor(statusOnly)
+    ns.VendorFinder.Refresh(scanning, statusOnly)
 end
 
 local function showPage()

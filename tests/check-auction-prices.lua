@@ -272,6 +272,21 @@ coldRow[1] = "Loaded large scan ore"
 advance(7)
 assert(price(7011, coldRow[1]) and price(7011, coldRow[1]).price == 101,
     "large pending queues drain in batches as soon as their names become readable")
+assert(not requests[7011], "a missing auction name alone must not request cached data")
+
+do
+    local cached, checks = C_Item.IsItemDataCachedByID, 0
+    C_Item.IsItemDataCachedByID = function(id) checks=checks+1; return cached(id) end
+    local armor = auction(7106,nil,1,211,false)
+    replicate = {armor,armor,armor}
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    C_Item.IsItemDataCachedByID = cached
+    assert(checks==1 and not requests[7106], "cached listings share a single check per ID")
+    armor[1] = "Cached armor"
+    fire("ITEM_DATA_LOAD_RESULT",7106,true)
+    advance(0.1)
+    assert(price(7106,"Cached armor").price==211, "cached listings still listen for late auction links")
+end
 
 local originalRequest = C_Item.RequestLoadItemDataByID
 local originalCached = C_Item.IsItemDataCachedByID
@@ -1881,6 +1896,37 @@ do
     prices.Initialize(data)
     assert(not prices.GetVendorFinder() and not prices.GetGearFinder() and prices.GetShowScanButton())
     realPrint("PASS: native helper tabs, shared scans, vendor tiers, variant retries, delayed prices, manual search, combat and cleanup")
+end
+
+do
+    -- Two IDs enter the cache during the scan. Only the third still needs loading.
+    local vendor, book = ns.AuctionVendor, {}
+    local win, loss, late = 600001, 600002, 600003
+    C_Item.IsItemDataCachedByID = function(id) return metadata[id] ~= nil end
+    for _,id in ipairs({win,loss,late}) do
+        vendor.Add(book,id,3,12)
+        vendor.Add(book,id,2,14)
+    end
+    metadata[win],metadata[loss] = {name="Win",vendor=7},{name="Loss",vendor=2}
+    local snap = vendor.Finish(book,{market="test",stamp=time(),skipped=0})
+    assert(snap.pending==1 and snap.waiting[late] and not snap.waiting[loss] and not snap.waiting[win])
+    assert(#snap.rows==1 and snap.rows[1].count==3 and snap.rows[1].profit==9 and #snap.rows[1].tiers==1)
+    assert(not requests[win] and not requests[loss] and not requests[late])
+
+    local sort, sorts, progress = table.sort, 0
+    table.sort = function(rows, ...)
+        if rows==snap.rows then sorts=sorts+1 end
+        return sort(rows,...)
+    end
+    vendor.Load(snap,function(statusOnly) progress=statusOnly end)
+    advance(0.1)
+    metadata[late]={name="Break even",vendor=4}
+    fire("ITEM_DATA_LOAD_RESULT",late,true)
+    advance(0.1)
+    table.sort=sort
+    assert(snap.pending==0 and #snap.rows==1 and sorts==0 and progress,
+        "an unprofitable item only changes the loading status")
+    realPrint("PASS: mid-scan vendor cache hits and unchanged list order on late unprofitable items")
 end
 
 do
