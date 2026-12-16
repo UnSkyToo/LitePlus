@@ -1,9 +1,13 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.5.1
 
-- Suspended Vendor Deals because merchants can refuse items with a listed sell price. The page, its setting and offer collection are disabled. If you still use 0.5.0, turn off **Enable auction house Vendor Deals** under **Item tooltips**.
-- Tooltips no longer add a vendor amount when the native sell line is absent. Blinding Powder and bag items flagged as having no value despite a listed price show **Not accepted**.
+### Hotfix for Vendor Deals
+
+**If you're still on 0.5.0, avoid buying items based on Vendor Deals estimates.** Merchants can refuse items such as Blinding Powder even when the game reports a sell price. Until you update, go to **Settings → AddOns → LitePlus → Item tooltips** and uncheck **Enable auction house Vendor Deals**.
+
+- LitePlus 0.5.1 suspends **Vendor Deals** automatically, even if you previously enabled it. The tab and its setting are hidden, and LitePlus stops collecting resale offers. Price scans and **Gear Finder** remain available.
+- LitePlus now shows a vendor amount only when the game's tooltip includes a readable sell price. Blinding Powder and bag items marked as having no value despite a positive listed price show **Not accepted**.
 
 ## 0.5.0
 
