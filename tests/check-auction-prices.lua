@@ -38,8 +38,12 @@ local function fire(event, ...)
     end
     mock.fire(event, ...)
 end
-local function key(id) return { itemID = id, itemLevel = 0, itemSuffix = 0, battlePetSpeciesID = 0 } end
+local function key(id, level, suffix)
+    assert(not issecretvalue(id) and not issecretvalue(level) and not issecretvalue(suffix))
+    return { itemID = id, itemLevel = level or 0, itemSuffix = suffix or 0, battlePetSpeciesID = 0 }
+end
 C_AuctionHouse = {
+    MakeItemKey = key,
     IsThrottledMessageSystemReady = function() return true end,
     ReplicateItems = function() replicateCalls = replicateCalls + 1 end,
     GetNumReplicateItems = function() return #replicate end,
@@ -149,6 +153,24 @@ names[1] = "Ore"
 browse = { { itemKey = key(1), minPrice = 30, totalQuantity = 50 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
 assert(price(1, "Ore").price == 30, "native browsing refreshes price")
+do
+    -- Optional fields use MakeItemKey's defaults. Reject unreadable fields
+    -- and pet listings before passing arguments to the client.
+    local make, calls = C_AuctionHouse.MakeItemKey, 0
+    C_AuctionHouse.MakeItemKey = function(...)
+        calls = calls + 1
+        return make(...)
+    end
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {
+        {itemKey={itemID=1}, minPrice=30, totalQuantity=1},
+        {itemKey={itemID=1,itemLevel=secret}, minPrice=1, totalQuantity=1},
+        {itemKey={itemID=1,itemSuffix=false}, minPrice=1, totalQuantity=1},
+        {itemKey={itemID=1,itemLevel=-1}, minPrice=1, totalQuantity=1},
+        {itemKey={itemID=1,battlePetSpeciesID=42}, minPrice=1, totalQuantity=1},
+    })
+    C_AuctionHouse.MakeItemKey = make
+    assert(calls==1 and price(1,"Ore").price==30)
+end
 commodities[1] = { { quantity = 3, unitPrice = 40 }, { quantity = 10, unitPrice = 35 } }
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 1); advance(0.2)
 assert(price(1, "Ore").price == 35, "commodity search minimum ignores sort order")
@@ -1095,6 +1117,44 @@ do
 
     -- A detail search can return a plain key even for a specific variant.
     local vendorSnapshot = ns.AuctionPrices.GetVendorSnapshot()
+    local slow = "item:8178:delayed"
+    for _, mixed in ipairs({false,true}) do
+        local old = price(id,strength)
+        names[slow], metadata[slow] = mixed and base or nil, nil
+        itemResults[id] = {{itemKey=key(id),itemLink=slow,quantity=1,buyoutAmount=400}}
+        if mixed then
+            itemResults[id][2] = {itemKey=key(id),itemLink=bonus,quantity=1,buyoutAmount=750}
+        end
+        local stamp = time()
+        fire("ITEM_SEARCH_RESULTS_UPDATED",key(id))
+        assert(price(id,base).price==400 and price(id,strength)==old,
+            "the base updates immediately but a partial variant minimum must wait")
+        itemResults[id] = {}
+        if not mixed then fire("ITEM_KEY_ITEM_INFO_RECEIVED",id) end
+        advance(1)
+        metadata[slow] = {name=strength}
+        fire("ITEM_DATA_LOAD_RESULT",id,false)
+        assert(price(id,strength)==old, "an unsuccessful load must not release a pending group")
+        if mixed then fire("ITEM_KEY_ITEM_INFO_RECEIVED",id)
+        else fire("ITEM_DATA_LOAD_RESULT",id,true) end
+        show(bonus)
+        assert(rows[findRow("Auction")][2]=="400c" and price(id,strength).updated==stamp,
+            "a delayed search link must contribute to the original variant minimum")
+        assert(ns.AuctionPrices.GetGearSnapshot()==snapshot and ns.AuctionPrices.GetVendorSnapshot()==vendorSnapshot)
+    end
+
+    -- A newer response in the same second keeps priority over an older link.
+    metadata[slow] = nil
+    itemResults[id] = {{itemKey=key(id),itemLink=slow,quantity=1,buyoutAmount=100}}
+    fire("ITEM_SEARCH_RESULTS_UPDATED",key(id))
+    itemResults[id] = {{itemKey=key(id),itemLink=bonus,quantity=1,buyoutAmount=600}}
+    fire("ITEM_SEARCH_RESULTS_UPDATED",key(id))
+    metadata[slow] = {name=strength}
+    fire("ITEM_DATA_LOAD_RESULT",id,true)
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED",id)
+    assert(price(id,strength).price==600 and price(id,base).price==600)
+    realPrint("PASS: delayed search links, grouped variant minima, timestamps and newer quotes")
+
     local eagleKey = key(id)
     eagleKey.itemSuffix = 81782
     names[eagleKey.itemSuffix] = eagle

@@ -67,7 +67,7 @@ local function primaryItem(tooltip, data)
         local level, suffix = keyArgs[2], keyArgs[3]
         if pricesActive and not issecretvalue(level) and type(level) == "number" and level >= 0
             and not issecretvalue(suffix) and type(suffix) == "number" and suffix >= 0 then
-            item.auctionKey = { itemID = id, itemLevel = level, itemSuffix = suffix, battlePetSpeciesID = 0 }
+            item.auctionKey = C_AuctionHouse.MakeItemKey(id, level, suffix)
         end
     end
     local cached = C_Item.IsItemDataCachedByID(link)

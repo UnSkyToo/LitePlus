@@ -55,23 +55,27 @@ function module.GearLinkName(base, link, infoName)
     return gearName(itemName(base), itemName(C_Item.GetItemNameByID(link)), itemName(infoName))
 end
 
--- A full scan and an item search can both supply a plain name alongside
--- a variant link, or vice versa. Only a matching link can be used for scoring.
-local function listingName(id, listing, link, ready)
+-- Only replicate rows carry a completion flag. A search must wait for
+-- the link's own data. Return nil for pending names and false for conflicts.
+local function listingName(id, listing, link, scanReady)
     local base = itemName(C_Item.GetItemNameByID(id))
     local linked
     if text(link) then
         local linkedID = C_Item.GetItemInfoInstant(link)
-        if not number(linkedID) or linkedID ~= id then return end
+        if not number(linkedID) or linkedID == 0 then return end
+        if linkedID ~= id then return false end
         linked = itemName(C_Item.GetItemNameByID(link))
         if not linked or linked == base then
-            linked = itemName(C_Item.GetItemInfo(link)) or linked
+            local full = itemName(C_Item.GetItemInfo(link))
+            if not full and scanReady == nil then return end
+            linked = full or linked
         end
     end
     local name = gearName(base, linked, itemName(listing))
+    if not name and base and linked then return false end
     if not name then return end
     -- A plain link can acquire its variant when the listing finishes loading.
-    if (not linked or name == base) and (issecretvalue(ready) or ready ~= true) then return end
+    if scanReady == false and (not linked or name == base) then return end
     return name, linked == name and link or nil
 end
 
@@ -278,7 +282,8 @@ local function readScanQuote(prices, index)
         end
         return
     end
-    local name, link = listingName(id, listing, C_AuctionHouse.GetReplicateItemLink(index), ready)
+    local name, link = listingName(id, listing, C_AuctionHouse.GetReplicateItemLink(index),
+        not issecretvalue(ready) and ready == true)
     local key = variantKey(id, name)
     if not key then return "item_name", id end
     lowest(prices, key, price)
@@ -512,12 +517,13 @@ local function resolveObservation(batch, changed)
             if not group then group = { quotes = {}, prices = {} }; groups[id] = group end
             group.quotes[#group.quotes + 1] = quote
             local name = itemKeyName(quote.itemKey)
-            if not name then
+            if name and quote.link then name = listingName(id, name, quote.link) end
+            if name == nil then
                 group.missing = true
+            elseif name == false then
+                group.conflict = true
             else
-                if quote.link then name = listingName(id, name, quote.link, true) end
-                if name then lowest(group.prices, variantKey(id, name), quote.price)
-                else group.conflict = true end
+                lowest(group.prices, variantKey(id, name), quote.price)
             end
         end
     end
@@ -526,6 +532,7 @@ local function resolveObservation(batch, changed)
     -- its already-readable quotes for the eventual merge. Base prices stay immediate.
     for id, group in pairs(groups) do
         if group.missing and not group.conflict then
+            if not next(pendingObservations) then events:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
             local pending = pendingObservations[id] or {}
             pendingObservations[id] = pending
             pending[#pending + 1] = { quotes = group.quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
@@ -538,13 +545,11 @@ end
 
 local function addQuote(quotes, itemKey, price, link)
     if not readable(itemKey) or not number(itemKey.itemID) or not number(price) or price <= 0 then return end
-    local copy = { itemID = itemKey.itemID }
-    for _, field in ipairs({ "itemLevel", "itemSuffix", "battlePetSpeciesID" }) do
-        local value = itemKey[field]
-        if issecretvalue(value) or (value ~= nil and not number(value)) then return end
-        copy[field] = value or 0
-    end
-    if copy.battlePetSpeciesID ~= 0 then return end
+    local level, suffix, pet = itemKey.itemLevel, itemKey.itemSuffix, itemKey.battlePetSpeciesID
+    if issecretvalue(level) or issecretvalue(suffix) or issecretvalue(pet) then return end
+    if (level ~= nil and not number(level)) or (suffix ~= nil and not number(suffix))
+        or (pet ~= nil and pet ~= 0) then return end
+    local copy = C_AuctionHouse.MakeItemKey(itemKey.itemID, level, suffix)
     quotes[#quotes + 1] = { itemKey = copy, price = price, link = text(link) and link or nil }
 end
 
@@ -606,6 +611,7 @@ local function closeAuctionHouse()
     opened = false
     pendingReply = nil
     wipe(pendingObservations)
+    events:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pendingCommodities)
     scanner.Cancel()
     -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
@@ -614,7 +620,7 @@ local function closeAuctionHouse()
     refreshHelper()
 end
 
-events:SetScript("OnEvent", function(_, event, arg)
+events:SetScript("OnEvent", function(_, event, arg, success)
     if event == "PLAYER_ENTERING_WORLD" then
         closeAuctionHouse()
         selectMarket()
@@ -633,6 +639,12 @@ events:SetScript("OnEvent", function(_, event, arg)
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         readScanResults()
     elseif opened and marketKey then
+        local pending
+        if event == "ITEM_DATA_LOAD_RESULT" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
+            if event == "ITEM_DATA_LOAD_RESULT" and (issecretvalue(success) or success ~= true) then return end
+            pending = number(arg) and pendingObservations[arg]
+            if not pending then return end
+        end
         -- A single event can complete several batches. Notify the UI after all writes.
         local changed = {}
         -- Copy observed quotes before another search or closing the AH can clear
@@ -641,12 +653,10 @@ events:SetScript("OnEvent", function(_, event, arg)
             observeBrowse(C_AuctionHouse.GetBrowseResults(), changed)
         elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
             observeBrowse(arg, changed)
-        elseif event == "ITEM_KEY_ITEM_INFO_RECEIVED" and number(arg) then
-            local pending = pendingObservations[arg]
+        elseif pending then
             pendingObservations[arg] = nil
-            if pending then
-                for _, batch in ipairs(pending) do resolveObservation(batch, changed) end
-            end
+            for _, batch in ipairs(pending) do resolveObservation(batch, changed) end
+            if not next(pendingObservations) then events:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
         elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
             observeCommodity(arg, false, changed)
         elseif event == "COMMODITY_SEARCH_RESULTS_ADDED" then
