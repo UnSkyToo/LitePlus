@@ -60,13 +60,17 @@ end
 local function playerNames()
     local names = {}
     local name, realm = (UnitFullName or UnitName)("player")
-    if not text(name) then return names end
-    names[name:lower()] = true
-    if not text(realm) then realm = GetRealmName() end
-    if text(realm) then
-        names[(name .. "-" .. realm):lower()] = true
-        names[(name .. "-" .. realm:gsub("[%s%-]", "")):lower()] = true
+    if not UnitFullName or not text(realm) then realm = GetRealmName() end
+    local function add(alias)
+        if not text(alias) then return end
+        names[alias:lower()] = true
+        if text(realm) then
+            names[(alias .. "-" .. realm):lower()] = true
+            names[(alias .. "-" .. realm:gsub("[%s%-]", "")):lower()] = true
+        end
     end
+    add(name)
+    add(ns.GetPlayerName())
     return names
 end
 

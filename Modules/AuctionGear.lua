@@ -58,8 +58,7 @@ function gear.PreferredSpec(labels)
     end
 end
 
--- Some training and profession requirements only appear in red in the
--- native tooltip. Check both columns below the quality-colored item name.
+-- Some requirements have only a color to indicate whether they are met.
 local function red(text, color)
     if issecretvalue(text) or issecretvalue(color) then return nil end
     if not text or text == "" or not color then return false end
@@ -79,12 +78,22 @@ local function wearable(id, link)
     if not issecretvalue(tip) and not tip then return nil, id end
     if not readable(tip) or not readable(tip.lines) then return end
     if #tip.lines < 2 then return nil, id end
+    local types = Enum.TooltipDataLineType
     for i = 2, #tip.lines do
         local line = tip.lines[i]
-        if not readable(line) then return end
-        local left, right = red(line.leftText, line.leftColor), red(line.rightText, line.rightColor)
-        if left == nil or right == nil then return end
-        if left or right then return false end
+        if not readable(line) or issecretvalue(line.type) then return end
+        local checkColor = line.type == types.UsageRequirement
+        if line.type == types.EquipSlot then
+            local validType, validSlot = line.isValidItemType, line.isValidInvSlot
+            if issecretvalue(validType) or issecretvalue(validSlot) then return end
+            if validType == false or validSlot == false then return false end
+            checkColor = validType == nil or validSlot == nil
+        end
+        if checkColor then
+            local left, right = red(line.leftText, line.leftColor), red(line.rightText, line.rightColor)
+            if left == nil or right == nil then return end
+            if left or right then return false end
+        end
     end
     return true
 end

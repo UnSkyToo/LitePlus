@@ -26,17 +26,25 @@ local function showTip(button)
     local row = button.offer
     if not row or GameTooltip:IsForbidden() then return end
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-    if row.link then
-        GameTooltip:SetHyperlink(row.link)
-    else
+    if not row.link then
         GameTooltip:SetText(row.name)
         GameTooltip:AddLine(L.FINDER_NO_LINK, 1, 0.82, 0, true)
+        GameTooltip:Show()
+        return
     end
-    if row.alternative then
-        GameTooltip:AddLine(L.FINDER_BAG_HINT:format(row.alternative), 1, 0.82, 0, true)
+
+    -- Keep the hints below the item details when Shift or item data rebuilds the tooltip.
+    local function addHints(tooltip)
+        if not tooltip:IsOwned(button) or button.offer ~= row then return end
+        if row.alternative then
+            tooltip:AddLine(L.FINDER_BAG_HINT:format(row.alternative), 1, 0.82, 0, true)
+        end
+        if row.best or row.value then tooltip:AddLine(L.FINDER_PICKS_HINT, 0.8, 0.8, 0.8, true) end
+        tooltip:Show()
     end
-    if row.best or row.value then GameTooltip:AddLine(L.FINDER_PICKS_HINT, 0.8, 0.8, 0.8, true) end
-    GameTooltip:Show()
+    local info = CreateBaseTooltipInfo("GetHyperlink", row.link)
+    info.rebuildPostCall = addHints
+    if GameTooltip:ProcessInfo(info) then addHints(GameTooltip) end
 end
 
 local function search(button)

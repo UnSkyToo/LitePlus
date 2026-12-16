@@ -16,7 +16,9 @@ function wipe(t) for k in pairs(t) do t[k] = nil end end
 function date() return "01-01 12:00" end
 function debugprofilestop() return 0 end
 local method = { Single = 0, WithBothHands = 1, WithBagMainHandItem = 2, WithBagOffHandItem = 3 }
+local lineType = { None = 0, EquipSlot = 21, UsageRequirement = 43 }
 Enum = { BagIndex = { Backpack = 0, Bag_1 = 1, Bag_2 = 2, Bag_3 = 3, Bag_4 = 4, ReagentBag = 5, Keyring = -1 },
+    TooltipDataLineType = lineType,
     ItemClass = { Weapon = 2, Armor = 4 }, ItemWeaponSubclass = { Wand = 19 }, TooltipComparisonMethod = method }
 -- A short event batch can run before an older, longer fallback timer.
 local now = 0
@@ -141,9 +143,12 @@ C_Item = {
     RequestLoadItemDataByID = function(ref) loads[ref] = (loads[ref] or 0) + 1 end,
 }
 C_PlayerInfo = { CanUseItem = function(id) return id ~= 7 end }
+local red = {GetRGB = function() return 1, 0.1, 0.1 end}
+local tooltipLines = {
+    ["item:8"] = {type=lineType.UsageRequirement, leftColor=red, leftText="Requires training"},
+}
 C_TooltipInfo = { GetHyperlink = function(link)
-    local restriction = link == "item:8" and {GetRGB = function() return 1, 0.1, 0.1 end} or nil
-    return {lines = { {}, {rightColor = restriction, rightText = "Armor"} }}
+    return {lines = { {}, tooltipLines[link] or {type=lineType.EquipSlot, isValidItemType=true, isValidInvSlot=true} }}
 end }
 local old = offer(100, 0, 10, 10)
 C_TooltipComparison = {GetItemComparisonInfo = function(input)
@@ -217,6 +222,22 @@ assert(#gear.Filter(evaluated, {mode="future", spec=1, minLevel=36, maxLevel=38}
 assert(#gear.Filter(evaluated, {mode="all", spec=1, quality=3})==1)
 assert(#gear.Filter(evaluated, {mode="all", spec=1, name="armor ["})==0)
 assert(#gear.Filter(evaluated, {mode="usable", spec=1})==4, "exclude class, red requirements, level and unconfirmed rolls")
+do
+    local item = offer(301,100,20,0)
+    local function usable(line)
+        tooltipLines[item.link] = line
+        local result
+        gear.Evaluate({rows={item}}, "WARRIOR", level, noop, function(rows) result=rows[1] end)
+        drain()
+        return result.usable
+    end
+    assert(usable({type=lineType.None, leftText="Other text", leftColor=red}))
+    assert(usable({type=lineType.EquipSlot, isValidItemType=true, isValidInvSlot=true, rightText="Armor", rightColor=red}))
+    assert(usable({type=lineType.EquipSlot, isValidItemType=false, isValidInvSlot=true})==false)
+    assert(usable({type=lineType.EquipSlot, isValidItemType=true, isValidInvSlot=false})==false)
+    assert(usable({type=lineType.EquipSlot, rightText="Armor", rightColor=red})==false)
+    assert(usable({type=lineType.EquipSlot, isValidItemType=secret})==nil)
+end
 do
     local function score(list, playerLevel)
         local output
@@ -706,6 +727,25 @@ do
     local first = panel.rows[1].offer
     assert(first.name==better.name and first.gain==10 and first.percent==20 and first.alternative==spare.name)
     assert(panel.rows[2].offer.name==staff.name and not panel.rows[3].offer)
+    do
+        local oldTip, oldInfo = GameTooltip, CreateBaseTooltipInfo
+        local button = panel.rows[1]
+        function CreateBaseTooltipInfo(getter, link)
+            assert(getter=="GetHyperlink" and link==first.link)
+            return {}
+        end
+        GameTooltip = { IsForbidden=function() return false end, Show=noop }
+        function GameTooltip:SetOwner(owner) self.owner=owner end
+        function GameTooltip:IsOwned(owner) return owner==self.owner end
+        function GameTooltip:ProcessInfo(info) self.info, self.lines=info, {}; return true end
+        function GameTooltip:AddLine(text) table.insert(self.lines, text) end
+        button.scripts.OnEnter(button)
+        assert(#GameTooltip.lines==2)
+        GameTooltip:ProcessInfo(GameTooltip.info)
+        GameTooltip.info.rebuildPostCall(GameTooltip)
+        assert(GameTooltip.lines[1]==L.FINDER_BAG_HINT:format(spare.name) and GameTooltip.lines[2]==L.FINDER_PICKS_HINT)
+        GameTooltip, CreateBaseTooltipInfo = oldTip, oldInfo
+    end
     panel.menus[1].options[L.FINDER_MODES.all]()
     assert(panel.rows[2].offer.gain==-5 and panel.rows[2].pick.text==L.FINDER_OWNED)
     panel.menus[2].options[L.GEAR_SPECS.fury]()

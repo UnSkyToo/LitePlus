@@ -19,6 +19,8 @@ function GetLocale() return locale end
 function GetCurrentRegion() return 1 end
 function GetRealmName() return "" end
 function UnitFullName() return "Seller", "Test Realm" end
+function UnitName() return "Seller", "Oak" end
+NameUtil = { GetFullNameWithoutRealm = function(name, surname) return name .. " " .. surname end }
 function UnitFactionGroup() return faction end
 function RegionalUniqueNamesEnabled() return true end
 function InCombatLockdown() return combat end
@@ -1246,6 +1248,14 @@ do
         assert(offers[8501] == 900 and not offers[8502] and offers[8503] == 80)
         assert(price(8501, "Cloak").price == 500 and price(8502, "Belt").price == 50)
     end
+    -- Keep another realm's auction even when the character's full name matches.
+    local ownFull = auction(8501, "Cloak", 1, 400)
+    ownFull[14], ownFull[15] = "Seller", "Seller Oak"
+    own[15], rival[15] = "Seller Oak-TestRealm", "Seller Oak-Elsewhere"
+    replicate = {ownFull, own, rival}
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    local gearRows = ns.AuctionPrices.GetGearSnapshot().rows
+    assert(#gearRows==1 and gearRows[1].price==900 and price(8501, "Cloak").price==400)
     realPrint("PASS: localized variants, plain sample links, restricted keys, conflicting names and incomplete metadata")
 end
 
