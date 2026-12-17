@@ -33,9 +33,8 @@ local function showTooltipRows(pin, count)
     -- Blizzard's quest areas yield while another frame owns GameTooltip.
     GameTooltip:SetOwner(pin, "ANCHOR_RIGHT")
     GameTooltip:ClearLines()
-    questRows.Layout(contents, count, GameTooltip:GetCustomLineSpacing() or 2)
     GameTooltip:SetMinimumWidth(0)
-    GameTooltip_InsertFrame(GameTooltip, contents)
+    questRows.AddToTooltip(contents, count)
     GameTooltip:Show()
 end
 

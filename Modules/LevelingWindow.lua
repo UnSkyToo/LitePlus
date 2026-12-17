@@ -60,7 +60,7 @@ local function pickupNote(id)
     return string.format(L.ZONE_PICKUP_IN, table.concat(maps, L.ZONE_MAP_SEPARATOR))
 end
 
-local function layoutDetails(contents, zone, spacing, limit)
+local function fillDetails(contents, zone, limit)
     model.SortDetails(zone)
     local previewLevel = previewing and player.level + 1
     local count = 0
@@ -110,8 +110,8 @@ local function layoutDetails(contents, zone, spacing, limit)
     if count == 0 then
         add(nil, HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(L.ZONE_NO_TASKS))
     end
-    questRows.Layout(contents, limit and math.min(limit, count) or count, spacing, width - 56)
-    return limit and count > limit
+    if limit and count > limit then return limit, true end
+    return count
 end
 
 local function hideTip(owner)
@@ -154,8 +154,8 @@ local function showRowTip(row)
     GameTooltip:ClearLines()
     GameTooltip:SetMinimumWidth(0)
     GameTooltip:SetText(zoneName(row.zone))
-    local more = layoutDetails(tipContents, row.zone, GameTooltip:GetCustomLineSpacing() or 2, 5)
-    GameTooltip_InsertFrame(GameTooltip, tipContents)
+    local count, more = fillDetails(tipContents, row.zone, 5)
+    questRows.AddToTooltip(tipContents, count, width - 56)
     if more then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
     GameTooltip:Show()
 end
@@ -361,11 +361,15 @@ local function render()
     panel.currentDivider:SetShown(appended)
     if appended then panel.currentDivider:SetPoint("TOPLEFT", panel.rows[#shown], "TOPLEFT", 0, 0) end
     local y = panel.rowsTop + 2 + #shown * rowHeight
-    panel.scroll:SetShown(pinned and selectedZone ~= nil)
+    local contentHeight
     if pinned and selectedZone then
         panel.scroll:SetPoint("TOPLEFT", 16, -y - 5)
-        layoutDetails(panel.content, selectedZone, 4)
-        local contentHeight = panel.content:GetHeight() + 5
+        local count = fillDetails(panel.content, selectedZone)
+        contentHeight = questRows.Layout(panel.content, count, 4, width - 56)
+    end
+    panel.scroll:SetShown(contentHeight ~= nil)
+    if contentHeight then
+        contentHeight = contentHeight + 5
         panel.content:SetHeight(contentHeight)
         local viewHeight = math.min(145, contentHeight)
         panel.scroll:SetHeight(viewHeight)
@@ -462,7 +466,7 @@ local function createPanel()
         row:SetScript("OnLeave", hideTip)
         row:SetScript("OnHide", hideTip)
         row:SetScript("OnClick", function(self)
-            pinned = selected ~= self.zone.map or not pinned
+            pinned = selected ~= self.zone.map or not panel.scroll:IsShown()
             selected = self.zone.map
             hideTip(self)
             panel.scroll:SetVerticalScroll(0)

@@ -258,6 +258,7 @@ methods.GetHighlightTexture = methods.CreateTexture
 function methods:GetCenter() return 100, 350 end
 function methods:GetWidth() return self.width or 1000 end
 function methods:GetHeight() return self.height or 800 end
+function methods:GetSize() return self:GetWidth(), self:GetHeight() end
 function methods:SetHeight(h) self.height = h end
 function methods:SetPoint(...) self.point = { ... } end
 function methods:GetPoint()
@@ -269,14 +270,22 @@ function methods:GetStringWidth() return #self.text * 6 end
 methods.GetUnboundedStringWidth = methods.GetStringWidth
 function methods:GetStringHeight() return 12 end
 function methods:GetCustomLineSpacing() return 2 end
+function methods:GetMinimumWidth() return 0 end
 function methods:IsOwned(owner) return self.owner == owner end
-function methods:SetOwner(owner) self.owner = owner; self:ClearLines() end
+function methods:SetOwner(owner)
+    if self.inserted then self.inserted:Hide() end
+    self.owner, self.inserted = owner, nil
+    self:ClearLines()
+end
 function CreateColor() return { WrapTextInColorCode = function(_, s) return s end } end
 LIGHTGRAY_FONT_COLOR, NORMAL_FONT_COLOR, HIGHLIGHT_FONT_COLOR = CreateColor(), CreateColor(), CreateColor()
 UIParent = CreateFrame("Frame")
 GameTooltip = CreateFrame("GameTooltip")
 GameTooltip:SetScript("OnHide", function(self) self.owner = nil end)
-GameTooltip_InsertFrame = noop
+function GameTooltip_InsertFrame(tooltip, contents)
+    tooltip.inserted = contents
+    contents:Show()
+end
 EventUtil = { ContinueOnPlayerLogin = function(f) f() end }
 EventRegistry = { RegisterCallback = noop, UnregisterCallback = noop }
 function GetLocale() return arg[1] or "zhCN" end
@@ -354,6 +363,7 @@ local function details(text)
     end
 end
 local function status(text) return panel.status.text:find(text, 1, true) end
+local function restricted() return secret end
 local dark = row(1439)
 assert(compares == 1 and dark.count.text == actual and panel.bandHeaders[1].text == "13–14")
 assert(tonumber(dark.bands[1].text) + tonumber(dark.bands[2].text) + tonumber(dark.bands[3].text) == tonumber(actual))
@@ -367,12 +377,35 @@ click(panel.switch)
 assert(compares == 2 and panel.bandHeaders[3].text == "18–19" and button.badge.text == actual)
 assert(details("Quest3524") and row(1439).zone.extra > 0)
 click(panel.switch)
-click(row(1432))
+local loch = row(1432)
+loch.scripts.OnEnter(loch)
+local preview = assert(GameTooltip.inserted)
+preview.rows[2].title.GetUnboundedStringWidth = restricted
+loch.scripts.OnEnter(loch)
+assert(not GameTooltip.inserted and not preview:IsShown())
+assert(#GameTooltip.lines == 6 and GameTooltip.lines[1][1] == ns.L.ZONE_PREREQS)
+assert(GameTooltip.lines[6][1] == ns.L.ZONE_CLICK_ALL)
+preview.rows[2].title.GetUnboundedStringWidth = nil
+loch.scripts.OnLeave(loch)
+click(loch)
 assert(details(ns.L.ZONE_PREREQS) and details(string.format(ns.L.ZONE_QUEST_ID, 224)))
+local function reopenWithRestrictedHeight()
+    click(loch)
+    assert(not panel.scroll:IsShown())
+    local title = panel.content.rows[2].title
+    title.GetStringHeight = restricted
+    click(loch)
+    title.GetStringHeight = nil
+    assert(not panel.scroll:IsShown())
+end
+reopenWithRestrictedHeight()
+click(loch)
+assert(panel.scroll:IsShown(), "one click should reopen the list before the next refresh")
+reopenWithRestrictedHeight()
 titles[224] = "Loaded"
 emit("QUEST_DATA_LOAD_RESULT", 224, true)
 emit("PLAYER_XP_UPDATE")
-assert(compares == 2 and details("Loaded"))
+assert(compares == 2 and panel.scroll:IsShown() and details("Loaded"))
 active, collapsed = { 224 }, true
 mock.fire("QUEST_ACCEPTED", 1, 224)
 emit("QUEST_LOG_UPDATE")
@@ -414,4 +447,54 @@ ns.LevelingWindow.SetEnabled(false)
 local before = compares
 emit("QUEST_LOG_UPDATE")
 assert(not button:IsShown() and not panel:IsShown() and compares == before)
+
+-- Hover a pin before its level loads. A refresh can return secret dimensions
+-- even for the plain level label on the reused tooltip.
+methods.SetClipsChildren, methods.SetMouseClickEnabled = noop, noop
+methods.IsVisible = methods.IsShown
+function InCombatLockdown() return false end
+WorldMapFrame = { ScrollContainer = CreateFrame("Frame"), OnMapChanged = noop }
+function WorldMapFrame:GetMapID() return zone end
+function WorldMapFrame:GetCanvas() return self.ScrollContainer end
+level = 10
+ns.QuestPickups[zone] = { { 50, 50, 109 } }
+local loadedLevel, requested
+function C_QuestLog.GetQuestDifficultyLevel() return loadedLevel end
+function C_QuestLog.RequestLoadQuestByID(id) requested = id end
+function GetQuestDifficultyColor() return { r = 0.2, g = 1, b = 0.3 } end
+load(ns, "Modules/QuestPins")
+ns.QuestPins.Initialize({})
+clock.advance(0)
+local pin = findFrame("quests")
+function pin:IsMouseOver() return true end
+pin.scripts.OnEnter(pin)
+local contents = assert(GameTooltip.inserted)
+local first = contents.rows[1]
+assert(requested == 109 and first.title.text == "Quest109")
+loadedLevel = 10
+local function checkFallback(widget, method)
+    widget[method] = restricted
+    mock.fire("QUEST_DATA_LOAD_RESULT", requested, true)
+    widget[method] = nil
+    assert(GameTooltip:IsOwned(pin) and not GameTooltip.inserted and not contents:IsShown())
+    local line = GameTooltip.lines[1]
+    assert(#GameTooltip.lines == 1 and line[1] == "[10] Quest109")
+    assert(line[2] == 0.2 and line[3] == 1 and line[4] == 0.3)
+end
+checkFallback(first.level, "GetStringWidth")
+checkFallback(first.title, "GetStringWidth")
+checkFallback(first.level, "GetStringHeight")
+checkFallback(first.title, "GetStringHeight")
+checkFallback(GameTooltip, "GetCustomLineSpacing")
+checkFallback(GameTooltip, "GetWidth")
+checkFallback(GameTooltip, "GetMinimumWidth")
+checkFallback(contents, "GetHeight")
+checkFallback(contents, "GetWidth")
+mock.fire("QUEST_DATA_LOAD_RESULT", requested, true)
+assert(GameTooltip.inserted == contents and contents:IsShown() and #GameTooltip.lines == 0)
+assert(first.level.text == "[10]" and first.title.text == " Quest109" and first.title.point[4] == 24)
+pin.scripts.OnLeave(pin)
+mock.fire("QUEST_DATA_LOAD_RESULT", requested, true)
+assert(not GameTooltip:IsShown())
+ns.QuestPins.SetEnabled(false)
 print("Leveling zones and window passed (" .. GetLocale() .. ")")

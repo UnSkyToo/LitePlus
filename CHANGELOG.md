@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Fixed a Lua error when quest data finished loading while you hovered over a map marker. Map markers and leveling zone previews use standard tooltip lines when the game restricts text measurements.
+
 ## 0.5.2
 
 ### Leveling zones
