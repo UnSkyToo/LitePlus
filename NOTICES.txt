@@ -7,7 +7,7 @@ original LitePlus code, including the offline conversion scripts, under the
 MIT terms reproduced in section 1. Third-party material retains its
 respective copyrights, notices and applicable terms.
 
-UnSkyToo modified the quest database on 2026-12-16. LitePlus selected
+UnSkyToo modified the quest database on 2026-12-18. LitePlus selected
 Forever leveling quests, converted area and eligibility IDs, reconciled
 quest chains and experience rewards, derived pickup and turn-in regions,
 and indexed NPC and world object pickup coordinates by regional map.
@@ -73,7 +73,7 @@ SOFTWARE.
 2. QuestieDB
 ============
 
-Source: https://github.com/Questie/QuestieDB/tree/766b8de76b3c678417b0cdcc86e498171992a7e0
+Source: https://github.com/Questie/QuestieDB/tree/d878530d1ccbbe1a7f01022f3b7b67075cdf6534
 QuestieDB supplies Forever quest records, regional mappings, eligibility
 conditions, corrections, and observed or estimated base XP. The upstream
 statement below includes qualifications about historical contributions.
@@ -195,7 +195,7 @@ The following contributors have agreed to put their individual contributions und
 4. All The Things (ATT)
 =======================
 
-Source: https://github.com/ATTWoWAddon/AllTheThings/tree/0ec0c2ce2e453b141269327e23f3d57a4fe4d84e
+Source: https://github.com/ATTWoWAddon/AllTheThings/tree/a56ca0499d3f5bd290efcb738b5cd65ac3940977
 ATT's Camelot quest categories supply zone and faction context, targets and
 access conditions. Regional map IDs are from the WoW Forever client UiMap
 table (build 1.60.1.71427, wago.tools export distributed with ATT).
