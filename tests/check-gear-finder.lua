@@ -99,7 +99,7 @@ ns.GearWeights = {WARRIOR = {
     {name="fury", [4]={agi=1}, [5]={str=2}, [6]={agi=1}, [7]={str=2}},
     {name="protection", [4]={str=1,agi=1}, [5]={str=1}, [6]={str=1}, [7]={str=1}},
 }}
-for _, path in ipairs({"Core", "Locales", "Modules/AuctionPrices", "Modules/AuctionHelper",
+for _, path in ipairs({"Core", "Locales", "Data/VendorRejections", "Modules/AuctionPrices", "Modules/AuctionHelper",
     "Modules/GearScore", "Modules/AuctionGear", "Modules/GearFinder"}) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end

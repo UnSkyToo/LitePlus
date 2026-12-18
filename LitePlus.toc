@@ -11,6 +11,7 @@ Locales.lua
 Data\Quests.lua
 Data\GearWeights.lua
 Data\GearSets.lua
+Data\VendorRejections.lua
 Modules\MovableBags.lua
 Modules\BackpackLayout.lua
 Modules\Backpack.lua

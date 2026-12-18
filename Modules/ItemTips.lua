@@ -176,7 +176,7 @@ local function readPrices(tooltip, item)
     item.shift = IsShiftKeyDown()
     local count, noValue = stackInfo(tooltip, item.shift)
     item.count = count
-    item.rejected = ns.AuctionPrices.IsVendorRejected(id) or (noValue and type(vendor) == "number" and vendor > 0)
+    item.rejected = noValue or ns.AuctionPrices.IsVendorRejected(id)
     if not item.rejected then item.vendor = vendor end
     item.canAuction = binding == Enum.ItemBind.None or binding == Enum.ItemBind.OnEquip or binding == Enum.ItemBind.OnUse
     if item.canAuction then

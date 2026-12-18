@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Expanded the **Not accepted** tooltip warning to 465 item IDs and bag slots marked as having no value. Auction quotes remain visible for auctionable items. Vendor Deals stays disabled.
 - Fixed a Lua error when quest data finished loading while you hovered over a map marker. Map markers and leveling zone previews use standard tooltip lines when the game restricts text measurements.
 
 ## 0.5.2

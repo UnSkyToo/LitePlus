@@ -46,7 +46,7 @@ local L = {
     ITEM_TIPS = "显示物品等级与装备评分",
     ITEM_TIPS_HINT = "显示物品等级和各专精的换装评分变化。评分计入换装时获得或失去的已知静态套装属性。1–59 级使用练级权重，60 级使用 PvE 权重。",
     AUCTION_PRICES = "显示拍卖行价格",
-    AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。",
+    AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。未标注「不收购」的物品也可能被商人拒收。",
     SHOW_AUCTION_SCAN_BUTTON = "显示拍卖行扫描按钮",
     AUCTION_SCAN_BUTTON_HINT = "在「拍卖助手」页内右上角显示「扫描价格」。隐藏后仍会更新价格。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
     AUCTION_HELPER = "拍卖助手",
@@ -256,7 +256,7 @@ if locale == "enUS" or locale == "enGB" then
     L.ITEM_TIPS = "Show item levels and gear scores"
     L.ITEM_TIPS_HINT = "Show item level and the score change for each talent tree, including known static set bonuses gained or lost. Scores use leveling weights at levels 1–59 and PvE weights at level 60."
     L.AUCTION_PRICES = "Show auction prices"
-    L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records."
+    L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records. Vendors can still refuse items that lack the \"Not accepted\" warning."
     L.SHOW_AUCTION_SCAN_BUTTON = "Show auction house scan button"
     L.AUCTION_SCAN_BUTTON_HINT = "Show Scan prices at the top right of the Auction Helper tab. Prices still update when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
     L.AUCTION_HELPER = "Auction Helper"

@@ -215,9 +215,8 @@ function module.SetGearFinder(enabled)
     refreshHelper()
 end
 
--- Forever reports 125 copper for Blinding Powder even when merchants refuse it.
 function module.IsVendorRejected(id)
-    return id == 5530
+    return number(id) and ns.VendorRejections[id] == true
 end
 
 -- Vendor Deals is suspended in the TOC. Ignore saved opt-ins without erasing them.

@@ -114,6 +114,7 @@ ns.AuctionHelper = {
 }
 assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
+assert(loadfile("Data/VendorRejections.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
 ns.AuctionPrices.CreateScanButton(AuctionHouseFrame)
@@ -859,6 +860,48 @@ do
     afterItem(GameTooltip,tooltipData)
     assert(rows[2][1]=="Auction" and rows[2][2]=="120c", "a missing native sell line cannot create a price")
     realPrint("PASS: refused Blinding Powder, no-value bag slots and missing native sell lines")
+end
+do
+    local rejected = ns.AuctionPrices.IsVendorRejected
+    for _, id in ipairs({10940, 17771, 264011, 264160, 19019, 6947, 6950, 226374, 234444, 281300, 8067}) do
+        assert(rejected(id), "missing vendor rejection for item " .. id)
+    end
+    for _, id in ipairs({2589, 2770, 264010, 264161, 8068, secret}) do
+        assert(not rejected(id), "unlisted or restricted IDs must not match")
+    end
+
+    -- Same name and price, but only the supplied potion carries NO_VENDOR_VALUE.
+    metadata["item:118"] = {name="Minor Healing Potion", vendor=5}
+    metadata["item:287966"] = {name="Minor Healing Potion", vendor=5, binding=1}
+    show("item:118")
+    assert(rows[2][2]=="5c" and rows[3][1]=="Auction")
+    show("item:287966")
+    assert(#rows==2 and rows[2][2]==ns.L.AUCTION_REJECTED)
+
+    metadata["item:17771"] = {name="Elementium Bar",vendor=100000}
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", {{itemKey=key(17771),minPrice=200,totalQuantity=20}})
+    shift=true
+    show("item:17771",true)
+    assert(rows[2][2]==ns.L.AUCTION_REJECTED and rows[3][2]=="4000c")
+    shift=false
+
+    -- No numeric price or sell line is required for a known refusal.
+    local function noSellLine(id, bag)
+        local link="item:"..id
+        metadata[link]={name="Shot",vendor=0}
+        rows={}
+        tooltipData={type=0,hyperlink=link,id=id,lines={{type=Enum.TooltipDataLineType.ItemName}}}
+        tooltipInfo={getterName=bag and "GetBagItem" or "GetHyperlink",
+            getterArgs=bag and {0,1} or {link},tooltipData=tooltipData}
+        afterItem(GameTooltip,tooltipData)
+        return rows[2][2]==ns.L.AUCTION_REJECTED
+    end
+    assert(noSellLine(8067) and not noSellLine(8068), "a zero price alone proves nothing")
+    local getBag=C_Container.GetContainerItemInfo
+    C_Container.GetContainerItemInfo=function() return {hasNoValue=true} end
+    assert(noSellLine(8068,true) and not noSellLine(8068), "a bag flag is local to its slot")
+    C_Container.GetContainerItemInfo=getBag
+    realPrint("PASS: vendor rejection IDs, same-name items, zero prices and Shift auction estimates")
 end
 do
     -- The following vendor checks explicitly load dormant code outside the TOC.
