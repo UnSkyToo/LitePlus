@@ -1,23 +1,27 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.6.0
 
-- Added **Shopping List** to Auction Helper. Save one-time and restock targets for each character, set a price limit and estimate the cost of filling shortages from recorded listings. Use **Remove** beside **Details** to remove a target or a specific crafting plan.
-- Added **Add to List** in the profession window. Compare buying and making a fixed batch, switch between them and combine shared materials across plans.
-- Added **Bag Valuation** to Auction Helper. Check the estimated value of auctionable items left after reservations and right-click to change the quantity to keep. Both new pages are enabled by default and require auction prices.
-- Added manual **Refresh list** and **Refresh value** buttons. Check price tiers for shortages and crafting plans or update minimum prices for auctionable surplus during the full scan cooldown. Gear Finder keeps its full scan snapshot.
-- Fixed understated prices when a detailed auction search groups several items at the same buyout. Incomplete price data now leaves the previous reference quote intact.
-- Added **Show profession crafting costs** under **Item tooltips**. Hover over a crafting result or a material you can make to compare its auction price with the cost of making it. A green hint reminds you to hold Shift for materials and batch totals. This setting is on by default and requires auction prices.
-- Fixed auction stack totals sometimes displaying one copper too little. Auction and crafting prices below one copper now show **<1** with the copper icon.
-- Added **Unified bank** under **Bags and bank**, enabled by default. The personal bank now has a movable window matching the unified backpack, with folding profession and ammunition sections. It uses Blizzard's search, sorting, purchase confirmation and bag slots. Changes to the setting apply on the next visit outside combat.
-- The unified bank shows a lock for every unpurchased bag slot. Click any lock to buy the next slot at the price shown beside the row.
-- Reduced duplicate updates in the unified backpack and bank. When the backpack layout stays the same, routine item changes refresh only the affected bags. Bank-only item changes skip the backpack.
-- Fixed occupied backpack slots appearing empty while item details loaded. Bank icons regain their normal brightness when a cooldown ends or the item changes.
-- Delayed bank purchases and bag capacity changes now load in the same window. Fixed bank slots staying hidden when a layout check coincided with the last retry.
-- Fixed the unified bank staying open when another panel replaced it. Bank slot prices now refresh even when the number of slots stays the same.
-- Map markers and leveling recommendations now check for Neutral or higher reputation with Timbermaw Hold on 16 Azshara quests. Updated quest chain requirements and filled in missing pickup and turn-in regions.
-- Expanded the **Not accepted** tooltip warning to 465 item IDs and bag slots marked as having no value. Auction quotes remain visible for auctionable items. Vendor Deals stays disabled.
-- Fixed a Lua error when quest data finished loading while you hovered over a map marker. Map markers and leveling zone previews use standard tooltip lines when the game restricts text measurements.
+### Unified bank
+
+- Your personal bank now opens in a separate, movable window with search, sorting, and collapsible sections for profession and ammunition bags. **Unified bank** is on by default under **Settings → AddOns → LitePlus → Bags and bank**. Changes take effect on your next bank visit outside combat.
+- Outside combat, click any lock in the bottom row to open Blizzard's purchase dialog for the next bank bag slot. The dialog closes if the price or slot changes or you enter combat.
+- Fixed delayed slot updates, stale cooldown shading, and cases where the bank stayed open after another panel replaced it. Routine item changes now refresh only the affected bags.
+
+### Shopping List, crafting plans, and Bag Valuation
+
+- In **Auction Helper → Shopping List**, set one-time purchases, restock targets, and price limits per character. LitePlus deducts items in your bags and estimates the cost of shortages using recorded quantities at each price. If you enter purchases under **Pending**, clear that count when you collect them.
+- In your profession window, hover over a recipe result or a material you can craft to compare making it with buying it. Hold **Shift** for material quantities, costs, and batch totals.
+- Click **Add to List** on a learned recipe with fixed materials and output. Switch between **Craft** and **Buy** to compare batch costs. Plans share ingredients, so the same stock counts only once.
+- **Bag Valuation** estimates the value of auctionable surplus after reserving items for your shopping targets and crafting plans. Right-click an item to change how many to keep. Estimates exclude fees and deposits.
+- During the full scan cooldown, use **Refresh list** to check shortages and crafting costs or **Refresh value** to update prices for surplus items. Both pages and profession cost tooltips are enabled by default and require **Show auction prices**.
+
+### Prices and quests
+
+- Fixed understated auction prices for grouped buyouts and a rounding error that could lower stack totals by one copper. Prices below one copper now show `<1` beside the copper icon. Incomplete search results preserve the previous quote.
+- The **Not accepted** vendor warning now covers 465 item IDs and bag slots flagged as having no value. **Vendor Deals** remains suspended.
+- Updated quest prerequisites and pickup and turn-in locations. Map markers and leveling recommendations now check for Neutral or higher reputation with Timbermaw Hold on 16 Azshara quests.
+- Fixed a Lua error when quest data arrived while hovering over a map marker. Markers and leveling previews now use standard tooltip lines when the game restricts text measurements.
 
 ## 0.5.2
 
