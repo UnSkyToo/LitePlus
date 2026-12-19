@@ -2,6 +2,7 @@ local mock = { frames = {}, methods = {}, initiallyShown = true }
 local methods = mock.methods
 
 function methods:SetScript(event, fn) self.scripts[event] = fn end
+function methods:GetScript(event) return self.scripts[event] end
 function methods:HookScript(event, fn)
     local old = self.scripts[event]
     self.scripts[event] = function(...)
@@ -10,6 +11,9 @@ function methods:HookScript(event, fn)
     end
 end
 function methods:RegisterEvent(event) self.events[event] = true end
+function methods:IsEventRegistered(event) return self.events[event] == true end
+function methods:HasAccessConstraints() return false end
+function methods:HasAnyForbiddenAspects() return false end
 methods.RegisterUnitEvent = methods.RegisterEvent
 function methods:UnregisterEvent(event) self.events[event] = nil end
 function methods:UnregisterAllEvents() wipe(self.events) end

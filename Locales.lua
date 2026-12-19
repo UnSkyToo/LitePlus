@@ -13,6 +13,8 @@ local L = {
     BACKPACK_PREVIEW = "整合背包",
     BACKPACK_PREVIEW_HINT = "通过常规背包按键、背包按钮或 /lpbags 打开。通用背包合并在上方，材料包、专业包和弹药包按类型分组，钥匙在最下方。底部图标可展开或收起分区，拖动标题可保存位置。战斗中的开关更改会在脱离战斗后生效。",
     OPEN_BACKPACK_PREVIEW = "打开背包",
+    UNIFIED_BANK = "整合银行",
+    UNIFIED_BANK_HINT = "将个人银行的所有格子合并到一个可滚动的窗口中，底部图标可展开或收起专业包和弹药包。保留原生搜索、整理、购买包位和换包功能。战斗中的开关更改会在脱离战斗后生效。",
     BACKPACK_TITLE = "%s的背包",
     BACKPACK_SORT = "整理背包",
     BACKPACK_CURRENCIES = "货币",
@@ -223,6 +225,8 @@ if locale == "enUS" or locale == "enGB" then
     L.BACKPACK_PREVIEW = "Unified backpack"
     L.BACKPACK_PREVIEW_HINT = "Open with the usual bag keys, bag buttons or /lpbags. General bags share the top grid; reagent, profession and ammunition bags are grouped by type, with keys last. Bottom icons toggle sections, and dragging the title saves the position. Changes to the main toggle during combat apply after combat ends."
     L.OPEN_BACKPACK_PREVIEW = "Open backpack"
+    L.UNIFIED_BANK = "Unified bank"
+    L.UNIFIED_BANK_HINT = "Show all personal bank slots in one scrollable grid. Use the bottom icons to expand or collapse profession and ammunition bags. Keep Blizzard's search, sorting, bag purchases and bag swaps. Changes during combat apply after combat ends."
     L.BACKPACK_TITLE = "%s's Bags"
     L.BACKPACK_SORT = "Sort bags"
     L.BACKPACK_CURRENCIES = "Currencies"

@@ -23,12 +23,7 @@ local special = {
     keyring = { name = L.BACKPACK_KEYRING, atlas = "greatVault-keyHole_line", color = { 0.85, 0.70, 0.17 } },
 }
 
-local function bagKind(bag)
-    if bag == Enum.BagIndex.Backpack then return 0 end
-    if bag == Enum.BagIndex.Keyring then return "keyring" end
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if issecretvalue(slot) or not slot then return end
-    local id = GetInventoryItemID("player", slot)
+function layout.ClassifyBag(bag, id)
     if issecretvalue(id) or not id then return end
     local _, _, _, _, icon, class, subclass = C_Item.GetItemInfoInstant(id)
     if issecretvalue(class) or issecretvalue(subclass) or issecretvalue(icon) then return end
@@ -37,6 +32,15 @@ local function bagKind(bag)
     local kind = bag == Enum.BagIndex.ReagentBag and "reagentBag" or 0
     if class == Enum.ItemClass.Quiver then kind = "quiver"
     elseif class == Enum.ItemClass.Container and special[subclass] then kind = subclass end
+    return kind, id, icon
+end
+
+local function bagKind(bag)
+    if bag == Enum.BagIndex.Backpack then return 0 end
+    if bag == Enum.BagIndex.Keyring then return "keyring" end
+    local slot = C_Container.ContainerIDToInventoryID(bag)
+    if issecretvalue(slot) or not slot then return end
+    local kind, id, icon = layout.ClassifyBag(bag, GetInventoryItemID("player", slot))
     return kind, id, slot, icon
 end
 
@@ -73,9 +77,9 @@ function layout.Read(snapshot)
     return state
 end
 
-function layout.Arrange(state, collapsed)
+function layout.Arrange(state, collapsed, order)
     local groups, byKind = {}, {}
-    for _, bag in ipairs(bags) do
+    for _, bag in ipairs(order or bags) do
         local count, kind = state[bag].count, state[bag].kind
         if count > 0 then
             local group = byKind[kind]
@@ -88,7 +92,7 @@ function layout.Arrange(state, collapsed)
         end
     end
 
-    local height, buttonX = 0, 52
+    local height, buttonX = 0, 0
     for _, group in ipairs(groups) do
         if group.key ~= 0 then
             group.buttonX = buttonX

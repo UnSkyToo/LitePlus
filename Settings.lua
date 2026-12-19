@@ -127,6 +127,11 @@ function ns.RegisterSettings()
     layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(preview, L.OPEN_BACKPACK_PREVIEW,
         backpack.Toggle, nil, false, L.BACKPACK_PREVIEW_HINT))
 
+    local bank = ns.Bank
+    local unifiedBank = Settings.RegisterProxySetting(category, "LitePlus_UnifiedBank", Settings.VarType.Boolean,
+        L.UNIFIED_BANK, bank.defaultEnabled, bank.IsEnabled, bank.SetEnabled)
+    Settings.CreateCheckbox(category, unifiedBank, L.UNIFIED_BANK_HINT)
+
     local bags = ns.MovableBags
     local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,
         L.MOVE_BAGS, bags.defaultEnabled, bags.IsEnabled, bags.SetEnabled)

@@ -14,7 +14,9 @@ Data\GearSets.lua
 Data\VendorRejections.lua
 Modules\MovableBags.lua
 Modules\BackpackLayout.lua
+Modules\BagGrid.lua
 Modules\Backpack.lua
+Modules\Bank.lua
 Modules\Inventory.lua
 Modules\AuctionScanner.lua
 Modules\AuctionPrices.lua

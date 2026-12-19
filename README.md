@@ -67,7 +67,7 @@ Enable **Move default backpack and bank** under **Settings → AddOns → LitePl
 
 ## Unified backpack
 
-**Unified backpack**, under **Settings → AddOns → LitePlus → Bags and bank**, is enabled by default for new settings and works with the usual bag keys and bag buttons. Existing preferences, including an explicit off setting from the former preview, are preserved. You can also click **Open backpack** beside the toggle or type `/lpbags`. Enabling it while the bags are already open preserves Blizzard's existing open state and NPC ownership. Bag-bar highlights follow the unified window. Turning it off restores Blizzard's backpack. The bank continues to use Blizzard's window. Enabling or disabling the replacement during combat takes effect after combat ends.
+**Unified backpack**, under **Settings → AddOns → LitePlus → Bags and bank**, is enabled by default for new settings and works with the usual bag keys and bag buttons. Existing preferences, including an explicit off setting from the former preview, are preserved. You can also click **Open backpack** beside the toggle or type `/lpbags`. Enabling it while the bags are already open preserves Blizzard's existing open state and NPC ownership. Bag-bar highlights follow the unified window. Turning it off restores Blizzard's backpack. The bank has its own setting. Enabling or disabling the replacement during combat takes effect after combat ends.
 
 The backpack follows Baganator's single-view grouping. The main backpack and general-purpose bags share the top grid. Profession and ammunition bags are grouped by type below it, even when equipped in an ordinary bag slot. Bags of the same type share one section, ordered by their first equipped slot. A generic reagent bag has its own section with a gold leaf icon. A profession bag in that slot joins its matching section. For example, mining bags share a single pickaxe button. The keyring comes last, marked by a gold keyhole.
 
@@ -84,6 +84,16 @@ The unified backpack and Blizzard's bank share a search term and the bank's inpu
 Buttons are prepared for actual bag capacity outside combat, then reused for combat opening. A layout with unreadable bag capacity or type, or a layout changed during combat, is hidden until it can be prepared. Reopen the backpack when it is ready. While an item's data loads, its slot stays hidden and cannot be clicked. Other slots update immediately. Closing the window or disabling the feature cancels outstanding item refreshes.
 
 In Forever, verify the usual bag keys and buttons in both native bag modes, merchant and bank opening/closing, right-click use, dragging between bag types, Shift-click stack splitting, locked slots, search, scrolling, section toggles, position restoration and same-capacity bag replacements. Combat protection and taint still require the client.
+
+## Unified bank
+
+**Unified bank** shows all your personal bank slots in one scrollable, 12-column grid. It is on by default unless you previously turned it off under **Settings → AddOns → LitePlus → Bags and bank**. It works with either backpack and with character inventory tracking turned off.
+
+The built-in bank space and ordinary bags share the top grid. Profession and ammunition bags of the same type share a section below it. Use the bottom icons to fold or expand sections outside combat. The bank remembers these choices separately from your backpack. Hover over a bank bag to highlight its slots, or over a section icon to highlight the group. Dropping an item between slots outside combat checks matching specialized bags first, including folded ones.
+
+Blizzard's bank window keeps its search field, sort confirmation, bag sockets and purchase controls. Buying a socket adds space once you equip a bag there. Right-click to transfer items, drag between slots or Shift-click to split a stack. **Move default backpack and bank** still controls dragging and saving the bank position.
+
+Blizzard's pages remain available while bank capacity or bag types are loading. If an occupied slot is still loading, it stays hidden and cannot be clicked. Turning the feature off rebuilds the native page with the current slots and quantities. Setting changes during combat take effect after combat ends. If the layout changes during combat, the unified grid hides until it can be rebuilt.
 
 ## Enhanced item tooltips
 

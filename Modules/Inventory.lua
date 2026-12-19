@@ -60,10 +60,8 @@ local function isEmptyBagSlot(bag)
         if issecretvalue(slot) or not slot then return false end
         location = ItemLocation:CreateFromEquipmentSlot(slot)
     else
-        -- Forever's first bank tab is built in; later purchased slots can be unequipped.
-        local index = bag - Enum.BagIndex.CharacterBankTab_1 + 1
-        if index <= 1 or not C_Bank.ShouldUsePlayerBagsInBank() then return false end
-        location = ItemLocation:CreateFromBagAndSlot(Enum.BagIndex.Characterbanktab, index)
+        location = ns.GetBankBagLocation(bag)
+        if not location then return false end
     end
     local equipped = C_Item.DoesItemExist(location)
     return not issecretvalue(equipped) and equipped == false
@@ -104,19 +102,6 @@ local function readContainer(bag)
         if not readSlot(location, counts) then complete = false end
     end
     return complete and counts or nil
-end
-
-local function purchasedTabs()
-    local ids = C_Bank.FetchPurchasedBankTabIDs(Enum.BankType.Character)
-    if issecretvalue(ids) or not ids or not canaccesstable(ids) or #ids == 0 then return end
-    local purchased = C_Bank.FetchNumPurchasedBankTabs(Enum.BankType.Character)
-    if issecretvalue(purchased) or #ids ~= purchased then return end
-    local tabs = {}
-    for _, bag in ipairs(ids) do
-        if issecretvalue(bag) or type(bag) ~= "number" or tabs[bag] then return end
-        tabs[bag] = true
-    end
-    return tabs
 end
 
 local function readContainers(ids)
@@ -244,7 +229,7 @@ end
 local function scanBank(startRetry)
     if not bankOpen then return end
     if startRetry then stopBankRetry() end
-    local tabs = C_Bank.CanViewBank(Enum.BankType.Character) and purchasedTabs()
+    local tabs = ns.GetBankBags()
     local bank = tabs and readContainers(tabs)
     if bank then
         local previous = current.bankTabs or {}

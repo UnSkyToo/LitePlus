@@ -12,6 +12,30 @@ function ns.GetBagSize(bag)
     return C_Container.GetContainerNumSlots(bag)
 end
 
+-- The first personal bank container is built in. The others have bag sockets.
+function ns.GetBankBagLocation(bag)
+    local index = bag - Enum.BagIndex.CharacterBankTab_1 + 1
+    if index <= 1 or not C_Bank.ShouldUsePlayerBagsInBank() then return end
+    return ItemLocation:CreateFromBagAndSlot(Enum.BagIndex.Characterbanktab, index)
+end
+
+function ns.GetBankBags()
+    local bankType = Enum.BankType.Character
+    local canView = C_Bank.CanViewBank(bankType)
+    if issecretvalue(canView) or not canView then return end
+    local ids = C_Bank.FetchPurchasedBankTabIDs(bankType)
+    if issecretvalue(ids) or not ids or not canaccesstable(ids) or #ids == 0 then return end
+    local purchased = C_Bank.FetchNumPurchasedBankTabs(bankType)
+    if issecretvalue(purchased) or #ids ~= purchased then return end
+    local tabs = {}
+    for _, bag in ipairs(ids) do
+        if issecretvalue(bag) or type(bag) ~= "number" or tabs[bag]
+            or bag < Enum.BagIndex.CharacterBankTab_1 or bag > Enum.BagIndex.CharacterBankTab_9 then return end
+        tabs[bag] = true
+    end
+    if tabs[Enum.BagIndex.CharacterBankTab_1] then return tabs end
+end
+
 function ns.GetTooltipItemLink(item)
     if issecretvalue(item) or type(item) ~= "table" or not canaccesstable(item)
         or issecretvalue(item.guid) or issecretvalue(item.hyperlink) then return end
@@ -49,6 +73,7 @@ events:SetScript("OnEvent", function(self, _, loadedAddon)
     end
     ns.MovableBags.Initialize(LitePlusDB)
     ns.Backpack.Initialize(LitePlusDB)
+    ns.Bank.Initialize(LitePlusDB)
     ns.Inventory.Initialize(LitePlusDB)
     ns.AuctionPrices.Initialize(LitePlusDB)
     ns.ItemTips.Initialize(LitePlusDB)
