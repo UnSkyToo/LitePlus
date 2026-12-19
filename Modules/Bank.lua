@@ -9,7 +9,7 @@ local events = CreateFrame("Frame")
 local options, bank, window, hiddenParent, searchAnchor
 local open, unlocked, ready, rebuild, questsDirty
 local dirty, waiting, visible = {}, {}, {}
-local refresh, updateSlot
+local refresh, updateSlot, closeBank
 
 local function canUseBank()
     local kind, usable = bank:GetActiveBankType(), C_Bank.CanUseBank(CHARACTER)
@@ -173,16 +173,26 @@ local function updateItems(all)
     end
 end
 
+local function nextOffer()
+    local limit = C_Bank.FetchMaxNumBankTabs(CHARACTER)
+    if issecretvalue(limit) or not limit or #window.bags >= limit then return end
+    local nextTab = C_Bank.FetchNextPurchasableBankTabData(CHARACTER)
+    if issecretvalue(nextTab) or not nextTab or not canaccesstable(nextTab) then return end
+    local cost, affordable = nextTab.tabCost, nextTab.canAfford
+    if canaccessallvalues(cost, affordable) and type(cost) == "number" and cost > 0 and type(affordable) == "boolean" then
+        return cost, affordable
+    end
+end
+
 local function updatePrice()
     local purchase = window.Purchase
-    local nextTab = C_Bank.FetchNextPurchasableBankTabData(CHARACTER)
-    local cost = not issecretvalue(nextTab) and nextTab and canaccesstable(nextTab) and nextTab.tabCost
-    if issecretvalue(cost) or type(cost) ~= "number" or cost <= 0 then
-        purchase:Hide()
-        return
-    end
+    local cost, affordable = nextOffer()
+    -- Blizzard's confirmation reads the price only when the dialog opens.
+    if purchase.cost and purchase.cost ~= cost then StaticPopup_Hide("CONFIRM_BUY_BANK_TAB") end
+    purchase.cost = cost
+    if not cost then purchase:Hide(); return end
     purchase.Price:SetText(MoneyFormatterUtil.FormatMoney(cost, MoneyFormatterPresets.CompactWithZero))
-    local tint = not issecretvalue(nextTab.canAfford) and nextTab.canAfford == false and 0.2 or 1
+    local tint = affordable and 1 or 0.2
     purchase.Price:SetTextColor(1, tint, tint)
     purchase:SetEnabled(not InCombatLockdown())
     purchase:Show()
@@ -211,7 +221,6 @@ local function updateSockets()
             socket:Hide()
         end
     end
-    updatePrice()
 end
 
 local function createWindow()
@@ -248,12 +257,14 @@ local function createWindow()
 
     window:SetScript("OnHide", function(self)
         grid.StopMoving(self)
-        if open and not self:IsShown() then C_Bank.CloseBankFrame() end
+        if not self:IsShown() then closeBank(true) end
     end)
 end
 
 local function showWaiting()
     if window.Loading:IsShown() then return end
+    if open then StaticPopup_Hide("CONFIRM_BUY_BANK_TAB") end
+    window.Purchase.cost = nil
     ready = false
     grid.Highlight(window)
     wipe(visible)
@@ -297,13 +308,16 @@ refresh = function()
             return
         end
         if changed then arrange(bags, state) end
+        updatePrice()
     end
     updateItems(changed)
     wipe(dirty)
     rebuild, questsDirty = false, false
 end
 
-local function closeBank()
+closeBank = function(endInteraction)
+    -- The window, panel manager and BANKFRAME_CLOSED can all report the same close.
+    if not open then return end
     open, rebuild, questsDirty = false, false, false
     stopRetry()
     for _, load in pairs(waiting) do load.cancel() end
@@ -317,6 +331,7 @@ local function closeBank()
     window.Search:ClearFocus()
     bank.BankPanel:CloseAllBankPopups()
     CloseAllBags(window)
+    if endInteraction then C_Bank.CloseBankFrame() end
 end
 
 local function openBank()
@@ -399,9 +414,16 @@ local function applyState()
     if bank:GetParent() == UIParent and BankItemSearchBox:GetParent() == bank then attach() end
 end
 
+local function onPanelHidden(_, frame)
+    if frame ~= bank or (not options.enabled and not searchAnchor) then return end
+    closeBank(true)
+    -- The interaction may end a frame before the panel manager hides BankFrame.
+    events:SetScript("OnUpdate", applyState)
+end
+
 events:SetScript("OnEvent", function(_, event, bag, slot)
     if event == "BANKFRAME_CLOSED" then
-        if open then closeBank() end
+        closeBank()
         events:SetScript("OnUpdate", applyState)
     elseif event == "BANKFRAME_OPENED" then
         if not searchAnchor then checkFirstTab()
@@ -412,8 +434,7 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
         if open then
             grid.EnableSections(window, true)
             window.SortButton:SetEnabled(ready)
-            window.Purchase:SetEnabled(true)
-            if rebuild or not ready then queueLayout() end
+            if rebuild or not ready then queueLayout() else updatePrice() end
         else
             applyState()
         end
@@ -426,7 +447,7 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
         window.Purchase:SetEnabled(false)
     elseif event == "PLAYER_MONEY" then
         grid.UpdateMoney(window)
-        if ready and not InCombatLockdown() then updatePrice() end
+        if ready then updatePrice() end
     elseif event == "BAG_UPDATE" then
         if not issecretvalue(bag) and type(bag) == "number" and bag >= FIRST and bag <= LAST then
             dirty[bag] = true
@@ -476,11 +497,8 @@ function module.Initialize(saved)
     EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", function()
         if not BankFrame or not BankFrame.BankPanel or not BankItemSearchBox or not C_Bank.ShouldUsePlayerBagsInBank() then return end
         bank = BankFrame
-        EventRegistry:RegisterCallback("UIParentPanelManager.HideUIPanel", function(_, frame)
-            if frame ~= bank or (not options.enabled and not searchAnchor) then return end
-            -- The interaction may end a frame before the panel manager hides BankFrame.
-            if open then window:Hide() else events:SetScript("OnUpdate", applyState) end
-        end, module)
+        EventRegistry:RegisterCallback("UIParentPanelManager.HideUIPanel", onPanelHidden, module)
+        EventRegistry:RegisterCallback("UIParentPanelManager.ForcePanelHide", onPanelHidden, module)
         applyState()
     end)
 end

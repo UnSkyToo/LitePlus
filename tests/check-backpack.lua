@@ -1603,6 +1603,29 @@ for _,action in ipairs({"combat","toggle"}) do
 end
 print("PASS: native drag handle restored after combat or switching mover while unified")
 
+-- Use the panel manager's actual placement and replacement code. At 1280
+-- units wide, the bank cannot move to the right of the doublewide calendar.
+local function replaceBankWithCalendar(bank)
+    local source = readSource("Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua")
+    local manager = { left=bank, RepairUIPanelState=noop, GetUIPanel=function(self,key) return self[key] end }
+    local calendar = CreateFrame("Frame")
+    calendar:Hide()
+    local attributes = { [bank]={area="left",pushable=1}, [calendar]={area="doublewide"} }
+    local layout = { RIGHT_OFFSET=768, RIGHT_OFFSET_BUFFER=80 }
+    local env = setmetatable({
+        FramePositionDelegate=manager, UIParent={GetRight=function() return 1280 end},
+        GetUIPanelAttribute=function(frame,key) return attributes[frame][key] end,
+        GetUIPanelLayoutAttribute=function(key) return layout[key] end,
+        GetUIPanelWidth=Methods.GetWidth, CanOpenPanels=function() return true end,
+        AreAllPanelsDisallowed=noop, C_CatalogShop={IsShop2Enabled=noop}, UnitIsDead=noop, securecall=noop,
+    }, {__index=_G})
+    local methods = sourceRange("function FramePositionDelegate:ShowUIPanel(", "function FramePositionDelegate:HideUIPanel(", source)
+        ..sourceRange("function GetMaxUIPanelsWidth()", "function CanShowCenterUIPanel(", source)
+    setfenv(assert(loadstring(methods)),env)()
+    manager:ShowUIPanel(calendar)
+    assert(calendar:IsShown() and not bank:IsShown())
+end
+
 -- Share the backpack's native bag ownership, cursor, search and item mocks.
 local function checkBank()
     local clock = dofile("tests/support/timers.lua")
@@ -1618,6 +1641,7 @@ local function checkBank()
     local path = "Blizzard_UIPanels_Game/"
     local bankSource = readSource(path .. "Mainline/BankFrameTemplates.lua")
     local camelot = readSource(path .. "Camelot/BankFrame.lua")
+    loadRange('StaticPopupDialogs["CONFIRM_BUY_BANK_TAB"] = {', "bankFrameWidthOverride =", camelot)
     local xml = readSource(path .. "Camelot/BankFrame.xml")
     assert(xml:find('value="CamelotBankItemButtonTemplate"', 1, true))
     BankFrameBaseMixin, BankFrameMixin, BankPanelMixin = {}, {}, {}
@@ -1712,6 +1736,7 @@ local function checkBank()
     bank.bankPageTabPool = pool(bank,"BankPageTabTemplate")
     bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
     local paid,closed,purchased,partial,canUse = 0,0,0,false,true
+    local offer, deferClose
     local function ids()
         local result = {}
         for i=1,purchased do result[i] = i+5 end
@@ -1731,7 +1756,8 @@ local function checkBank()
             return result
         end,
         FetchNextPurchasableBankTabData = function()
-            if purchased<9 then return {tabCost=purchased==0 and 0 or 1000,canAfford=true} end
+            if purchased==0 then return {tabCost=0,canAfford=true} end
+            if purchased<9 then return offer end
         end,
         PurchaseBankTab = function()
             assert(purchased == 0, "paid bank slots require user confirmation")
@@ -1739,9 +1765,12 @@ local function checkBank()
         end,
         CloseBankFrame = function()
             closed=closed+1
+            if deferClose then return end
             fire("BANKFRAME_CLOSED")
-            bank:Hide()
-            EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank)
+            if bank:IsShown() then
+                bank:Hide()
+                EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank)
+            end
         end,
     }
     UIParent.height = 900
@@ -1811,10 +1840,13 @@ local function checkBank()
         return getItem(bag,slot)
     end
     visit()
-    C_Container.GetContainerItemInfo=getItem
-    assert(initialReads==48, "each new visible bank slot uses Init's existing render")
     local view = assert(LitePlusBank)
     assertUnified()
+    assert(not view.Purchase:IsVisible())
+    offer={tabCost=1000,canAfford=true}
+    fire("BANK_TABS_CHANGED",0);tick()
+    C_Container.GetContainerItemInfo=getItem
+    assert(initialReads==48, "late purchase data must not redraw the bank slots")
     assert(#view.layoutButtons==48 and view.width==window.width and panel.width==480 and bank.width==480)
     assert(window:IsShown() and view.Purchase:IsVisible() and view.Search:IsVisible())
     assert(view.SortButton.Icon.atlas==window.SortButton.Icon.atlas and view.Money.text==window.Money.text)
@@ -1831,12 +1863,16 @@ local function checkBank()
     end
     assert(db.bank.position.x==90 and db.bank.position.y==42 and db.backpackPreview.position==backpackPosition)
     local confirm, sorted, popup = true, 0
+    local dialog = { MoneyFrame={} }
     BankCleanUpConfirmationPopup = {}
     function GetCVarBool(name) assert(name=="bankConfirmTabCleanUp");return confirm end
     function StaticPopupSpecial_Show(frame) assert(hardware);popup=frame end
+    function MoneyFrame_Update(frame,amount) frame.amount=amount end
+    function StaticPopup_Hide(name) if popup==name then popup=nil end end
     function StaticPopup_Show(name,_,_,args)
         assert(hardware and args.bankType==Enum.BankType.Character)
         popup=name
+        StaticPopupDialogs[name].OnShow(dialog,args)
     end
     function C_Container.SortBank(kind)
         assert(hardware and kind==Enum.BankType.Character)
@@ -1848,8 +1884,53 @@ local function checkBank()
     input(view.SortButton,"OnClick","LeftButton")
     assert(sorted==1)
     input(view.Purchase,"OnClick","LeftButton")
-    assert(popup=="CONFIRM_BUY_BANK_TAB" and paid==1)
+    assert(popup=="CONFIRM_BUY_BANK_TAB" and dialog.MoneyFrame.amount==1000 and paid==1)
     print("PASS: native bank sorting respects confirmation preference, paid socket opens Blizzard's purchase dialog")
+    do
+        local price=view.Purchase.Price
+        function price:SetTextColor(_,green) self.green=green end
+        offer={tabCost=10000,canAfford=false}
+        fire("BANK_TABS_CHANGED",Enum.BankType.Account);tick()
+        assert(popup and price.text=="1000")
+        fire("BANK_TABS_CHANGED",0);tick()
+        assert(not popup and price.text=="10000" and price.green<1)
+        input(view.Purchase,"OnClick","LeftButton")
+        assert(dialog.MoneyFrame.amount==10000 and paid==1)
+        combat=true;fire("PLAYER_REGEN_DISABLED")
+        offer.canAfford=true;fire("PLAYER_MONEY");tick()
+        assert(not view.Purchase.enabled and price.green==1)
+        offer.canAfford=false
+        combat=false;fire("PLAYER_REGEN_ENABLED");tick()
+        assert(view.Purchase.enabled and price.green<1)
+        offer.tabCost=secret;fire("BANK_TABS_CHANGED",0);tick()
+        assert(not view.Purchase:IsVisible() and not popup)
+        offer={tabCost=1000,canAfford=secret}
+        fire("BANK_TABS_CHANGED",0);tick()
+        assert(not view.Purchase:IsVisible())
+        offer={tabCost=1000,canAfford=true}
+        fire("BANK_TABS_CHANGED",0);tick()
+        assert(view.Purchase:IsVisible() and price.text=="1000")
+        input(view.Purchase,"OnClick","LeftButton")
+        canUse=false;fire("BANK_TABS_CHANGED",0);tick()
+        assert(not popup and not view.Purchase:IsVisible())
+        canUse=true;fire("BANK_TABS_CHANGED",0);tick()
+        assert(view.Purchase:IsVisible())
+        print("PASS: price, affordability and native confirmation track late bank offers without a layout change")
+    end
+    local beforeReplacement=closed
+    deferClose=true
+    replaceBankWithCalendar(bank);tick()
+    assert(not view:IsVisible() and not window:IsShown() and closed==beforeReplacement+1)
+    fire("BAG_UPDATE",6);tick()
+    assert(not view:IsVisible() and not IsAnyBagOpen())
+    deferClose=false;fire("BANKFRAME_CLOSED");tick()
+    visit();assertUnified()
+    assert(window:IsVisible())
+    bank:Hide()
+    EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
+    assert(not view:IsVisible() and not window:IsShown() and closed==beforeReplacement+2)
+    visit();assertUnified()
+    print("PASS: replacing the bank panel closes its own bags and allows the next visit")
     purchased=6
     equip(2,16,0);equip(3,16,6);equip(4,0,0);equip(5,16,2);equip(6,16,6)
     db.bank.collapsed[6]=true
@@ -1947,6 +2028,11 @@ local function checkBank()
     fire("BANK_TABS_CHANGED",0);tick()
     assertUnified()
     assert(not view.Purchase:IsVisible() and view.Sockets[9]:IsVisible())
+    local fetchNext=C_Bank.FetchNextPurchasableBankTabData
+    C_Bank.FetchNextPurchasableBankTabData=function() return offer end
+    fire("PLAYER_MONEY");tick()
+    assert(not view.Purchase:IsVisible(),"ignore a stale offer when all sockets are purchased")
+    C_Bank.FetchNextPurchasableBankTabData=fetchNext
     assert(view.height<UIParent.height and not view.ScrollBar:IsVisible())
     UIParent.height=800;fire("DISPLAY_SIZE_CHANGED");tick()
     assert(#view.layoutButtons==208 and view.ScrollBar:IsVisible() and view.buttons[14][20]:IsVisible())
@@ -2300,11 +2386,15 @@ local function checkBank()
     leave();visit()
     assertUnified()
     local beforeClose=closed
-    bank:Hide()
-    EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
-    assert(not view:IsVisible() and closed==beforeClose+1)
     bank.parentRestricted=secret
-    setting.set(false);visit()
+    setting.set(false)
+    deferClose=true
+    replaceBankWithCalendar(bank)
+    EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
+    assert(not view:IsVisible() and window:IsVisible() and closed==beforeClose+1)
+    deferClose=false;fire("BANKFRAME_CLOSED");tick()
+    assert(window:IsVisible() and closed==beforeClose+1)
+    visit()
     assertUnified()
     bank.parentRestricted=false
     input(view.CloseButton,"OnClick","LeftButton");tick()

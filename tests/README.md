@@ -64,8 +64,12 @@ The bank replay runs Forever's bank opening function, page generation, event han
 
 With a 208-slot unified bank, opening and changing bags must generate no native page. Bag updates, searches and locks must skip all 88 native slots. Changing the setting during a visit leaves the current window active. The next visit must use the selected window when parenting is allowed. Other checks cover combat, restricted anchors, panel dismissal, cooldown and quest markers, and restoring Blizzard's search field and three pages.
 
+The replay runs the panel manager's doublewide calendar placement at a width of 1280. A forced replacement and a normal dismissal must close the bank only once and preserve manually opened bags, even with a delayed close event. Late price and affordability changes must update the purchase control without redrawing slots. A confirmation showing an outdated price must close.
+
 Both grids hide occupied slots with incomplete container records, including after an asynchronous load. Only incomplete slots are retried. Later slots get their own retry attempts. Closing the window stops the timer and cancels pending item callbacks.
 
 The bank replay fires a layout change just before the final retry and runs the timer before the frame update. The deferred slot must still get its eighth read. Late purchases and unreadable capacities must hide stale controls and recover in the same window. The replay then deposits and withdraws an item from a newly loaded slot.
+
+Two observations still need client verification. In simulation, closing and reopening the bank within one frame can defer a setting change by one visit. With the native bank panel hidden, Blizzard's item context can omit the dimming cue for items ineligible for deposit.
 
 Verify protected actions, combat transitions and taint in Forever itself. Git archives exclude `tests/`. The player package also excludes `GearWeightSource/` through the [release command](../AGENTS.md).
