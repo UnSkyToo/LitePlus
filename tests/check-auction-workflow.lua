@@ -124,7 +124,7 @@ ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop 
 for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
     "QuestPins", "QuestDots" }) do ns[name] = { Initialize = noop } end
 ns.RegisterSettings = noop
-local include = { Core = true, Locales = true, AuctionScanner = true, AuctionPrices = true, AuctionMarket = true,
+local include = { Core = true, Locales = true, AuctionScanner = true, AuctionPrices = true, AuctionMarket = true, AuctionRefresh = true,
     ShoppingList = true, ShoppingFinder = true, AuctionHelper = true, CraftingPlan = true, CraftingCosts = true,
     BagValuation = true, VendorRejections = true }
 for path in io.lines("LitePlus.toc") do
@@ -218,6 +218,254 @@ tiers(cloth, tier(2, 100))
 fire("COMMODITY_PURCHASED", cloth, 1)
 assert(not market.Cost(cloth, 1) and not market.GetCurrentPrice(cloth))
 assert(calls == 1)
+
+-- The full scan is still on cooldown. No requests until an explicit click.
+do
+    local shop, ah = LitePlusShoppingFinder, C_AuctionHouse
+    local refresh = ns.AuctionRefresh
+    local deadline, snapshot, last = LitePlusDB.auctionPrices.nextScanAt, prices.GetGearSnapshot(), market.GetLastScan()
+    local queries, batches, browse = {}, {}, {}
+    local cold, itemPages, commodityPages, browsePages, has = nil, 0, 0, 0, true
+    local gear = 71001
+    local variants = { "Helm of the Bear", "Helm of the Tiger" }
+    names[gear] = "Helm"
+    Enum.AuctionHouseSortOrder = { Price = 0, Buyout = 4 }
+    function ah.GetItemKeyInfo(k)
+        if k.itemID == cold then return end
+        return { itemName = k.itemID == gear and variants[k.itemSuffix] or names[k.itemID],
+            isCommodity = k.itemID == cloth, isEquipment = k.itemID == gear }
+    end
+    function ah.HasSearchResults() return has end
+    function ah.SendSearchQuery(k, sorts, separate)
+        assert(ready and not combat and separate and k.itemLevel == 0 and k.itemSuffix == 0)
+        assert(sorts[1].sortOrder == (k.itemID == cloth and 0 or 4))
+        assert(k.itemID ~= gear)
+        queries[#queries + 1] = k.itemID
+    end
+    function ah.SendSellSearchQuery(k, sorts, separate)
+        assert(k.itemID == gear and k.itemLevel == 0 and k.itemSuffix == 0 and separate)
+        queries[#queries + 1] = gear
+    end
+    function ah.RequestMoreItemSearchResults(k)
+        assert(ready and not full and k.itemID == bolt)
+        itemPages = itemPages + 1
+        return false
+    end
+    function ah.RequestMoreCommoditySearchResults(id)
+        assert(ready and not full and id == cloth)
+        commodityPages = commodityPages + 1
+        results[2], full = tier(22, 30), true
+        return true
+    end
+    function ah.SearchForItemKeys(keys, sorts)
+        assert(ready and not combat and not next(sorts) and #keys <= 100)
+        batches[#batches + 1] = keys
+    end
+    function ah.SendBrowseQuery() end
+    function ah.GetBrowseResults() return browse end
+    function ah.HasFullBrowseResults() return full end
+    function ah.RequestMoreBrowseResults() browsePages = browsePages + 1 end
+    local function summary(k, price)
+        return { itemKey = k, minPrice = price, totalQuantity = 30 }
+    end
+    local function listing(k, count, price, owner)
+        return { itemKey = k, buyoutAmount = price, quantity = count, containsOwnerItem = owner,
+            containsAccountItem = owner, totalNumberOfOwners = 1 }
+    end
+    local function start(button)
+        click(button)
+        clock.advance(1)
+        assert(refresh.IsActive())
+    end
+    click(tab(L.SHOP_TITLE))
+    click(shop.items)
+    assert(#queries == 0 and #batches == 0 and shop.refresh:GetText() == L.SHOP_REFRESH)
+    ready, cold = false, bolt
+    start(shop.refresh)
+    ready = true
+    fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", cloth)
+    assert(#queries == 0)
+    cold = nil
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", bolt)
+    clock.advance(0.1)
+    assert(#queries == 1 and queries[1] == bolt and shop.refresh:GetText() == L.REFRESH_PROGRESS:format(0, 1))
+    local boltKey = ah.MakeItemKey(bolt, 0, 0)
+    full, ready = false, false
+    results = { listing(boltKey, 2, 90, false) }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boltKey)
+    clock.advance(1)
+    assert(itemPages == 0 and market.Cost(bolt, 12) == 6000)
+    ready = true
+    fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+    assert(itemPages == 1)
+    results[2], results[3], full = listing(boltKey, 4, 95, true), listing(boltKey, 10, 100, false), true
+    fire("ITEM_SEARCH_RESULTS_ADDED", ah.MakeItemKey(bolt, 0, 0))
+    assert(not refresh.IsActive() and market.Cost(bolt, 12) == 1180 and shop.total:GetText() == L.SHOP_TOTAL:format("1180c"))
+    assert(shop.hint:GetText() == L.REFRESH_DONE:format(1))
+    click(shop.plans)
+    -- An older passive search can still be waiting for its last page when
+    -- the user requests a new quote for the same material.
+    full = false
+    tiers(cloth, tier(100, 999))
+    start(shop.refresh)
+    assert(queries[2] == cloth and #queries == 2, "price the alternative materials even with zero shortfall")
+    full = true
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    assert(refresh.IsActive() and not market.Cost(cloth, 1) and shop.refresh:GetText() == L.REFRESH_PROGRESS:format(0, 2))
+    full = false
+    tiers(cloth, tier(5, 10, 3))
+    fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+    clock.advance(0.65)
+    assert(commodityPages == 1 and market.Cost(cloth, 24) == 680 and #queries == 2)
+    assert(shop.refresh:GetText() == L.REFRESH_PROGRESS:format(1, 2))
+    clock.advance(1)
+    assert(queries[3] == bolt)
+    has = false
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boltKey)
+    has = true
+    assert(not refresh.IsActive() and market.Cost(bolt, 12) == 1180 and shop.hint:GetText() == L.REFRESH_PARTIAL)
+    start(shop.refresh)
+    tiers(cloth, tier(40, 14))
+    local before = #queries
+    click(shop.refresh)
+    clock.advance(2)
+    assert(not refresh.IsActive() and #queries == before and market.Cost(cloth, 24) == 336)
+    start(shop.refresh)
+    clock.advance(16)
+    assert(not refresh.IsActive() and shop.hint:GetText() == L.REFRESH_TIMEOUT and market.Cost(cloth, 24) == 336)
+    start(shop.refresh)
+    local n = #queries
+    click(tab(L.VALUATION_TITLE))
+    clock.advance(2)
+    assert(not refresh.IsActive() and #queries == n and #batches == 0)
+    print("PASS: manual shortages and plan comparison, throttle, key loading, complete pages, stop and timeout")
+
+    local instant, nameOf, infoOf = C_Item.GetItemInfoInstant, C_Item.GetItemNameByID, C_Item.GetItemInfo
+    function C_Item.GetItemInfoInstant(value)
+        if itemID(value) == gear then return gear, "Armor", "", "", 1, Enum.ItemClass.Armor end
+        return instant(value)
+    end
+    function C_Item.GetItemNameByID(value)
+        if type(value) == "string" and itemID(value) == gear then return variants[tonumber(value:match(":(%d+)$"))] end
+        return nameOf(value)
+    end
+    function C_Item.GetItemInfo(value)
+        if itemID(value) == gear then return C_Item.GetItemNameByID(value), value, 2, 3, 1, "Armor", "", 1, "", 1, 3, 4 end
+        return infoOf(value)
+    end
+    function ah.GetItemKeyFromItem(loc)
+        local data = bag[loc.slotIndex]
+        return ah.MakeItemKey(data.itemID, 3, data.suffix)
+    end
+    local function stack(id, count, suffix)
+        return { itemID = id, hyperlink = "item:" .. id .. ":" .. (suffix or 0),
+            itemName = suffix and variants[suffix] or names[id], stackCount = count, suffix = suffix,
+            isLocked = false, isBound = false, hasNoValue = false }
+    end
+    bag[2], bag[3], bag[4], bag[5] = stack(cloth, 2), stack(bolt, 12), stack(gear, 1, 1), stack(gear, 1, 2)
+    bag[6], bag[7] = stack(70001, 1), stack(70002, 1)
+    bag[6].isLocked, bag[7].isBound = true, true
+    fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+    valuation.priced:SetChecked(true)
+    click(valuation.priced)
+    assert(#batches == 0 and valuation.refresh:GetText() == L.VALUATION_REFRESH)
+    start(valuation.refresh)
+    local keys = batches[1]
+    assert(#keys == 3 and keys[1].itemID == cloth and keys[2].itemSuffix == 1 and keys[3].itemSuffix == 2,
+        "merge cloth, omit reserved bolts and ineligible stacks, query both filtered variants")
+    full, browse = false, { summary(keys[1], 25) }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    clock.advance(1)
+    assert(browsePages == 1 and market.GetCurrentPrice(cloth).price == 14)
+    full, browse[2], browse[3] = true, summary(keys[2], 150), summary(keys[3], 400)
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { browse[2], browse[3] })
+    assert(not refresh.IsActive() and market.GetCurrentPrice(cloth).price == 25 and market.Cost(cloth, 24) == 336)
+    assert(market.GetCurrentPrice(gear, variants[1]).price == 150 and market.GetCurrentPrice(gear, variants[2]).price == 400)
+    assert(valuation.total:GetText() == L.VALUATION_TOTAL:format("700c"))
+    local previous = prices.GetPrice(cloth)
+    start(valuation.refresh)
+    browse = { summary(keys[1], secret), summary(keys[2], 160), summary(keys[3], 401) }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(not refresh.IsActive() and valuation.hint:GetText() == L.REFRESH_PARTIAL)
+    assert(market.GetCurrentPrice(cloth) == previous and market.GetCurrentPrice(gear, variants[1]).price == 160)
+    start(valuation.refresh)
+    fire("AUCTION_HOUSE_BROWSE_FAILURE")
+    assert(not refresh.IsActive() and market.GetCurrentPrice(cloth) == previous and valuation.hint:GetText() == L.REFRESH_FAILED)
+    start(valuation.refresh)
+    ah.SendBrowseQuery({})
+    browse = {}
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(not refresh.IsActive() and market.GetCurrentPrice(cloth) == previous, "a different empty browse cannot retire surplus")
+    start(valuation.refresh)
+    browse = { summary(keys[3], 410) }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(not market.GetCurrentPrice(gear, variants[1]) and market.GetCurrentPrice(gear, variants[2]).price == 410)
+    assert(not market.GetCurrentPrice(cloth) and prices.GetPrice(cloth) == previous and market.Cost(cloth, 24) == 336)
+    assert(valuation.total:GetText() == L.VALUATION_TOTAL:format("410c"))
+    valuation.priced:SetChecked(false)
+    for i = 2, 7 do bag[i] = nil end
+    fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+    assert(list.SetKeep(gear, 2))
+    click(tab(L.SHOP_TITLE)); click(shop.items)
+    start(shop.refresh)
+    assert(queries[#queries] == bolt)
+    results = {}
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boltKey)
+    assert(select(2, market.Cost(bolt, 1)) == 0)
+    clock.advance(1)
+    assert(queries[#queries] == gear)
+    results = { listing(keys[2], 1, 55, false), listing(keys[3], 1, 65, false) }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", ah.MakeItemKey(gear, 0, 0))
+    assert(market.Cost(gear, 2) == 120 and not refresh.IsActive())
+    assert(list.SetKeep(gear, 0))
+    click(tab(L.VALUATION_TITLE))
+    local oldSize = C_Container.GetContainerNumSlots
+    C_Container.GetContainerNumSlots = function(id) return id == 0 and 101 or 0 end
+    for i = 2, 101 do
+        names[80000 + i] = "Item" .. i
+        bag[i] = stack(80000 + i, 1)
+    end
+    fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+    start(valuation.refresh)
+    local batchCount = #batches
+    assert(#batches[batchCount] == 100)
+    browse = {}
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    clock.advance(1)
+    assert(#batches == batchCount + 1 and #batches[#batches] == 1 and batches[#batches][1].itemID == 80101)
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(not refresh.IsActive())
+    start(valuation.refresh)
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    combat = true; fire("PLAYER_REGEN_DISABLED"); clock.advance(2)
+    combat = false; fire("PLAYER_REGEN_ENABLED")
+    assert(not refresh.IsActive() and #batches == batchCount + 2)
+    C_Container.GetContainerNumSlots = oldSize
+    for i = 2, 101 do bag[i] = nil end
+    fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+    prices.SetShowScanButton(false)
+    start(valuation.refresh)
+    assert(not LitePlusAuctionScanButton:IsShown())
+    click(valuation.rows[1])
+    assert(not refresh.IsActive() and native.query == names[cloth])
+    click(LitePlusAuctionHelperTab)
+    start(valuation.refresh)
+    fire("AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED")
+    assert(not refresh.IsActive() and valuation.hint:GetText() == L.REFRESH_FAILED)
+    start(valuation.refresh)
+    fire("AUCTION_HOUSE_CLOSED")
+    native:Hide()
+    assert(not refresh.IsActive())
+    clock.advance(16)
+    native:Show()
+    fire("AUCTION_HOUSE_SHOW")
+    click(LitePlusAuctionHelperTab)
+    prices.SetShowScanButton(true)
+    assert(calls == 1 and market.GetLastScan() == last and prices.GetGearSnapshot() == snapshot
+        and LitePlusDB.auctionPrices.nextScanAt == deadline and time() < deadline)
+    print("PASS: manual surplus batches, suffix scope, no stock vs failure, combat, cooldown and Gear Finder isolation")
+end
 
 -- A later detail search wins over an earlier full scan, even within one second.
 clock.advance(901)
@@ -420,7 +668,19 @@ end
 
 -- A cancelled scan should not disclose staged quantities or erase good ones.
 clock.advance(901)
+do
+    local before = calls
+    click(valuation.refresh)
+    assert(ns.AuctionRefresh.IsActive() and not LitePlusAuctionScanButton:IsEnabled())
+    prices.StartScan()
+    assert(calls == before and not ns.AuctionScanner.IsActive())
+    prices.SetBagValuation(false)
+    assert(not ns.AuctionRefresh.IsActive() and LitePlusAuctionScanButton:IsEnabled())
+    prices.SetBagValuation(true)
+    click(tab(L.VALUATION_TITLE))
+end
 click(LitePlusAuctionScanButton)
+assert(not valuation.refresh:IsEnabled())
 replicate = {}
 for i = 1, 300 do replicate[i] = lot(herb, 2, 4) end
 fire("REPLICATE_ITEM_LIST_UPDATE")
@@ -444,14 +704,23 @@ prices.SetBagValuation(false)
 assert(not valuation:IsShown() and gearVisible)
 prices.SetGearFinder(false)
 assert(tab(L.SHOP_TITLE).selected)
+ready = false
+click(LitePlusShoppingFinder.refresh)
+assert(ns.AuctionRefresh.IsActive())
 prices.SetShoppingList(false)
+ready = true
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+assert(not ns.AuctionRefresh.IsActive())
 assert(not market.Cost(cloth, 1) and list.GetReserved(cloth) == 4)
 prices.SetShowScanButton(false)
 assert(not LitePlusAuctionHelperTab:IsShown() and native.displayMode == AuctionHouseFrameDisplayMode.Buy)
 prices.SetShoppingList(true)
 click(LitePlusAuctionHelperTab)
 assert(tab(L.SHOP_TITLE).selected and not LitePlusAuctionScanButton:IsShown())
+click(LitePlusShoppingFinder.refresh)
+assert(ns.AuctionRefresh.IsActive())
 prices.SetEnabled(false)
+assert(not ns.AuctionRefresh.IsActive())
 assert(not market.GetCurrentPrice(cloth) and not LitePlusAuctionHelperTab:IsShown())
 assert(LitePlusDB.auctionPrices.vendorFinder and list.GetReserved(bolt) == 12)
 prices.SetShoppingList(false)

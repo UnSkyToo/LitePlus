@@ -95,7 +95,8 @@ local function check(label, text, expectedColor)
     end
 end
 for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionScanner",
-    "Modules/AuctionMarket", "Modules/AuctionPrices", "Modules/CraftingCosts", "Modules/GearScore", "Modules/ItemTips" }) do
+    "Modules/AuctionMarket", "Modules/AuctionRefresh", "Modules/AuctionPrices", "Modules/CraftingCosts", "Modules/GearScore",
+    "Modules/ItemTips" }) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local L, auction = ns.L, ns.AuctionPrices

@@ -127,6 +127,10 @@ LitePlus also reads full scans that other addons start with `C_AuctionHouse.Repl
 
 The button shows progress and the approximately 15-minute account-wide cooldown shared by full scans. LitePlus counts from the request and remembers the deadline across reloads and characters.
 
+During that cooldown, use **Refresh list** or **Refresh value** at the bottom left of the corresponding page. These buttons also work when **Scan prices** is hidden. Both refreshes are manual. They update matching item and crafting tooltip prices without changing the full scan time, cooldown or Gear Finder recommendations.
+
+Keep the page open while the progress count advances. Click the same button again to stop. Switching pages, starting another search, closing the auction house or entering combat stops further queries. Completed prices stay available. A failed or timed-out request does not establish that an item sold out. Check the individual quote or price tier time if the refresh stops early.
+
 If LitePlus sees only the results of a scan, it keeps prices from browsing and searches observed since the previous scan in the current auction house session. It uses the arrival time for new quotes. The server's remaining cooldown is unknown in this case, so receiving the results does not start a new countdown.
 
 If the server has not replied after 60 seconds for a LitePlus scan or 180 seconds for another addon's scan, LitePlus reports the delay. It can still process a late reply while the same auction house stays open. The original request time and the order of newer quotes are preserved. LitePlus sends no retry.
@@ -179,15 +183,19 @@ For example, 12 bolts need 24 pieces of cloth. Keeping four extra and carrying e
 
 ### How shopping prices work
 
-Save targets before a scan or open an item's full listings in **Buy** afterward. **Details** shows the recorded price tiers, their time and available quantity. The list uses quantities from this login and market only. It works up from the cheapest tier, excluding identifiable listings from your current character. Full scans can still include unidentified sellers and other characters on your account. An individual item search covers the selected variant. Confirm the listings before buying.
+Click **Refresh list** to check items you still need after deducting bag contents and pending purchases. In **Crafting plans**, the same button also checks ingredients and finished items for both sides of the batch comparison, even when you have enough on hand. Shared items are queried once per refresh. LitePlus waits for all price tiers for each item before recalculating its cost.
 
-An old tooltip quote or a browse minimum alone cannot establish how many you can buy. An empty result, insufficient supply, a price limit or incomplete data can leave the total unknown. This includes an item listing shared with your account when the game does not identify how many units belong to other sellers. A purchase invalidates the previous quantity. LitePlus sends no extra searches to fill missing prices. Targets and plans survive reloads, while price tiers are kept only in memory.
+You can also save targets before a full scan or open an item's full listings in **Buy**. **Details** shows the recorded price tiers, their time and available quantity. The list uses quantities from this login and market only. It works up from the cheapest tier, excluding identifiable listings from your current character. Full scans can still include unidentified sellers and other characters on your account. A search in **Buy** covers the selected variant. **Refresh list** combines equipment suffixes by item ID. Confirm the listings before buying.
+
+An old tooltip quote or a browse minimum alone cannot establish how many you can buy. An empty result, insufficient supply, a price limit or incomplete data can leave the total unknown. This includes an item listing shared with your account when the game does not identify how many units belong to other sellers. A purchase invalidates the previous quantity. Click **Refresh list** to check the remaining supply. Targets and plans survive reloads, while price tiers are kept only in memory.
 
 ## Bag Valuation
 
 **Auction Helper → Bag Valuation** checks which items in your bags can be auctioned. **Reserved** sets aside the shopping list's one-time, regular and crafting requirements. The same item ID shares one requirement across stacks and suffixes, allocated in bag order. Bound, locked or otherwise ineligible items cannot free up reserved auctionable items. For example, keeping five of eight auctionable potions leaves three in **Surplus**.
 
 Click a column header to sort. Filter by item type, minimum surplus value, positive surplus, prices above the vendor offer or known prices. Hover for the vendor comparison and quote time. Left-click to check listings. Right-click to change the quantity to keep when Shopping List is enabled.
+
+Click **Refresh value** to check current minimum prices for all auctionable surplus, including items on other pages or hidden by filters. LitePlus groups stacks, keeps gear variants separate and requests prices in batches. A confirmed empty result removes that item or variant from the current estimate and keeps the last recorded tooltip price and its date. This refresh leaves Shopping List price tiers unchanged.
 
 The value uses matching quotes observed in the current market since login or reload. Random equipment variants need a matching name. The total excludes unpriced surplus and waits if bag or reservation data is incomplete. **This is an estimate before fees and deposits.** It does not predict sales or guarantee that a vendor will accept an item. Posting and selling remain manual.
 

@@ -17,8 +17,8 @@ local function prohibited() error("unexpected crafting, auction request or price
 C_AuctionHouse = { ReplicateItems = prohibited, SendSearchQuery = prohibited, StartCommoditiesPurchase = prohibited }
 Enum.TradeskillRecipeType = { Item = 1, Salvage = 2, Enchant = 3, Gathering = 4 }
 local ns = { AuctionHelper = { Refresh = noop, RefreshPage = noop }, ItemTips = { RefreshPrices = noop, RefreshTooltips = noop } }
-for _, path in ipairs({ "Core", "Locales", "Modules/AuctionScanner", "Modules/AuctionMarket", "Modules/AuctionPrices",
-    "Modules/ShoppingList", "Modules/CraftingCosts", "Modules/CraftingPlan" }) do
+for _, path in ipairs({ "Core", "Locales", "Modules/AuctionScanner", "Modules/AuctionMarket", "Modules/AuctionRefresh",
+    "Modules/AuctionPrices", "Modules/ShoppingList", "Modules/CraftingCosts", "Modules/CraftingPlan" }) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local L, auction, list = ns.L, ns.AuctionPrices, ns.ShoppingList

@@ -116,8 +116,8 @@ C_AuctionHouse = {
     end,
 }
 
-for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionMarket", "Modules/AuctionPrices",
-    "Modules/AuctionHelper", "Modules/ShoppingList", "Modules/BagValuation" }) do
+for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionMarket", "Modules/AuctionRefresh",
+    "Modules/AuctionPrices", "Modules/AuctionHelper", "Modules/ShoppingList", "Modules/BagValuation" }) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local prices, market, list, view, L = ns.AuctionPrices, ns.AuctionMarket, ns.ShoppingList, ns.BagValuation, ns.L

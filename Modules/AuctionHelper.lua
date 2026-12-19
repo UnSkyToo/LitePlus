@@ -32,6 +32,36 @@ function helper.IsShown()
     return active == true
 end
 
+function helper.CreateRefreshButton(window, bags, collect)
+    local refresh = ns.AuctionRefresh
+    local title = bags and L.VALUATION_REFRESH or L.SHOP_REFRESH
+    local function notify(done, value)
+        window.refresh:SetText(done and L.REFRESH_PROGRESS:format(done, value) or title)
+        window.refreshMessage = done and L.REFRESH_STOP_HINT or value
+        window.hint:SetText(window.refreshMessage)
+    end
+    window.refresh = helper.Button(window, title, 6, 444, 150, function()
+        if refresh.IsActive() then refresh.Cancel(); return end
+        if not prices.CanRefresh() or not window:IsShown() then return end
+        local targets = collect()
+        if targets then refresh.Start(targets, bags, notify) end
+    end)
+    window.refresh:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(title)
+        GameTooltip:AddLine(bags and L.VALUATION_REFRESH_HINT or L.SHOP_REFRESH_HINT, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    window.refresh:SetScript("OnLeave", function(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end)
+    window:HookScript("OnHide", function()
+        refresh.Cancel()
+        window.refreshMessage = nil
+        if GameTooltip:IsOwned(window.refresh) then GameTooltip:Hide() end
+    end)
+end
+
 function helper.UpdateScanButton()
     if not scanButton or not scanButton:IsShown() then return end
     local remaining, incomplete, ready = prices.GetScanStatus()
@@ -126,6 +156,7 @@ end
 function helper.Search(name, hint, offer)
     local frame = AuctionHouseFrame
     if not opened or not frame or not frame:IsShown() then hint:SetText(L.FINDER_AWAY); return end
+    ns.AuctionRefresh.Cancel()
     if not active or scanning or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady()
         or not frame.SetSearchText or not frame.GetCategoriesList or not frame.SearchBar or not frame.SearchBar.StartSearch then
         hint:SetText(L.FINDER_BUSY)
@@ -212,7 +243,7 @@ local function showPage()
         shown = selected
         if shown then shown.view.Show(content) end
     end
-    local stampTime
+    local stampTime, stampLabel = nil, L.AUCTION_SNAPSHOT
     if shown then
         if shown.view == ns.GearFinder then
             local snapshot = prices.GetGearSnapshot()
@@ -223,11 +254,12 @@ local function showPage()
             refreshVendor()
             ns.AuctionVendor.Load(snapshot, refreshVendor)
         else
+            stampLabel = L.AUCTION_SCAN_LAST
             stampTime = ns.AuctionMarket.GetLastScan()
             helper.RefreshPage()
         end
     end
-    stamp:SetText(stampTime and L.AUCTION_SNAPSHOT:format(date("%m-%d %H:%M", stampTime)) or "")
+    stamp:SetText(stampTime and stampLabel:format(date("%m-%d %H:%M", stampTime)) or "")
 end
 
 local function selectHelper()

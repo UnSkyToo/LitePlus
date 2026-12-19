@@ -130,6 +130,14 @@ local L = {
     AUCTION_SCAN_TIMEOUT = "尚未收到全量行情，已保留原有价格。保持拍卖行打开，LitePlus 仍可接收迟到的结果。",
     AUCTION_SCAN_FAILED = "价格扫描未完成，保留已有记录。请在冷却结束后重试。",
     AUCTION_SCAN_CANCELLED = "价格扫描已取消，保留已有记录。",
+    SHOP_REFRESH = "刷新清单", VALUATION_REFRESH = "刷新估值",
+    SHOP_REFRESH_HINT = "逐项查询缺少物品的价格和可购数量。制作计划页还会查询整批材料和成品。完整扫描冷却期间也可使用。",
+    VALUATION_REFRESH_HINT = "批量查询所有可拍卖余量的最低价，包括被筛选隐藏的物品。不更新购物清单的价格分档。",
+    REFRESH_PROGRESS = "刷新中 %d/%d", REFRESH_STOP_HINT = "再次点击可停止刷新。切换页面时停止查询。",
+    REFRESH_DONE = "已查询 %d 种物品。", REFRESH_PARTIAL = "部分查询未能确认，请检查各项报价时间。",
+    REFRESH_STOPPED = "已停止刷新，保留已收到的报价。",
+    REFRESH_TIMEOUT = "等待拍卖行数据超时。未刷新项保留原记录。",
+    REFRESH_FAILED = "无法完成查询，请稍后重试。",
     FINDER_SETTING = "启用拍卖行装备选购",
     FINDER_HINT = "需要开启拍卖行价格。全量扫描后，打开「拍卖助手」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
     SHOP_TITLE = "购物清单",
@@ -144,7 +152,7 @@ local L = {
     SHOP_PENDING_HINT = "已买未取的数量填入「待取」。收货后请手动清零，以免与背包重复抵扣。",
     SHOP_INVALID = "检查链接或 ID、整数数量和限价（最多四位小数）。新增物品需填目标数量。",
     SHOP_SELECTION = "计划占用 %d    #%d  %s", SHOP_OLD = "仅有参考价", SHOP_REFERENCE = "上次参考 %s  %s",
-    SHOP_NO_TIERS = "分档未知。保存目标后，请扫描或在购买页查看完整挂单。",
+    SHOP_NO_TIERS = "分档未知。请刷新清单、扫描价格或在购买页查看完整挂单。",
     SHOP_TIERS = "分档记录 %s", SHOP_SHORT = "仅有 %d", SHOP_CAPPED = "限价内 %d",
     SHOP_COVERED = "可购 %d 件，合计 %s", SHOP_OVER = "超限", SHOP_EMPTY = "拖入物品或输入链接 / ID，保存后即可查看缺口。",
     SHOP_MET = "已无缺少的物品。", SHOP_WAIT = "正在等待读取角色或完整背包，缺口和补购花费暂时未知。",
@@ -407,6 +415,14 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_TIMEOUT = "No auction data yet. Previous prices were kept. Keep the auction house open to receive a late result."
     L.AUCTION_SCAN_FAILED = "Price scan did not finish. Previous records were kept. Try again after the cooldown."
     L.AUCTION_SCAN_CANCELLED = "Price scan cancelled. Previous records were kept."
+    L.SHOP_REFRESH, L.VALUATION_REFRESH = "Refresh list", "Refresh value"
+    L.SHOP_REFRESH_HINT = "Check prices and quantities for shortages. On the crafting plans page, also check ingredients and products. Available during the full scan cooldown."
+    L.VALUATION_REFRESH_HINT = "Check minimum prices for all auctionable surplus, including filtered items. Shopping List tiers stay unchanged."
+    L.REFRESH_PROGRESS, L.REFRESH_STOP_HINT = "Refreshing %d/%d", "Click again to stop. Leaving this page stops further queries."
+    L.REFRESH_DONE, L.REFRESH_PARTIAL = "Items checked %d", "Some results could not be confirmed. Check individual quote times."
+    L.REFRESH_STOPPED = "Refresh stopped. Completed quotes were kept."
+    L.REFRESH_TIMEOUT = "Auction house timed out. Unchecked items keep their previous records."
+    L.REFRESH_FAILED = "Could not complete the query. Try again later."
     L.FINDER_SETTING = "Enable auction house Gear Finder"
     L.FINDER_HINT = "Requires auction prices. After a full scan, open Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
     L.SHOP_TITLE = "Shopping List"
@@ -421,7 +437,7 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_PENDING_HINT = "Enter uncollected purchases under Pending. Clear it manually on pickup to avoid double counting."
     L.SHOP_INVALID = "Check the link or ID, whole quantities and price (up to 4 decimals). New items need a target."
     L.SHOP_SELECTION, L.SHOP_OLD, L.SHOP_REFERENCE = "Plans %d    #%d  %s", "Reference only", "Last quote %s  %s"
-    L.SHOP_NO_TIERS = "No tiers yet. Save the target, then scan or open the full listings in Buy."
+    L.SHOP_NO_TIERS = "No tiers yet. Refresh the list, scan or open the full listings in Buy."
     L.SHOP_TIERS, L.SHOP_SHORT, L.SHOP_CAPPED = "Tiers as of %s", "Only %d", "In limit %d"
     L.SHOP_COVERED, L.SHOP_OVER = "%d available for %s", "Over"
     L.SHOP_EMPTY, L.SHOP_MET = "Drop an item or enter a link / ID, then save a target.", "No missing items."

@@ -66,8 +66,8 @@ function GameTooltip:SetItemByID(id) self.id = id end
 function GameTooltip:Hide() self.owner = nil end
 
 local ns = { Inventory = { IsEnabled = function() return false end } }
-for _, path in ipairs({ "Core", "Locales", "Modules/AuctionMarket", "Modules/AuctionPrices", "Modules/AuctionHelper",
-    "Modules/ShoppingList", "Modules/ShoppingFinder" }) do
+for _, path in ipairs({ "Core", "Locales", "Modules/AuctionMarket", "Modules/AuctionRefresh", "Modules/AuctionPrices",
+    "Modules/AuctionHelper", "Modules/ShoppingList", "Modules/ShoppingFinder" }) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local list, finder, market, L = ns.ShoppingList, ns.ShoppingFinder, ns.AuctionMarket, ns.L

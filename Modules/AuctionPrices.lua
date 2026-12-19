@@ -6,6 +6,7 @@ ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
 local marketData = ns.AuctionMarket
+local refresh = ns.AuctionRefresh
 local db, marketKey
 local gearListings, gearSnapshot, shoppingListings
 local vendorListings, vendorSnapshot, playerAliases
@@ -344,11 +345,16 @@ function module.GetObservedPrice(id, name, link)
     return savedQuote(db.markets[marketKey].prices[key]), serial, key
 end
 
+function module.CanRefresh()
+    return module.IsEnabled() and opened and marketKey ~= nil and not scanner.IsActive()
+        and ns.AuctionHelper.IsShown() and not InCombatLockdown()
+end
+
 function module.GetScanStatus()
     local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
     local attempt = db.lastScanAttempt
     local incomplete = attempt and attempt.status ~= "complete" and attempt.finished >= db.nextScanAt - COOLDOWN
-    local ready = opened and marketKey ~= nil and not scanner.IsActive() and remaining == 0
+    local ready = opened and marketKey ~= nil and not scanner.IsActive() and not refresh.IsActive() and remaining == 0
         and not InCombatLockdown() and C_AuctionHouse.IsThrottledMessageSystemReady()
     return remaining, incomplete and attempt.status, ready
 end
@@ -473,11 +479,12 @@ local function finishScan(scan, status)
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
 end
 
-local function scanRequest(stamp)
-    return { market = marketKey, stamp = stamp, serial = nextObservation() }
+function module.NewObservation(stamp)
+    return { market = marketKey, stamp = stamp or time(), serial = nextObservation() }
 end
 
 local function beginScan(request, responseTimeout)
+    refresh.Cancel()
     pendingReply = nil
     local state = request or { market = marketKey, serial = untrackedSerial }
     untrackedSerial = nextObservation()
@@ -497,9 +504,9 @@ end
 function module.StartScan()
     local now = time()
     if not module.IsEnabled() or not db.showScanButton or not ns.AuctionHelper.IsShown()
-        or not opened or not marketKey or scanner.IsActive() or now < db.nextScanAt
+        or not opened or not marketKey or scanner.IsActive() or refresh.IsActive() or now < db.nextScanAt
         or InCombatLockdown() or not C_AuctionHouse.IsThrottledMessageSystemReady() then return end
-    beginScan(scanRequest(now), scanner.stallTimeout)
+    beginScan(module.NewObservation(now), scanner.stallTimeout)
     C_AuctionHouse.ReplicateItems()
 end
 
@@ -514,10 +521,10 @@ local function observeScanRequest()
     if now < db.nextScanAt then
         -- A restored deadline may be an old estimate. Only a reply can confirm
         -- the new request. Retries of a request we observed cannot rearm it.
-        if db.nextScanAt ~= observedDeadline and not pendingReply then pendingReply = scanRequest(now) end
+        if db.nextScanAt ~= observedDeadline and not pendingReply then pendingReply = module.NewObservation(now) end
         return
     end
-    beginScan(scanRequest(now), EXTERNAL_WAIT)
+    beginScan(module.NewObservation(now), EXTERNAL_WAIT)
 end
 
 local function isRepeatReply()
@@ -625,6 +632,11 @@ local function copyItemKey(itemKey)
     return C_AuctionHouse.MakeItemKey(itemKey.itemID, level, suffix)
 end
 
+function module.BrowseKey(itemKey)
+    local key = copyItemKey(itemKey)
+    if key then return key.itemID .. ":" .. key.itemLevel .. ":" .. key.itemSuffix, key end
+end
+
 function module.MatchesGearTarget(target, itemKey, link, infoName)
     local key = copyItemKey(itemKey)
     if not key or key.itemID ~= target.id or not text(link) or not itemName(infoName) then return false end
@@ -665,13 +677,66 @@ local function observeBrowse(results, changed)
     observe(quotes, changed)
 end
 
+-- Only a complete response to our exact set of keys can establish absence.
+-- A normal browse can be filtered and must never invalidate missing rows.
+local function observeValuation(batch, changed)
+    local results = C_AuctionHouse.GetBrowseResults()
+    local full = C_AuctionHouse.HasFullBrowseResults()
+    if not readable(results) or issecretvalue(full) or type(full) ~= "boolean" then
+        refresh.Complete(false)
+        return
+    end
+    local quotes, found, invalid = {}, {}, {}
+    for _, row in ipairs(results) do
+        local token = readable(row) and module.BrowseKey(row.itemKey)
+        if not batch.targets[token] then
+            refresh.Complete(false)
+            return
+        end
+        if not number(row.totalQuantity) or row.totalQuantity % 1 ~= 0
+            or (row.totalQuantity > 0 and (not number(row.minPrice) or row.minPrice == 0)) then
+            invalid[row.itemKey.itemID] = true
+        elseif row.totalQuantity > 0 then
+            found[token] = math.min(found[token] or row.minPrice, row.minPrice)
+        end
+    end
+    if not full then refresh.More(#results); return end
+    -- Isolate unreadable minima by ID just like the full scan. Keep valid
+    -- quotes for other IDs in the batch, including newly available stock.
+    for token, target in pairs(batch.targets) do
+        local id = target.key.itemID
+        if not invalid[id] then
+            if found[token] then
+                quotes[#quotes + 1] = { itemKey = target.key, price = found[token] }
+            else
+                marketData.RetireQuote(id, batch, changed, variantKey(id, target.name))
+            end
+        end
+    end
+    batch.quotes = quotes
+    if #quotes > 0 then resolveObservation(batch, changed) end
+    for token in pairs(found) do
+        local target = batch.targets[token]
+        local id = target.key.itemID
+        if target.name and (revisions[variantKey(id, target.name)] or 0) < batch.serial then
+            invalid[id] = true -- Still waiting for a confirmed suffix name.
+        end
+    end
+    refresh.Complete(not next(invalid))
+end
+
 local function observeCommodity(id, continuing, changed)
     if not number(id) or id == 0 then return end
-    local batch = continuing and pendingCommodities[id] or nil
-    if not batch then batch = { market = marketKey, stamp = time(), serial = nextObservation() } end
+    local request = refresh.Detail(id)
+    -- An old page or payload-free RECEIVED can arrive while the new query
+    -- still awaits its first UPDATED. It cannot complete the new refresh.
+    if request and continuing and pendingCommodities[id] ~= request then return end
+    local batch = request or continuing and pendingCommodities[id] or module.NewObservation()
     local full = C_AuctionHouse.HasFullCommoditySearchResults(id)
+    if request and not refresh.HasResults(request, full) then return end
     if issecretvalue(full) or not full then
         pendingCommodities[id] = batch
+        if request then refresh.More(C_AuctionHouse.GetNumCommoditySearchResults(id)) end
         return
     end
     pendingCommodities[id] = nil
@@ -704,6 +769,7 @@ local function observeCommodity(id, continuing, changed)
         lowest(prices, priceKey(id), best)
         commit(batch, prices, changed)
     end
+    if request then refresh.Complete(entries ~= nil) end
 end
 
 local function observeItem(itemKey, continuing, changed)
@@ -713,10 +779,14 @@ local function observeItem(itemKey, continuing, changed)
     -- ADDED can arrive after a newer scan. Keep the original observation
     -- order for each variant, even when Blizzard supplies a fresh key table.
     local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
-    local batch = continuing and pendingItems[key] or scanRequest(time())
+    local request = refresh.Detail(itemKey.itemID, itemKey)
+    if request and continuing and pendingItems[key] ~= request then return end
+    local batch = request or continuing and pendingItems[key] or module.NewObservation()
     local full = C_AuctionHouse.HasFullItemSearchResults(itemKey)
+    if request and not refresh.HasResults(request, full) then return end
     if issecretvalue(full) or not full then
         pendingItems[key] = batch
+        if request then refresh.More(C_AuctionHouse.GetNumItemSearchResults(itemKey)) end
         return
     end
     pendingItems[key] = nil
@@ -762,10 +832,26 @@ local function observeItem(itemKey, continuing, changed)
     end
     marketData.FinishSearch(id, batch, entries, #quotes > 0, changed, variant)
     if #quotes > 0 then resolveObservation(batch, changed) end
+    if request then refresh.Complete(entries ~= nil) end
+end
+
+local function notifyPrices(changed)
+    if opened and next(changed) then
+        ns.AuctionHelper.RefreshPage(changed)
+        ns.ItemTips.RefreshPrices(changed)
+    end
+end
+
+function module.ReadRefreshPage(batch)
+    local changed = {}
+    if batch.commodity then observeCommodity(batch.key.itemID, true, changed)
+    else observeItem(batch.key, true, changed) end
+    notifyPrices(changed)
 end
 
 local function closeAuctionHouse()
     opened = false
+    refresh.Cancel()
     pendingReply = nil
     wipe(pendingObservations)
     events:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
@@ -810,10 +896,11 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         local changed = {}
         -- Copy observed quotes before another search or closing the AH can clear
         -- the native result buffers. Name-only events resolve these snapshots.
-        if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then
-            observeBrowse(C_AuctionHouse.GetBrowseResults(), changed)
-        elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
-            observeBrowse(arg, changed)
+        if event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" or event == "AUCTION_HOUSE_BROWSE_RESULTS_ADDED" then
+            local batch = refresh.Browse()
+            if batch then observeValuation(batch, changed)
+            elseif event == "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED" then observeBrowse(C_AuctionHouse.GetBrowseResults(), changed)
+            else observeBrowse(arg, changed) end
         elseif pending then
             pendingObservations[arg] = nil
             for _, batch in ipairs(pending) do resolveObservation(batch, changed) end
@@ -829,12 +916,9 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
             observeItem(arg, event == "ITEM_SEARCH_RESULTS_ADDED", changed)
         elseif purchase and module.IsEnabled() and number(arg) and arg > 0 and arg % 1 == 0 then
-            marketData.FinishSearch(arg, scanRequest(time()), nil, false, changed)
+            marketData.FinishSearch(arg, module.NewObservation(), nil, false, changed)
         end
-        if opened and next(changed) then
-            ns.AuctionHelper.RefreshPage(changed)
-            ns.ItemTips.RefreshPrices(changed)
-        end
+        notifyPrices(changed)
     end
 end)
 

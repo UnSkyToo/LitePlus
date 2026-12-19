@@ -20,6 +20,7 @@ Modules\Bank.lua
 Modules\Inventory.lua
 Modules\AuctionScanner.lua
 Modules\AuctionMarket.lua
+Modules\AuctionRefresh.lua
 Modules\AuctionPrices.lua
 Modules\AuctionHelper.lua
 Modules\ShoppingList.lua

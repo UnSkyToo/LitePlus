@@ -82,16 +82,20 @@ function market.FinishScan(scan, entries)
     end
 end
 
--- Books are ID-wide. For valuations a known empty suffix search only
--- retires that exact name. Purchases and ambiguous searches carry no proof
--- of which variant remains, so retire the ID without erasing history.
-function market.FinishSearch(id, batch, entries, hasQuote, changed, variant)
+-- A complete browse can retire a bag quote without replacing shopping tiers.
+-- Restrict a missing gear variant to its exact name, even for plain gear.
+function market.RetireQuote(id, batch, changed, variant)
     if batch.market ~= activeKey or batch.serial < scanSerial then return end
     local scope = variant or id
-    if not hasQuote and batch.serial > (invalidated[scope] or 0) then
+    if batch.serial > (invalidated[scope] or 0) then
         invalidated[scope] = batch.serial
         changed[tostring(id)] = true
     end
+end
+
+function market.FinishSearch(id, batch, entries, hasQuote, changed, variant)
+    if batch.market ~= activeKey or batch.serial < scanSerial then return end
+    if not hasQuote then market.RetireQuote(id, batch, changed, variant) end
     if tracked[id] then
         publish(id, batch, entries)
         changed[tostring(id)] = true

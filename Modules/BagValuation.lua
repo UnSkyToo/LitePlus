@@ -50,7 +50,7 @@ local function gearName(id, link, name, slotName, location)
     local key = C_AuctionHouse.GetItemKeyFromItem(location)
     if not readable(key) or not canaccessallvalues(key.itemID, key.itemSuffix) or key.itemID ~= id
         or (key.itemSuffix ~= 0 and name == base) then return end
-    return name
+    return name, key
 end
 
 local function record(grouped, id, name, count)
@@ -87,8 +87,9 @@ local function addStack(grouped, location, info, id)
     local name, _, quality, _, _, itemType, _, _, _, icon, sell, class = C_Item.GetItemInfo(link)
     if not text(name) or not text(itemType) or not number(class) then return end
     if class == Enum.ItemClass.Key then return true end
+    local key
     if class == Enum.ItemClass.Armor or class == Enum.ItemClass.Weapon then
-        name = gearName(id, link, name, info.itemName, location)
+        name, key = gearName(id, link, name, info.itemName, location)
         if not name then return end
     end
     local row = record(grouped, id, name, count)
@@ -98,6 +99,7 @@ local function addStack(grouped, location, info, id)
         and number(sell) and sell > 0 then vendor = sell end
     if row.eligible == 0 then
         row.kind, row.link, row.vendor, row.rejected = itemType, link, vendor, rejected
+        row.key = key
         if number(icon) then row.icon = icon end
         if number(quality) then row.quality = quality end
         items[#items + 1] = row
@@ -192,9 +194,11 @@ end
 
 local function estimate(changed)
     local missing = allocate()
+    local surplus = false
     for _, row in ipairs(items) do
         local id = row.id
         row.surplus = row.reserved and row.eligible - row.reserved
+        if row.surplus and row.surplus > 0 then surplus = true end
         if not changed or changed[tostring(id)] then
             local quote = ns.AuctionMarket.GetCurrentPrice(id, row.name, row.link)
             row.price, row.updated = nil, nil
@@ -204,7 +208,32 @@ local function estimate(changed)
         end
         row.value = row.surplus and row.price and prices.NormalizeCopper(row.price * row.surplus)
     end
+    window.refresh:SetEnabled(not scanning and (ns.AuctionRefresh.IsActive() or (surplus and not missing and not incomplete)))
     return missing
+end
+
+local function refreshTargets()
+    if not enabled() then return end
+    -- Include filtered and off-page surplus. Recheck the slots at click time
+    -- in case a bag change is still waiting for its delayed UI redraw.
+    items = nil
+    valuation.Refresh(scanning)
+    if incomplete or window.needsReservations then return end
+    local targets, seen = {}, {}
+    for _, row in ipairs(items) do
+        if row.surplus > 0 then
+            local token, key = prices.BrowseKey(row.key or C_AuctionHouse.MakeItemKey(row.id, 0, 0))
+            if not token or (seen[token] and seen[token] ~= row.name) then
+                window.hint:SetText(L.REFRESH_FAILED)
+                return
+            end
+            if not seen[token] then
+                seen[token] = row.name
+                targets[#targets + 1] = { token = token, key = key, name = row.key and row.name }
+            end
+        end
+    end
+    return targets
 end
 
 local function hideTip(row)
@@ -319,6 +348,7 @@ end
 local function hint()
     if window.editor.id then return L.VALUATION_ALLOCATION end
     if scanning then return L.FINDER_SCANNING end
+    if window.refreshMessage then return window.refreshMessage end
     return L.VALUATION_SEARCH .. (prices.GetShoppingList() and "  " .. L.VALUATION_EDIT or "")
 end
 
@@ -569,6 +599,7 @@ local function build(parent)
     end)
     window:SetScript("OnEvent", onEvent)
     window:SetScript("OnHide", stop)
+    helper.CreateRefreshButton(window, true, refreshTargets)
 end
 
 function valuation.Show(parent)
@@ -598,6 +629,7 @@ function valuation.Refresh(isScanning, changed)
         if not relevant then return end
     end
     scanning = isScanning
+    if not changed and not ns.AuctionRefresh.IsActive() then window.refreshMessage = nil end
     window.shopping = prices.GetShoppingList()
     window.needsReservations = estimate(changed)
     if window.editor.id and (not window.shopping or window.needsReservations) then closeEditor() end

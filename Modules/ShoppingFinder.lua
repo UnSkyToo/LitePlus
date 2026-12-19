@@ -317,6 +317,24 @@ local function readBags()
     end, attempts)
 end
 
+local function needsPrice(row)
+    return row.need and (row.need > 0 or (plans and row.item.inPlan))
+end
+
+local function refreshTargets()
+    if not active() then return end
+    readBags()
+    finder.Refresh(scanning)
+    if not counts then return end
+    -- Rows are already combined by ID across plans, manual targets and stacks.
+    local ids = {}
+    for id, row in pairs(rows) do
+        if needsPrice(row) then ids[#ids + 1] = id end
+    end
+    table.sort(ids)
+    return ids
+end
+
 function finder.Refresh(isScanning, changed)
     if not window or not window:IsShown() then return end
     if not enabled() then finder.Hide(); return end
@@ -331,10 +349,13 @@ function finder.Refresh(isScanning, changed)
     local previous, oldSelection = state, rows and rows[selected]
     state, scanning = nextState, isScanning
     wipe(results)
-    local allPlans, total
+    local allPlans, total, canRefresh
     if state then
         if not rows or previous.guid ~= state.guid then readBags() end
         rows, allPlans, total = list.Summary(state, counts, plans)
+        for _, row in pairs(rows) do
+            if needsPrice(row) then canRefresh = true; break end
+        end
         if plans then
             results = allPlans
         else
@@ -348,6 +369,7 @@ function finder.Refresh(isScanning, changed)
         rows, counts = nil, nil
     end
     if previous ~= state then
+        ns.AuctionRefresh.Cancel()
         if not previous or not state or previous.guid ~= state.guid then
             selected, plan, page = nil, nil, 1
         elseif plan then
@@ -361,7 +383,9 @@ function finder.Refresh(isScanning, changed)
     window.empty:SetShown(#results == 0)
     window.empty:SetText(not state and L.SHOP_WAIT or plans and L.SHOP_PLAN_EMPTY
         or window.missing:GetChecked() and L.SHOP_MET or L.SHOP_EMPTY)
-    window.hint:SetText(scanning and L.FINDER_SCANNING or (not state or not counts) and L.SHOP_WAIT
+    if not changed and not ns.AuctionRefresh.IsActive() then window.refreshMessage = nil end
+    window.refresh:SetEnabled(not scanning and (canRefresh == true or ns.AuctionRefresh.IsActive()))
+    window.hint:SetText(scanning and L.FINDER_SCANNING or window.refreshMessage or (not state or not counts) and L.SHOP_WAIT
         or plans and L.SHOP_ORDER or L.SHOP_EDIT_HINT)
     display(page)
     local first = window.rows[1].entry
@@ -376,6 +400,7 @@ function finder.Refresh(isScanning, changed)
 end
 
 local function mode(showPlans, inspectID)
+    ns.AuctionRefresh.Cancel()
     plans, page, detail = showPlans, 1, 1
     window.items:SetEnabled(plans)
     window.plans:SetEnabled(not plans)
@@ -606,6 +631,7 @@ local function build(parent)
         wipe(waiting)
         wipe(requested)
     end)
+    helper.CreateRefreshButton(window, false, refreshTargets)
     mode(false)
 end
 

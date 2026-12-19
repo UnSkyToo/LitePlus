@@ -111,6 +111,7 @@ assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(loadfile("Data/VendorRejections.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionMarket.lua"))("LitePlus", ns)
+assert(loadfile("Modules/AuctionRefresh.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
 assert(loadfile("Modules/CraftingCosts.lua"))("LitePlus", ns)
 -- Start with a selected helper tab; exercise the full tab lifecycle below.
