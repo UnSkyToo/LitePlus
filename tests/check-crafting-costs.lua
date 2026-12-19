@@ -1,6 +1,7 @@
 -- Run with Lua 5.1 from the repository root. Supply enUS for English tooltips.
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
+local clock = dofile("tests/support/timers.lua")
 local ns = { Inventory = { IsEnabled = function() return false end, AddItemTooltip = noop },
     AuctionHelper = { Refresh = noop, GetGearTarget = noop } }
 local locale = arg[1] or "zhCN"
@@ -33,7 +34,7 @@ end
 local names = { [2589] = "Linen", [2996] = "Bolt", [10] = "Thread", [11] = "Robe",
     [12] = "Powder", [13] = "Ore", [14] = "Bar", [15] = "Bound" }
 local function itemID(link) return type(link) == "number" and link or tonumber(link:match("item:(%d+)")) end
-local loaded, requests, immediate = {}, {}, {}
+local loaded, requests, immediate, nameReads = {}, {}, {}, 0
 Item = { CreateFromItemID = function(_, id)
     local function request(_, callback)
         requests[id] = (requests[id] or 0) + 1
@@ -51,7 +52,10 @@ C_Item = {
         return names[id], link, 1, 1, 1, nil, nil, 20, nil, nil, 5, 7, 0, id == 15 and 1 or 0
     end,
     IsItemDataCachedByID = function() return true end,
-    GetItemNameByID = function(id) return names[id] end,
+    GetItemNameByID = function(id)
+        if id == 12803 then nameReads = nameReads + 1 end
+        return names[id]
+    end,
 }
 C_Container = { GetContainerItemInfo = function() return { stackCount = 20 } end }
 
@@ -64,7 +68,11 @@ function GameTooltip:IsForbidden() return false end
 function GameTooltip:GetPrimaryTooltipInfo() return self.info end
 GameTooltip.GetProcessingTooltipInfo = GameTooltip.GetPrimaryTooltipInfo
 function GameTooltip:GetPrimaryTooltipData() return self.info and self.info.tooltipData end
-function GameTooltip:RefreshDataNextUpdate() self.pending = true end
+local refreshes = 0
+function GameTooltip:RefreshDataNextUpdate()
+    refreshes = refreshes + 1
+    self.pending = true
+end
 function GameTooltip:RebuildFromTooltipInfo()
     self.pending = nil
     self:ClearLines()
@@ -87,10 +95,16 @@ local function check(label, text, expectedColor)
     end
 end
 for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionScanner",
-    "Modules/AuctionPrices", "Modules/CraftingCosts", "Modules/GearScore", "Modules/ItemTips" }) do
+    "Modules/AuctionMarket", "Modules/AuctionPrices", "Modules/CraftingCosts", "Modules/GearScore", "Modules/ItemTips" }) do
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local L, auction = ns.L, ns.AuctionPrices
+local function checkShiftHint()
+    local lines = GameTooltip.lines
+    local hint = assert(row(L.CRAFT_SHIFT_HINT), "missing crafting Shift hint")
+    assert(lines[#lines] == hint and lines[#lines - 1][1] == " ", "one hint after a blank line at the bottom")
+    assert(hint[2] == 0 and hint[3] == 1 and hint[4] == 0, "match the green backpack gold hint")
+end
 auction.Initialize(saved)
 ns.ItemTips.Initialize(saved)
 assert(auction.GetCraftingCosts() and not ns.ItemTips.IsEnabled())
@@ -167,6 +181,7 @@ GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "40c")
 check(L.CRAFT_DIFFERENCE, "+10c", GREEN_FONT_COLOR)
 assert(not row(cloth))
+checkShiftHint()
 local before = reads
 for i = 1, 50 do show(result, 2996, 2963) end
 assert(reads == before, "output OnUpdate must not reread the schematic")
@@ -174,9 +189,17 @@ ids = { 101 }
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 show(reagent, 2996, 101, 1)
 check(L.CRAFT_COST, "40c")
+checkShiftHint()
 shift = true
 mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
 check(cloth, "40c")
+assert(not row(L.CRAFT_SHIFT_HINT))
+shift = false
+mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
+assert(not row(cloth))
+checkShiftHint()
+shift = true
+mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
 price(2589, 30)
 assert(GameTooltip.pending, "a material-only quote must update the open recipe")
 GameTooltip:RebuildFromTooltipInfo()
@@ -209,7 +232,7 @@ for _, entry in ipairs({ { "GetBagItem", 0, 1 }, { "GetHyperlink", "item:2996" }
     { "GetInventoryItem", "player", 1 }, { "GetRecipeResultItemForOrder", 2963 } }) do
     shift = entry[1] == "GetBagItem"
     show(entry[1], 2996, entry[2], entry[3])
-    assert(not row(L.CRAFT_COST) and not row(L.CRAFT_DIFFERENCE))
+    assert(not row(L.CRAFT_COST) and not row(L.CRAFT_DIFFERENCE) and not row(L.CRAFT_SHIFT_HINT))
     if shift then check(L.AUCTION_STACK:format(L.AUCTION_PRICE, 20), "1000c") end
 end
 visible = false
@@ -253,6 +276,12 @@ check(L.CRAFT_MATERIAL:format("Ore", 2), "60c")
 show(result, 14, 103)
 check(L.CRAFT_VARIABLE_COST:format(1, 2), "30c")
 assert(not row(L.CRAFT_DIFFERENCE))
+shift = false
+mock.fire("MODIFIER_STATE_CHANGED", "RSHIFT")
+checkShiftHint()
+shift = true
+mock.fire("MODIFIER_STATE_CHANGED", "RSHIFT")
+assert(not row(L.CRAFT_SHIFT_HINT))
 show(result, 15, 104)
 check(L.CRAFT_COST, "50c")
 assert(not row(L.AUCTION_PRICE) and not row(L.CRAFT_DIFFERENCE))
@@ -284,10 +313,12 @@ mock.fire("TRADE_SKILL_LIST_UPDATE")
 show(result, 2996, 2963)
 assert(not row(L.CRAFT_COST))
 book[2963].reagentSlotSchematics[1].quantityRequired = 2
+shift = false
 show(result, 2996, 2963)
 check(L.CRAFT_COST, "40c")
+checkShiftHint()
 auction.SetCraftingCosts(false)
-assert(not row(L.CRAFT_COST) and row(L.AUCTION_PRICE))
+assert(not row(L.CRAFT_COST) and not row(L.CRAFT_SHIFT_HINT) and row(L.AUCTION_PRICE))
 auction.Initialize(saved)
 assert(not auction.GetCraftingCosts(), "preserve a saved off setting")
 auction.SetCraftingCosts(true)
@@ -401,6 +432,63 @@ show(reagent, 7076, 17561, 1)
 check(L.CRAFT_COST, "40c")
 assert(not GameTooltip.pending, "a synchronous callback must resolve in the same render")
 immediate[12803] = nil
+
+-- A load can succeed before a legacy quote's material name is readable. Keep
+-- the tooltip open and never send a second load notification.
+local function earlySuccess(kind, synchronous)
+    GameTooltip:Hide()
+    GameTooltip:Show()
+    names[12803] = nil
+    if synchronous then immediate[12803] = function(callback) callback(12803, true) end end
+    local count = requests[12803]
+    show(kind, 7076, kind == result and 17565 or 17561, 1)
+    immediate[12803] = nil
+    if not synchronous then loaded[12803](12803, true) end
+    assert(requests[12803] == count + 1 and not GameTooltip.pending)
+    if kind == result then check(L.CRAFT_COST, L.AUCTION_UNKNOWN)
+    else check(L.CRAFT_DIFFERENCE, "-30c", RED_FONT_COLOR) end
+end
+for _, kind in ipairs({ reagent, result }) do
+    for _, synchronous in ipairs({ false, true }) do
+        earlySuccess(kind, synchronous)
+        local count, scheduled, schematics = requests[12803], refreshes, reads
+        for i = 1, 10 do GameTooltip:RebuildFromTooltipInfo() end
+        clock.advance(1)
+        assert(not GameTooltip.pending and refreshes == scheduled and reads == schematics)
+        names[12803] = "Living Essence"
+        clock.advance(3)
+        assert(GameTooltip.pending and refreshes == scheduled + 1 and requests[12803] == count)
+        GameTooltip:RebuildFromTooltipInfo()
+        check(L.CRAFT_COST, "40c")
+        check(L.CRAFT_DIFFERENCE, "+10c", GREEN_FONT_COLOR)
+        assert(not next(clock.pending))
+    end
+end
+
+earlySuccess(reagent)
+local count, probes, scheduled = requests[12803], nameReads, refreshes
+clock.advance(20)
+assert(not next(clock.pending) and nameReads == probes + 8 and refreshes == scheduled)
+for i = 1, 10 do GameTooltip:RebuildFromTooltipInfo() end
+assert(requests[12803] == count and nameReads == probes + 8)
+
+-- After a successful callback the extra name checks must be cancellable too.
+for _, action in ipairs({ "hide", "recipe", "bag", "close", "disable" }) do
+    earlySuccess(result)
+    previous = loaded[12803]
+    if action == "hide" then GameTooltip:Hide()
+    elseif action == "recipe" then show(result, 7076, 17560)
+    elseif action == "bag" then show("GetBagItem", 7076, 0, 1)
+    elseif action == "close" then mock.fire("TRADE_SKILL_CLOSE")
+    else auction.SetCraftingCosts(false) end
+    probes, scheduled = nameReads, refreshes
+    names[12803] = "Living Essence"
+    previous(12803, true)
+    clock.advance(5)
+    assert(nameReads == probes and refreshes == scheduled and not next(clock.pending), action)
+    if action == "close" then mock.fire("TRADE_SKILL_SHOW")
+    elseif action == "disable" then auction.SetCraftingCosts(true) end
+end
 
 -- Batch totals are calculated from unrounded prices, including ordinary item tooltips.
 names[8067], names[2840], names[4357] = "Crafted Light Shot", "Copper Bar", "Rough Blasting Powder"

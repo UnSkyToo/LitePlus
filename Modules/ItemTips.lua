@@ -259,6 +259,10 @@ local function afterItem(tooltip, data)
     if pricesActive then addPrices(tooltip, item) end
     if db.showGearScore then addItemScores(tooltip, item) end
     ns.Inventory.AddItemTooltip(tooltip, item.id)
+    if item.recipe and not item.shift then
+        tooltip:AddLine(" ")
+        tooltip:AddLine(L.CRAFT_SHIFT_HINT, 0, 1, 0)
+    end
 end
 
 local function shownItem(tooltip)

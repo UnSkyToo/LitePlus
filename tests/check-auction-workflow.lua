@@ -1,0 +1,461 @@
+-- Exercise the real auction and profession pages in TOC order.
+local secret, noop = dofile("tests/support/common.lua")
+local mock = dofile("tests/support/frames.lua")
+local clock = dofile("tests/support/timers.lua")
+local fire, methods = mock.fire, mock.methods
+clock.now = 10000
+local locale, combat, guid, faction = arg[1] or "zhCN", false, "crafter", "Alliance"
+local ns, bag, names, replicate, results = {}, {}, {}, {}, {}
+local calls, ready, full = 0, true, true
+local cloth, bolt, recipe = 2589, 2996, 2963
+names[cloth], names[bolt] = "Linen", "Bolt"
+function GetLocale() return locale end
+function GetCurrentRegion() return 1 end
+function GetRealmName() return "Test" end
+function RegionalUniqueNamesEnabled() return false end
+function UnitName() return "Crafter" end
+function UnitGUID() return guid end
+function UnitFactionGroup() return faction end
+function InCombatLockdown() return combat end
+function time() return math.floor(clock.now) end
+function date(_, stamp) return tostring(stamp) end
+function GetMoneyString(value)
+    assert(value >= 0 and value % 1 == 0)
+    return value .. "c"
+end
+function GetKeyRingSize() return 0 end
+for _, name in ipairs({ "RegisterForClicks", "RegisterForDrag", "SetupMenu", "GenerateMenu", "ClearAllPoints",
+    "SetFocus", "HighlightText", "SetNumeric", "SetJustifyV", "RegisterCallback", "UnregisterCallback" }) do
+    methods[name] = noop
+end
+function methods:IsForbidden() return false end
+function methods:IsOwned() return false end
+function methods:IsEnabled() return self.enabled ~= false end
+methods.IsVisible = methods.IsShown
+function PanelTemplates_SelectTab(tab) tab.selected = true end
+function PanelTemplates_DeselectTab(tab) tab.selected = false end
+PanelTemplates_TabResize = noop
+GameTooltip = CreateFrame("GameTooltip")
+GameTooltip:Hide()
+local native = CreateFrame()
+AuctionHouseFrame = native
+native:Hide()
+native.Tabs = { CreateFrame(), CreateFrame(), CreateFrame() }
+native.AuctionsTab, native.SearchBar = native.Tabs[3], CreateFrame()
+AuctionHouseFrameDisplayMode = { Buy = { "SearchBar" }, ItemBuy = {} }
+function native:SetDisplayMode(mode)
+    self.displayMode = mode
+    for _, key in ipairs(mode) do self[key]:Show() end
+end
+function native:GetCategoriesList()
+    return { SetSelectedCategory = function() native:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy) end }
+end
+function native:SetSearchText(name) self.query = name; return true end
+function native.SearchBar:StartSearch() assert(native.query) end
+local function click(frame, key)
+    assert(frame and frame.shown and frame.enabled ~= false)
+    frame.scripts.OnClick(frame, key or "LeftButton")
+end
+local function find(template, label)
+    for _, f in ipairs(mock.frames) do
+        if f.template == template and f.text == label then return f end
+    end
+    error("missing " .. (label or template))
+end
+
+ItemLocation = {}
+function ItemLocation:CreateFromBagAndSlot(id, index)
+    return { bagID = id, slotIndex = index, IsValid = function() return bag[index] ~= nil end }
+end
+function ItemLocation:CreateFromEquipmentSlot(index) return { slotIndex = index } end
+C_Container = {
+    GetContainerNumSlots = function(id) return id == 0 and 8 or 0 end,
+    GetContainerItemInfo = function(_, slot) return bag[slot] end,
+    HasContainerItem = function(_, slot) return bag[slot] ~= nil end,
+    ContainerIDToInventoryID = function(id) return 20 + id end,
+}
+local function itemID(value)
+    return type(value) == "number" and value or tonumber(value:match("item:(%d+)"))
+end
+C_Item = {
+    DoesItemExist = function(loc) return loc.bagID ~= nil and bag[loc.slotIndex] ~= nil end,
+    DoesItemExistByID = function() return true end,
+    IsItemDataCachedByID = function() return true end,
+    GetItemNameByID = function(value) return names[itemID(value)] end,
+    GetItemInfoInstant = function(value) return itemID(value), "Trade Goods", "", "", 1, 7, 0 end,
+    GetItemInfo = function(value) return names[itemID(value)], value, 1, 1, 1, "Trade Goods", "", 20, "", 1, 4, 7 end,
+    GetItemIconByID = function() return 1 end,
+}
+bag[1] = { itemID = cloth, hyperlink = "item:2589", itemName = names[cloth], stackCount = 8,
+    isLocked = false, isBound = false, hasNoValue = false }
+C_AuctionHouse = {
+    IsThrottledMessageSystemReady = function() return ready end,
+    IsSellItemValid = function(loc, display) assert(display == false); return loc:IsValid() end,
+    ReplicateItems = function() calls = calls + 1 end,
+    GetNumReplicateItems = function() return #replicate end,
+    GetReplicateItemInfo = function(index) return unpack(replicate[index+1], 1, 18) end,
+    GetReplicateItemLink = noop,
+    HasFullCommoditySearchResults = function() return full end,
+    GetNumCommoditySearchResults = function() return #results end,
+    GetCommoditySearchResultInfo = function(_, i) return results[i] end,
+    HasFullItemSearchResults = function() return full end,
+    GetNumItemSearchResults = function() return #results end,
+    GetItemSearchResultInfo = function(_, i) return results[i] end,
+    MakeItemKey = function(id, level, suffix)
+        return { itemID = id, itemLevel = level, itemSuffix = suffix, battlePetSpeciesID = 0 }
+    end,
+}
+local function lot(id, quantity, cost, owner)
+    return { [3] = quantity, [10] = cost, [14] = owner or "Seller", [17] = id, [18] = true }
+end
+local function tiers(id, ...)
+    results = { ... }
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", id)
+end
+local function tier(n, p, own)
+    return { quantity = n, unitPrice = p, numOwnerItems = own or 0 }
+end
+
+local gearVisible
+ns.GearFinder = {
+    Refresh = noop, Show = function() gearVisible = true end, Hide = function() gearVisible = false end,
+}
+ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop }
+for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
+    "QuestPins", "QuestDots" }) do ns[name] = { Initialize = noop } end
+ns.RegisterSettings = noop
+local include = { Core = true, Locales = true, AuctionScanner = true, AuctionPrices = true, AuctionMarket = true,
+    ShoppingList = true, ShoppingFinder = true, AuctionHelper = true, CraftingPlan = true, CraftingCosts = true,
+    BagValuation = true, VendorRejections = true }
+for path in io.lines("LitePlus.toc") do
+    local module = path:match("(%w+)%.lua$")
+    if include[module] then
+        assert(loadfile((path:gsub("\\", "/"))))("LitePlus", ns)
+        include[module] = nil
+    end
+end
+assert(not next(include), next(include))
+LitePlusDB = { auctionPrices = { vendorFinder = true, craftingCosts = false } }
+fire("ADDON_LOADED", "LitePlus")
+local list, prices, market, L = ns.ShoppingList, ns.AuctionPrices, ns.AuctionMarket, ns.L
+assert(prices.GetShoppingList() and prices.GetBagValuation() and not prices.GetVendorFinder())
+assert(LitePlusDB.auctionPrices.craftingCosts == false and LitePlusDB.auctionPrices.vendorFinder)
+assert(prices.Money(61/7*7) == "61c" and prices.Money(0.2) == "<1c")
+
+-- Adding a plan uses the active schematic, even with tooltip costs disabled.
+local form, quantity = CreateFrame(), CreateFrame()
+ProfessionsFrame = { CraftingPage = { SchematicForm = form, CreateMultipleInputBox = quantity,
+    IsForbidden = methods.IsForbidden } }
+ProfessionsRecipeSchematicFormMixin = { Event = { AllocationsModified = 1 } }
+Enum.TradeskillRecipeType = { Item = 1 }
+Enum.CraftingReagentType = { Basic = 1 }
+Professions = { InLocalCraftingMode = function() return true end }
+local schematic = { recipeID = recipe, recipeType = 1, outputItemID = bolt, quantityMin = 1, quantityMax = 1,
+    reagentSlotSchematics = { { slotIndex = 1, reagentType = 1, required = true, variableQuantities = {},
+        reagents = { { itemID = cloth } }, GetQuantityRequired = function() return 2 end } } }
+ProfessionsUtil = { GetRecipeSchematic = function() return schematic end, IsReagentSlotRequired = function() return true end }
+C_TradeSkillUI = {
+    IsTradeSkillReady = function() return true end, IsDataSourceChanging = function() return false end,
+    GetRecipeInfo = function() return { recipeID = recipe, learned = true, canCreateMultiple = true } end,
+}
+form.Init, form.GetRecipeInfo, form.GetCurrentRecipeLevel = noop, C_TradeSkillUI.GetRecipeInfo, noop
+function form:GetTransaction()
+    return { GetRecipeID = function() return recipe end, IsRecraft = function() return false end }
+end
+function quantity:GetValue() return 12 end
+fire("ADDON_LOADED", "Blizzard_Professions")
+click(find("SharedButtonSmallTemplate", L.CRAFT_PLAN_ADD))
+assert(list.GetReserved(cloth) == 24 and list.SetKeep(cloth, 4))
+assert(list.GetReserved(cloth) == 28 and list.GetReserved(bolt) == 0)
+fire("TRADE_SKILL_CLOSE")
+native:Show()
+fire("AUCTION_HOUSE_SHOW")
+click(LitePlusAuctionHelperTab)
+assert(gearVisible and calls == 0)
+local function tab(name) return find("AuctionHouseFrameTopTabTemplate", name) end
+click(tab(L.SHOP_TITLE))
+assert(not gearVisible and tab(L.SHOP_TITLE).selected)
+local function scan(rows)
+    replicate = rows
+    click(LitePlusAuctionScanButton)
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+end
+scan({ lot(cloth, 2, 100, "Crafter"), lot(cloth, 2, 200), lot(cloth, 15, 4500),
+    lot(cloth, 11, 3300), lot(bolt, 12, 6000) })
+local total, covered, subtotal, levels = market.Cost(cloth, 20, 150)
+assert(not total and covered == 2 and subtotal == 200 and #levels == 2 and levels[2].count == 26)
+assert(prices.GetPrice(cloth).price == 50 and market.Cost(cloth, 20) == 5600)
+assert(LitePlusShoppingFinder.total:GetText() == L.SHOP_TOTAL:format("5600c"))
+local rows, plans, cash = list.Summary(list.GetState(), list.ReadBags(), true)
+assert(rows[cloth].need == 20 and cash == 5600)
+assert(plans[1].materials == 6800 and plans[1].product == 6000 and plans[1].cash == cash)
+click(LitePlusShoppingFinder.plans)
+click(LitePlusShoppingFinder.recipe.switch)
+assert(LitePlusShoppingFinder.total:GetText() == L.SHOP_TOTAL:format("6000c"))
+assert(list.GetReserved(cloth) == 4 and list.GetReserved(bolt) == 12)
+click(tab(L.VALUATION_TITLE))
+local valuation = LitePlusBagValuation
+assert(valuation:IsShown() and valuation.rows[1].item.surplus == 4 and valuation.rows[1].item.value == 200)
+click(valuation.rows[1], "RightButton")
+valuation.editor.input:SetText(6)
+click(valuation.editor.save)
+assert(list.GetKeep(cloth) == 6 and valuation.rows[1].item.surplus == 2)
+assert(list.SetKeep(cloth, 4))
+click(valuation.rows[1])
+assert(native.query == names[cloth] and not valuation:IsShown())
+click(LitePlusAuctionHelperTab)
+assert(valuation:IsShown() and tab(L.VALUATION_TITLE).selected)
+tiers(cloth, tier(2, 100, 2), tier(18, 300))
+total, covered, subtotal = market.Cost(cloth, 20)
+assert(not total and covered == 18 and subtotal == 5400)
+assert(valuation.rows[1].item.value == 400)
+tiers(cloth)
+assert(select(2,market.Cost(cloth, 1)) == 0 and not valuation.rows[1].item.value)
+assert(prices.GetPrice(cloth).price == 100, "empty result keeps the historical quote")
+tiers(cloth, tier(2, 100, secret))
+assert(not select(2,market.Cost(cloth, 1)), "unknown seller quantity cannot prove availability")
+tiers(cloth, tier(2, 100))
+fire("COMMODITY_PURCHASED", cloth, 1)
+assert(not market.Cost(cloth, 1) and not market.GetCurrentPrice(cloth))
+assert(calls == 1)
+
+-- A later detail search wins over an earlier full scan, even within one second.
+clock.advance(901)
+click(LitePlusAuctionScanButton)
+tiers(cloth, tier(20, 250))
+replicate = { lot(cloth, 30, 1200) }
+fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(market.Cost(cloth, 20) == 5000 and market.GetCurrentPrice(cloth).price == 250)
+assert(select(2, market.Cost(bolt, 1)) == 0 and not market.GetCurrentPrice(bolt))
+
+-- Do not publish half a scan to an item that was added while scanning.
+local herb = 765
+names[herb] = "Herb"
+clock.advance(901)
+click(LitePlusAuctionScanButton)
+assert(list.SetKeep(herb, 2))
+replicate = { lot(herb, 3, 90), lot(cloth, 10, 100), lot(cloth, secret, 100) }
+fire("REPLICATE_ITEM_LIST_UPDATE")
+clock.advance(3)
+assert(not select(2, market.Cost(herb, 1)) and market.GetCurrentPrice(herb).price == 30)
+assert(not select(2, market.Cost(cloth, 1)) and not market.GetCurrentPrice(cloth))
+assert(not valuation.rows[1].item.value and prices.GetPrice(cloth).price == 250)
+-- A multipart commodity lookup started before a new scan cannot replace it.
+full = false
+tiers(herb, tier(1, 12))
+clock.advance(901)
+scan({ lot(herb, 7, 61), lot(cloth, 1, 200) })
+full = true
+fire("COMMODITY_SEARCH_RESULTS_RECEIVED")
+assert(market.Cost(herb, 7) == 61)
+local key = C_AuctionHouse.MakeItemKey(bolt, 0, 0)
+local function item(price, own, account, quantity)
+    return { itemKey = key, buyoutAmount = price, quantity = quantity or 1, containsOwnerItem = own, containsAccountItem = account }
+end
+-- A Forever item search can group several listings at one unit buyout.
+bag[2] = { itemID = bolt, hyperlink = "item:2996", itemName = names[bolt], stackCount = 15,
+    isLocked = false, isBound = false, hasNoValue = false }
+fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+results = { item(9999, false, false, 3) }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+assert(prices.GetPrice(bolt).price == 9999 and market.GetCurrentPrice(bolt).price == 9999)
+assert(valuation.rows[1].item.id == bolt and valuation.rows[1].item.surplus == 3 and valuation.rows[1].item.value == 29997)
+total, covered, subtotal, levels = market.Cost(bolt, 3)
+assert(total == 29997 and covered == 3 and subtotal == total and #levels == 1 and levels[1].count == 3)
+full = false
+results = { item(9999, false, false, 3) }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+assert(market.Cost(bolt, 3) == 29997)
+full = true
+results[2] = item(12000, false, false, 2)
+fire("ITEM_SEARCH_RESULTS_ADDED", C_AuctionHouse.MakeItemKey(bolt, 0, 0))
+total, covered, subtotal, levels = market.Cost(bolt, 6)
+assert(not total and covered == 5 and subtotal == 53997 and #levels == 2 and levels[2].count == 2,
+    "each page contributes its full quantity at the displayed unit price")
+assert(prices.GetPrice(bolt).price == 9999 and market.Cost(bolt, 5) == 53997)
+for _, mixed in ipairs({ item(4, true, true, 3), item(6, false, true, 4), item(9000, secret, false, 3) }) do
+    results = { mixed, item(9999, false, false, 3) }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+    assert(not select(2, market.Cost(bolt, 1)), "unknown owner shares cannot prove a more expensive tier")
+    assert(market.GetCurrentPrice(bolt).price == mixed.buyoutAmount and prices.GetPrice(bolt).price == mixed.buyoutAmount)
+end
+local owned = item(5, true, true, 3)
+owned.totalNumberOfOwners = 1
+results = { owned, item(9999, false, false, 3) }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+assert(market.Cost(bolt, 3) == 29997 and select(2, market.Cost(bolt, 4)) == 3)
+owned.totalNumberOfOwners = 2
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+assert(not select(2, market.Cost(bolt, 1)) and market.GetCurrentPrice(bolt).price == 5)
+-- A full result set does not prove a minimum if a cheaper row is unreadable.
+-- Only missing owner counts leave a reliable unit price with unknown depth.
+for _, bad in ipairs({ tier(5, secret), tier(secret, 12) }) do
+    tiers(cloth, tier(9, 100))
+    local old = prices.GetPrice(cloth)
+    assert(old.price == 100 and market.GetCurrentPrice(cloth) == old and market.Cost(cloth, 1) == 100)
+    tiers(cloth, bad, tier(30, 900))
+    assert(prices.GetPrice(cloth) == old and not market.GetCurrentPrice(cloth) and not select(2, market.Cost(cloth, 1)))
+    tiers(cloth, tier(30, 900), bad)
+    assert(prices.GetPrice(cloth) == old and not market.GetCurrentPrice(cloth) and not select(2, market.Cost(cloth, 1)))
+end
+tiers(cloth, tier(15, 110, secret))
+assert(prices.GetPrice(cloth).price == 110 and market.GetCurrentPrice(cloth).price == 110 and not select(2, market.Cost(cloth, 1)))
+full = false
+tiers(cloth, tier(9, secret))
+full = true
+tiers(cloth, tier(12, 120))
+assert(market.Cost(cloth, 3) == 360 and market.GetCurrentPrice(cloth).price == 120)
+for _, bad in ipairs({ item(secret, false, false), item(2, false, false, secret) }) do
+    results = { item(10, false, false), item(1500, false, false), item(nil, false, false, secret) }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+    local old = prices.GetPrice(bolt)
+    assert(old.price == 10 and market.GetCurrentPrice(bolt) == old and market.Cost(bolt, 1) == 10)
+    results = { bad, item(1500, false, false) }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+    assert(prices.GetPrice(bolt) == old and not market.GetCurrentPrice(bolt) and not select(2, market.Cost(bolt, 1)))
+    results = { item(1500, false, false), bad }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+    assert(prices.GetPrice(bolt) == old and not market.GetCurrentPrice(bolt) and not select(2, market.Cost(bolt, 1)))
+end
+do
+    local sizes = C_AuctionHouse.GetNumItemSearchResults
+    local counts = C_AuctionHouse.GetNumCommoditySearchResults
+    C_AuctionHouse.GetNumItemSearchResults = function() return secret end
+    C_AuctionHouse.GetNumCommoditySearchResults = C_AuctionHouse.GetNumItemSearchResults
+    full = secret
+    fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+    fire("COMMODITY_SEARCH_RESULTS_UPDATED", cloth)
+    assert(market.Cost(cloth, 3) == 360)
+    full = true
+    fire("ITEM_SEARCH_RESULTS_ADDED", key)
+    fire("COMMODITY_SEARCH_RESULTS_ADDED", cloth)
+    assert(not select(2, market.Cost(cloth, 1)) and not select(2, market.Cost(bolt, 1)))
+    assert(not market.GetCurrentPrice(cloth) and prices.GetPrice(cloth).price == 120)
+    assert(not market.GetCurrentPrice(bolt) and prices.GetPrice(bolt).price == 10)
+    C_AuctionHouse.GetNumItemSearchResults, C_AuctionHouse.GetNumCommoditySearchResults = sizes, counts
+end
+print("PASS: grouped non-commodity buyouts, mixed sellers, partial price fields and bid-only items")
+bag[2] = nil
+fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)
+results = { item(5, true, true), item(10, false, true), item(48, false, false), item(nil, false, false) }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+assert(market.Cost(bolt, 1) == 48 and select(2, market.Cost(bolt, 2)) == 1)
+assert(prices.GetPrice(bolt).price == 5)
+fire("ITEM_PURCHASED", bolt)
+assert(not market.Cost(bolt, 1) and not market.GetCurrentPrice(bolt))
+-- A fresh itemKey table on page two still belongs to the old query.
+full = false
+results = { item(1, false, false) }
+fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+clock.advance(901)
+scan({ lot(bolt, 1, 500), lot(herb, 7, 61) })
+full = true
+fire("ITEM_SEARCH_RESULTS_ADDED", C_AuctionHouse.MakeItemKey(bolt, 0, 0))
+assert(market.Cost(bolt, 1) == 500 and prices.GetPrice(bolt).price == 500)
+local stamp = market.GetLastScan()
+clock.advance(901)
+scan({})
+assert(market.Cost(bolt, 1) == 500 and market.GetLastScan() == stamp, "a failed scan cannot prove no stock")
+
+-- A completed purchase can be reported after the player closes the
+-- auction house. Retire only the affected stock without touching hidden UI.
+do
+    tiers(cloth, tier(20, 280))
+    local oldCloth, oldBolt, requests = prices.GetPrice(cloth), prices.GetPrice(bolt), calls
+    assert(market.Cost(cloth, 20) == 5600 and market.Cost(bolt, 1) == 500)
+    fire("AUCTION_HOUSE_CLOSED")
+    native:Hide()
+    local page, tips = ns.AuctionHelper.RefreshPage, ns.ItemTips.RefreshPrices
+    local function hidden() error("purchase while closed must not refresh the UI") end
+    ns.AuctionHelper.RefreshPage, ns.ItemTips.RefreshPrices = hidden, hidden
+    fire("ITEM_PURCHASED", secret)
+    fire("COMMODITY_PURCHASED", 0, 1)
+    assert(market.Cost(cloth, 20) == 5600 and market.Cost(bolt, 1) == 500)
+    fire("COMMODITY_PURCHASED", cloth, 1)
+    assert(not select(2, market.Cost(cloth, 1)) and not market.GetCurrentPrice(cloth))
+    assert(market.Cost(bolt, 1) == 500 and market.GetCurrentPrice(bolt) == oldBolt)
+    fire("ITEM_PURCHASED", bolt)
+    ns.AuctionHelper.RefreshPage, ns.ItemTips.RefreshPrices = page, tips
+    native:Show()
+    fire("AUCTION_HOUSE_SHOW")
+    click(LitePlusAuctionHelperTab)
+    assert(not select(2, market.Cost(cloth, 1)) and not select(2, market.Cost(bolt, 1)))
+    assert(not market.GetCurrentPrice(cloth) and not market.GetCurrentPrice(bolt) and not valuation.rows[1].item.value)
+    assert(prices.GetPrice(cloth) == oldCloth and prices.GetPrice(bolt) == oldBolt)
+    assert(calls == requests and market.Cost(herb, 7) == 61)
+    print("PASS: late commodity and item purchase events after close, retained history and unrelated depth")
+end
+
+-- Optionally compare both aggregation modes with the pinned client code.
+-- Only these two functions are independent of the live UI and its atlases.
+if arg[2] then
+    local file = assert(io.open(arg[2], "r"))
+    local source = file:read("*a")
+    file:close()
+    local start = assert(source:find("function AuctionHouseUtil.AggregateSearchResultsByQuantity", 1, true))
+    local finish = assert(source:find("function AuctionHouseUtil.GetTimeLeftBandText", start, true))
+    AuctionHouseUtil = {}
+    assert(loadstring(source:sub(start, finish - 1), "@AuctionHouseUtil"))()
+    math.randomseed(123456)
+    for i = 1, 100 do
+        results = {}
+        local price = 0
+        for j = 1, math.random(0, 35) do
+            local quantity = math.random(1, 25)
+            price = math.max(1, price + math.random(0, 20))
+            results[j] = tier(quantity, price, math.random(0, quantity))
+        end
+        fire("COMMODITY_SEARCH_RESULTS_UPDATED", cloth)
+        for n = 1, 300, 3 do
+            local count, cost = AuctionHouseUtil.AggregateSearchResultsByQuantity(cloth, n)
+            total, covered, subtotal = market.Cost(cloth, n)
+            assert(count == covered and cost == subtotal and total == (count == n and cost or nil))
+            count, cost = AuctionHouseUtil.AggregateCommoditySearchResultsByMaxPrice(cloth, n)
+            total, covered, subtotal = market.Cost(cloth, 10000, n)
+            assert(not total and count == covered and cost == subtotal)
+        end
+    end
+    print("PASS: 20,000 native comparisons across 100 commodity markets")
+end
+
+-- A cancelled scan should not disclose staged quantities or erase good ones.
+clock.advance(901)
+click(LitePlusAuctionScanButton)
+replicate = {}
+for i = 1, 300 do replicate[i] = lot(herb, 2, 4) end
+fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(ns.AuctionScanner.IsActive() and market.Cost(herb, 7) == 61)
+fire("AUCTION_HOUSE_CLOSED")
+native:Hide()
+native:Show()
+fire("AUCTION_HOUSE_SHOW")
+click(LitePlusAuctionHelperTab)
+assert(market.Cost(herb, 7) == 61 and not ns.AuctionScanner.IsActive())
+faction = "Horde"
+fire("PLAYER_ENTERING_WORLD")
+fire("AUCTION_HOUSE_SHOW")
+click(LitePlusAuctionHelperTab)
+assert(not market.Cost(herb, 1) and not market.GetCurrentPrice(herb) and not prices.GetPrice(herb))
+combat = true; fire("PLAYER_REGEN_DISABLED")
+assert(not valuation:IsShown() and not next(valuation.events))
+combat = false; fire("PLAYER_REGEN_ENABLED")
+assert(valuation:IsShown())
+prices.SetBagValuation(false)
+assert(not valuation:IsShown() and gearVisible)
+prices.SetGearFinder(false)
+assert(tab(L.SHOP_TITLE).selected)
+prices.SetShoppingList(false)
+assert(not market.Cost(cloth, 1) and list.GetReserved(cloth) == 4)
+prices.SetShowScanButton(false)
+assert(not LitePlusAuctionHelperTab:IsShown() and native.displayMode == AuctionHouseFrameDisplayMode.Buy)
+prices.SetShoppingList(true)
+click(LitePlusAuctionHelperTab)
+assert(tab(L.SHOP_TITLE).selected and not LitePlusAuctionScanButton:IsShown())
+prices.SetEnabled(false)
+assert(not market.GetCurrentPrice(cloth) and not LitePlusAuctionHelperTab:IsShown())
+assert(LitePlusDB.auctionPrices.vendorFinder and list.GetReserved(bolt) == 12)
+prices.SetShoppingList(false)
+prices.Initialize(LitePlusDB)
+assert(not prices.GetShoppingList() and not prices.GetBagValuation() and not prices.IsEnabled())
+assert(list.GetReserved(bolt) == 12 and not market.Cost(bolt, 1))
+print("PASS: " .. locale .. " profession to shopping, actual tiers, reserves, valuation, handoff, combat and settings")

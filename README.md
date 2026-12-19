@@ -121,7 +121,7 @@ Profession bonuses count only when LitePlus can confirm the required skill rank.
 
 **Not accepted** replaces the vendor amount for items on the [vendor rejection list](Data/VendorRejections.lua) and for bag slots the game flags as having no value. The list covers 464 item IDs marked `NO_VENDOR_VALUE` in Forever build 71427, including Blinding Powder, plus [Crafted Light Shot](https://gitm.gg/guides/wow-forever-engineering-guide/), a reported refusal without that flag. A zero or missing price alone does not trigger the warning. **Merchants can still refuse unlisted items.**
 
-Open **Auction Helper** along the bottom of the auction house and click **Scan prices** at the top right of that page to update tooltip prices and Gear Finder. You can still scan with Gear Finder turned off. Switching to another auction house tab hides the button and lets the scan continue. **Keep the auction house open until LitePlus reports that it has finished.** Closing it or turning off **Show auction prices** cancels the scan and keeps existing records.
+Open **Auction Helper** along the bottom of the auction house. **Scan prices** at the top right updates tooltip prices, Gear Finder, Shopping List and Bag Valuation in one pass. You can still scan with any of the three pages turned off. Switching to another auction house tab hides the button and lets the scan continue. **Keep the auction house open until LitePlus reports that it has finished.** Closing it or turning off **Show auction prices** cancels the scan and keeps existing price records.
 
 LitePlus also reads full scans that other addons start with `C_AuctionHouse.ReplicateItems`, without sending another request. For example, you can scan once with DungeonsForever's profession module. Each addon calculates its own prices and may finish at a different time. **Show auction house scan button** is on by default under **Item tooltips**. Turning it off keeps Gear Finder, shared scans and tooltip updates available. If the button is hidden when a scan arrives and LitePlus needs more time to read it, a chat message reminds you to keep the auction house open.
 
@@ -139,7 +139,9 @@ When gear names are missing, LitePlus groups the affected listings by item ID an
 
 The scan finishes as soon as all listings are resolved. Otherwise, LitePlus allows two seconds after the first pass for more item data to arrive, then checks the remaining listings once more. Missing variant names leave older exact variant quotes intact while still updating that item's base price. Only unreadable quantities or buyouts prevent replacing the affected item's price. If no usable prices remain, the scan reports failure. Once the listings arrive, 60 seconds without progress cancels the unfinished scan and preserves existing prices.
 
-The full scan records the lowest positive buyout per item, dividing each listing's total by its quantity and excluding bid-only listings. Normal browsing and searches in Blizzard's interface also update the cache without sending extra queries. Browse updates use Blizzard's displayed minimum quote; completed item and commodity searches use the lowest buyout. These are last-observed reference prices, not live quotes or sale guarantees. A stack estimate multiplies that unit price by the stack size; it does not account for market depth, fees or deposits. Items absent from a later scan retain their previous price and original record time.
+The full scan divides each listing's total buyout by its quantity and records the lowest positive unit price. Bid-only listings are excluded. Browsing and searches in Blizzard's interface also update the cache without extra queries. Browsing uses Blizzard's displayed minimum. In detailed search results, the buyout already applies to each item, even when several items share a row. If a missing price or quantity prevents confirming the minimum, LitePlus keeps the previous reference price and its original date.
+
+Tooltip prices are estimates. Multiplying the last observed unit price by a stack size ignores the available quantity at that price, fees and deposits. Items absent from a later scan retain their previous price and original record time.
 
 Base item-ID quotes are saved when their response arrives, including when you close the auction house immediately afterward. Exact equipment-name prices wait until all name mappings for that item ID in the same response are ready, then use the minimum across both the initially readable and delayed entries. Other item IDs do not wait for this group. Pending groups retain their original observation time and order; closing the auction house or disabling tracking drops unfinished groups and keeps previous exact prices. Partial commodity searches are completed when the client reports that their initial response or appended pages are ready. Each pending commodity retains its own identity and observation order, so delayed completion cannot replace a newer quote. Repeated scan requests during a known cooldown do not restart its countdown.
 
@@ -153,9 +155,43 @@ Hover over the output icon or a material in your own profession crafting window 
 
 **Crafting cost** uses the last recorded auction prices of the recipe's direct materials, including any you already own. **Crafting savings** subtracts that cost from the item's auction price. Green means crafting is cheaper, red means buying is cheaper and gray means the two cost the same. For example, at 20 copper per Linen Cloth and 50 copper per Bolt of Linen Cloth, making a bolt from two pieces of cloth saves 10 copper. These estimates exclude auction fees and deposits.
 
-Prices are per item. Hold **Shift** to see each required material's quantity and subtotal for one craft. For a fixed batch of several items, Shift shows prices and savings for the entire batch. A variable yield shows the cost per craft and output range without savings. Missing material prices make the cost **Unknown**. Savings require both a known cost and a price for the finished item. If an older price needs a material's name, the open tooltip updates when the name loads.
+Prices are per item. A green hint at the bottom of the tooltip reminds you to hold **Shift** to see each required material's quantity and subtotal for one craft. The hint hides while the details are visible. For a fixed batch of several items, Shift shows prices and savings for the entire batch. A variable yield shows the cost per craft and output range without savings. Missing material prices make the cost **Unknown**. Savings require both a known cost and a price for the finished item. If an older price needs a material's name, the open tooltip updates when the name loads.
 
 All professions use the same rules for learned recipes with an item output and fixed material requirements. The output icon uses the selected recipe. A material uses the cheapest known unit cost among learned recipes that make it. LitePlus remembers recipe matches seen since login or reload. If a material has no match, open the profession that makes it with search and filters cleared. When estimating a robe, LitePlus prices the bolts directly. Hover over a bolt to compare buying it with making it from cloth.
+
+## Shopping List and crafting plans
+
+Open **Auction Helper → Shopping List**. Choose **Add item**, then drop a bag item into the first field or enter an item link or ID. Set a **One-time** quantity, a **Keep** quantity for regular restocking, or both. **Max each** accepts gold with up to four decimal places. Leave it blank for no limit. Entering zero excludes every paid listing. Click **Save**. Use **Details** to change an entry, set a quantity to zero or clear its one-time target.
+
+Click **Remove** beside **Details** to clear an item's one-time target, restock quantity, pending count and price limit. If a crafting plan also needs the item, choose which plan or manual settings to remove. Each plan is listed by recipe, rank and product. Shared materials stay on the list for as long as another target needs them.
+
+The list belongs to the current character. It combines all demand for an item ID, including different equipment suffixes. It deducts current bag contents once, including profession and reagent bags. Bank and other character records never reduce the shopping list. If the bags are still loading, missing quantities and the total wait for a complete count.
+
+**Pending** is a manual count of purchased items still waiting for pickup. **Clear it when you collect them** to avoid counting them twice. LitePlus does not read your mail to update this field. Click an item to search Blizzard's Buy tab, check the actual variant and price, then buy manually. Return to Auction Helper to continue.
+
+### Adding a crafting plan
+
+In your own profession window, select a learned item recipe and click **Add to List** beside **Track Recipe**. LitePlus reads the craft count from the game. If the game disables the quantity field at zero because you lack materials, the plan starts at one craft. Adding the same recipe and rank again replaces the count and keeps your buying or crafting choice. Plans require fixed output and fixed direct materials. Clear optional reagent selections before adding a plan.
+
+Under **Crafting plans**, change the number of crafts or switch between **Craft** and **Buy**. Click **Remove** on a row or **Remove plan** in its details to remove that plan. Craft mode reserves ingredients. Buy mode requests the finished items instead. Both batch comparisons use the full quantities before inventory and price limits. **To buy** shows the additional cost for the selected mode. One-time and Keep targets get the first use of inventory, pending items and cheaper listings, followed by plans in the displayed order.
+
+For example, 12 bolts need 24 pieces of cloth. Keeping four extra and carrying eight leaves 20 to buy. If two pieces cost 1 silver each and the next 18 cost 3 silver each, the estimate is 56 silver. Setting a limit of 2 silver each leaves only two within budget and the full cost unknown.
+
+### How shopping prices work
+
+Save targets before a scan or open an item's full listings in **Buy** afterward. **Details** shows the recorded price tiers, their time and available quantity. The list uses quantities from this login and market only. It works up from the cheapest tier, excluding identifiable listings from your current character. Full scans can still include unidentified sellers and other characters on your account. An individual item search covers the selected variant. Confirm the listings before buying.
+
+An old tooltip quote or a browse minimum alone cannot establish how many you can buy. An empty result, insufficient supply, a price limit or incomplete data can leave the total unknown. This includes an item listing shared with your account when the game does not identify how many units belong to other sellers. A purchase invalidates the previous quantity. LitePlus sends no extra searches to fill missing prices. Targets and plans survive reloads, while price tiers are kept only in memory.
+
+## Bag Valuation
+
+**Auction Helper → Bag Valuation** checks which items in your bags can be auctioned. **Reserved** sets aside the shopping list's one-time, regular and crafting requirements. The same item ID shares one requirement across stacks and suffixes, allocated in bag order. Bound, locked or otherwise ineligible items cannot free up reserved auctionable items. For example, keeping five of eight auctionable potions leaves three in **Surplus**.
+
+Click a column header to sort. Filter by item type, minimum surplus value, positive surplus, prices above the vendor offer or known prices. Hover for the vendor comparison and quote time. Left-click to check listings. Right-click to change the quantity to keep when Shopping List is enabled.
+
+The value uses matching quotes observed in the current market since login or reload. Random equipment variants need a matching name. The total excludes unpriced surplus and waits if bag or reservation data is incomplete. **This is an estimate before fees and deposits.** It does not predict sales or guarantee that a vendor will accept an item. Posting and selling remain manual.
+
+Both pages are enabled by default under **Settings → AddOns → LitePlus → Item tooltips** and require **Show auction prices**. They work with character inventory tracking off. The profession button follows Shopping List independently of **Show profession crafting costs**. Turning off Shopping List keeps its saved targets and reservations for Bag Valuation.
 
 ## Auction house Gear Finder
 
@@ -190,7 +226,7 @@ Click a row at the auction house to search Blizzard's Buy tab by the item's base
 
 In the Buy tab, hover over a result or listing to check for the green **Gear Finder target · Scan price** line. It appears only when LitePlus can match both the item ID and the full name you clicked. The line keeps the original scan price even if the **Auction** quote changes. It identifies the variant, so check the actual listing's attributes and buyout. Starting another search or scan, leaving Buy, closing the auction house or disabling Gear Finder clears the target.
 
-Browsing and individual searches update tooltip prices only. A partial snapshot omits items whose minimum could not be established. Interrupting a scan keeps the previous snapshot. Turning off Gear Finder or auction prices clears the in-memory list and keeps the saved price history. Closing the window or entering combat stops scoring.
+Gear Finder uses full scans. Browsing and individual searches leave this list unchanged. A partial snapshot omits items whose minimum could not be established. Interrupting a scan keeps the previous snapshot. Turning off Gear Finder or auction prices clears the in-memory list and keeps the saved price history. Closing the window or entering combat stops scoring.
 
 ## Vendor Deals suspended
 

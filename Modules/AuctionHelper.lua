@@ -3,8 +3,9 @@ local L, prices = ns.L, ns.AuctionPrices
 local helper = {}
 ns.AuctionHelper = helper
 
-local panel, tab, content, gearHeader, vendorTab, scanButton, stamp, notice
-local opened, scanning, active, showVendor
+local panel, tab, content, scanButton, stamp, notice
+local opened, scanning, active, buttonTicker
+local pages, selected, shown
 local target
 local mode = { "LitePlusAuctionHelper" }
 
@@ -29,6 +30,71 @@ end
 
 function helper.IsShown()
     return active == true
+end
+
+function helper.UpdateScanButton()
+    if not scanButton or not scanButton:IsShown() then return end
+    local remaining, incomplete, ready = prices.GetScanStatus()
+    local cursor, total, pending = ns.AuctionScanner.GetProgress()
+    if cursor then
+        if not total then scanButton:SetText(L.AUCTION_SCAN_WAITING)
+        elseif cursor < total then scanButton:SetText(L.AUCTION_SCAN_PROGRESS:format(cursor, total))
+        else scanButton:SetText(L.AUCTION_SCAN_RESOLVING:format(pending)) end
+    elseif remaining > 0 then
+        local label = L.AUCTION_SCAN_COOLDOWN
+        if incomplete then label = incomplete == "partial" and L.AUCTION_SCAN_PARTIAL_COOLDOWN or L.AUCTION_SCAN_INCOMPLETE_COOLDOWN end
+        scanButton:SetText(label:format(math.floor(remaining / 60), remaining % 60))
+    else
+        scanButton:SetText(L.AUCTION_SCAN)
+    end
+    scanButton:SetEnabled(ready)
+end
+
+local function showButtonTip()
+    GameTooltip:SetOwner(scanButton, "ANCHOR_TOP")
+    GameTooltip:SetText(L.AUCTION_SCAN)
+    GameTooltip:AddLine(L.AUCTION_SCAN_HINT, 1, 1, 1, true)
+    local lastScan, attempt, timedOut = prices.GetScanDetails()
+    if lastScan then
+        GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", lastScan)), 0.75, 0.75, 0.75)
+    end
+    if attempt then
+        local message = timedOut and L.AUCTION_SCAN_TIMEOUT or L.AUCTION_SCAN_FAILED
+        if attempt.status == "partial" then message = L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) end
+        GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
+        if attempt.total then
+            GameTooltip:AddLine(L.AUCTION_SCAN_PROGRESS:format(attempt.read, attempt.total), 0.75, 0.75, 0.75)
+        end
+    end
+    GameTooltip:Show()
+end
+
+function helper.CreateScanButton(parent)
+    scanButton = CreateFrame("Button", "LitePlusAuctionScanButton", parent, "UIPanelButtonTemplate")
+    scanButton:Hide()
+    scanButton:SetScript("OnClick", prices.StartScan)
+    scanButton:SetScript("OnEnter", showButtonTip)
+    scanButton:SetScript("OnLeave", function() if GameTooltip:IsOwned(scanButton) then GameTooltip:Hide() end end)
+    scanButton:SetScript("OnShow", function()
+        helper.UpdateScanButton()
+        if buttonTicker then buttonTicker:Cancel() end
+        buttonTicker = C_Timer.NewTicker(1, helper.UpdateScanButton)
+    end)
+    scanButton:SetScript("OnHide", function()
+        if buttonTicker then buttonTicker:Cancel(); buttonTicker = nil end
+        if GameTooltip:IsOwned(scanButton) then GameTooltip:Hide() end
+    end)
+    return scanButton
+end
+
+function helper.IsScanButtonShown()
+    return scanButton and scanButton:IsShown()
+end
+
+function helper.RefreshScanButton(isOpen)
+    if not scanButton then return end
+    scanButton:SetShown(isOpen and prices.IsEnabled() and prices.GetShowScanButton() and helper.IsShown())
+    helper.UpdateScanButton()
 end
 
 local function clearTarget()
@@ -79,14 +145,40 @@ function helper.Search(name, hint, offer)
     return true
 end
 
-local function hideVendor()
-    if not vendorTab then return end
-    ns.AuctionVendor.Stop()
-    ns.VendorFinder.Hide()
-end
-
 local function refreshVendor(statusOnly)
     ns.VendorFinder.Refresh(scanning, statusOnly)
+end
+
+-- Keep the selected page when a native search hides the helper. Only the
+-- displayed page owns controls and event subscriptions.
+local function initPages()
+    pages = {}
+    local function add(view, title, enabled)
+        if view then pages[#pages + 1] = { view = view, title = title, enabled = enabled } end
+    end
+    add(ns.GearFinder, L.FINDER_TITLE, prices.GetGearFinder)
+    add(ns.ShoppingFinder, L.SHOP_TITLE, prices.GetShoppingList)
+    add(ns.BagValuation, L.VALUATION_TITLE, prices.GetBagValuation)
+    if prices.HasVendorFinder() then add(ns.VendorFinder, L.VENDOR_TITLE, prices.GetVendorFinder) end
+end
+
+local function firstEnabled()
+    for _, page in ipairs(pages) do
+        if page.enabled() then return page end
+    end
+end
+
+local function hidePage()
+    if not shown then return end
+    if shown.view == ns.VendorFinder then ns.AuctionVendor.Stop() end
+    shown.view.Hide()
+    shown = nil
+end
+
+function helper.RefreshPage(changed)
+    if not active or not shown or InCombatLockdown() then return end
+    local view = shown.view
+    if view ~= ns.GearFinder and view ~= ns.VendorFinder then view.Refresh(scanning, changed) end
 end
 
 local function showPage()
@@ -94,45 +186,48 @@ local function showPage()
     if prices.GetShowScanButton() then stamp:SetPoint("RIGHT", scanButton, "LEFT", -12, 0)
     else stamp:SetPoint("RIGHT", panel, "TOPRIGHT", -14, -42) end
     if InCombatLockdown() then
-        ns.GearFinder.Hide()
-        hideVendor()
+        hidePage()
         notice:SetText(L.AUCTION_COMBAT)
         notice:Show()
         return
     end
-    local gear, vendor = prices.GetGearFinder(), prices.GetVendorFinder()
-    showVendor = vendor and (showVendor or not gear)
-    gearHeader:SetShown(gear)
-    if vendorTab then
-        vendorTab:SetShown(vendor)
-        vendorTab:ClearAllPoints()
-        if gear then vendorTab:SetPoint("LEFT", gearHeader, "RIGHT", 3, 0)
-        else vendorTab:SetPoint("TOPLEFT", 55, -26) end
+    if not selected or not selected.enabled() then selected = firstEnabled() end
+    local last
+    for _, page in ipairs(pages) do
+        local header, enabled = page.header, page.enabled()
+        header:SetShown(enabled)
+        if enabled and #pages > 1 then
+            header:ClearAllPoints()
+            if last then header:SetPoint("LEFT", last, "RIGHT", 3, 0)
+            else header:SetPoint("TOPLEFT", 55, -26) end
+            if selected == page then PanelTemplates_SelectTab(header)
+            else PanelTemplates_DeselectTab(header) end
+            last = header
+        end
     end
     notice:SetText(L.AUCTION_SCAN_ONLY)
-    notice:SetShown(not (gear or vendor))
-    local snapshot
-    if not (gear or vendor) then
-        ns.GearFinder.Hide()
-        hideVendor()
-    elseif showVendor then
-        ns.GearFinder.Hide()
-        PanelTemplates_DeselectTab(gearHeader)
-        PanelTemplates_SelectTab(vendorTab)
-        snapshot = prices.GetVendorSnapshot()
-        refreshVendor()
-        ns.VendorFinder.Show(content)
-        ns.AuctionVendor.Load(snapshot, refreshVendor)
-    else
-        hideVendor()
-        if vendorTab then
-            PanelTemplates_SelectTab(gearHeader)
-            PanelTemplates_DeselectTab(vendorTab)
-        end
-        snapshot = prices.GetGearSnapshot()
-        ns.GearFinder.Show(content)
+    notice:SetShown(not selected)
+    if shown ~= selected then
+        hidePage()
+        shown = selected
+        if shown then shown.view.Show(content) end
     end
-    stamp:SetText(snapshot and L.AUCTION_SNAPSHOT:format(date("%m-%d %H:%M", snapshot.time)) or "")
+    local stampTime
+    if shown then
+        if shown.view == ns.GearFinder then
+            local snapshot = prices.GetGearSnapshot()
+            stampTime = snapshot and snapshot.time
+        elseif shown.view == ns.VendorFinder then
+            local snapshot = prices.GetVendorSnapshot()
+            stampTime = snapshot and snapshot.time
+            refreshVendor()
+            ns.AuctionVendor.Load(snapshot, refreshVendor)
+        else
+            stampTime = ns.AuctionMarket.GetLastScan()
+            helper.RefreshPage()
+        end
+    end
+    stamp:SetText(stampTime and L.AUCTION_SNAPSHOT:format(date("%m-%d %H:%M", stampTime)) or "")
 end
 
 local function selectHelper()
@@ -142,11 +237,12 @@ local function selectHelper()
 end
 
 function helper.ToggleGear()
-    if active and not showVendor then
+    if not pages then return end
+    if active and selected == pages[1] then
         AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
         return
     end
-    showVendor = false
+    selected = pages[1]
     if active then showPage() else selectHelper() end
 end
 
@@ -181,18 +277,23 @@ local function build(frame)
     frame.LitePlusAuctionHelper = panel
     panel:Hide()
     panel:SetAllPoints(frame)
-    if prices.HasVendorFinder() then
-        gearHeader = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
-        gearHeader:SetPoint("TOPLEFT", 55, -26)
-        gearHeader:SetText(L.FINDER_TITLE)
-        gearHeader:SetScript("OnClick", function() showVendor = false; showPage() end)
-        vendorTab = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
-        vendorTab:SetText(L.VENDOR_TITLE)
-        vendorTab:SetScript("OnClick", function() showVendor = true; showPage() end)
-    else
-        gearHeader = helper.Label(panel, L.FINDER_TITLE, 60, 34, 220, "GameFontNormalLarge")
+    for _, page in ipairs(pages) do
+        if #pages == 1 then
+            page.header = helper.Label(panel, page.title, 60, 34, 220, "GameFontNormalLarge")
+        else
+            local header = CreateFrame("Button", nil, panel, "AuctionHouseFrameTopTabTemplate")
+            header:SetText(page.title)
+            -- Keep the localized tab labels clear of the timestamp and scan button.
+            header:HookScript("OnShow", function(self) PanelTemplates_TabResize(self, 4, nil, 70, 109) end)
+            header:SetScript("OnClick", function()
+                if InCombatLockdown() or not page.enabled() then return end
+                selected = page
+                showPage()
+            end)
+            page.header = header
+        end
     end
-    scanButton = prices.CreateScanButton(panel)
+    helper.CreateScanButton(panel)
     scanButton:SetSize(230, 22)
     scanButton:SetPoint("TOPRIGHT", -14, -31)
     stamp = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -207,15 +308,14 @@ local function build(frame)
         PanelTemplates_SelectTab(tab)
         frame:SetTitle(L.AUCTION_HELPER)
         showPage()
-        prices.RefreshScanButton()
+        helper.RefreshScanButton(opened)
     end)
     panel:SetScript("OnHide", function()
         active = false
         panel:UnregisterEvent("PLAYER_REGEN_ENABLED")
-        ns.GearFinder.Hide()
-        hideVendor()
+        hidePage()
         PanelTemplates_DeselectTab(tab)
-        prices.RefreshScanButton()
+        helper.RefreshScanButton(opened)
     end)
     panel:SetScript("OnEvent", function()
         panel:UnregisterEvent("PLAYER_REGEN_ENABLED")
@@ -233,8 +333,8 @@ function helper.Refresh(isOpen, isScanning)
     opened, scanning = isOpen, isScanning
     if target and (not opened or scanning or not prices.IsEnabled() or not prices.GetGearFinder()) then clearTarget() end
     local frame = AuctionHouseFrame
-    local visible = opened and prices.IsEnabled()
-        and (prices.GetGearFinder() or prices.GetVendorFinder() or prices.GetShowScanButton())
+    if not pages then initPages() end
+    local visible = opened and prices.IsEnabled() and (firstEnabled() ~= nil or prices.GetShowScanButton())
     if visible and not tab and frame and frame.AuctionsTab and frame.Tabs and frame.SetDisplayMode
         and AuctionHouseFrameDisplayMode and not InCombatLockdown() then build(frame) end
     if tab then
@@ -252,5 +352,5 @@ function helper.Refresh(isOpen, isScanning)
     end
     ns.GearFinder.Refresh(opened, scanning)
     if active then showPage() end
-    prices.RefreshScanButton()
+    helper.RefreshScanButton(opened)
 end

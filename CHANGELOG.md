@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-- Added **Show profession crafting costs** under **Item tooltips**. Hover over a crafting result or a material you can make to compare its auction price with the cost of making it. Hold Shift for materials and batch totals. This setting is on by default and requires auction prices.
+- Added **Shopping List** to Auction Helper. Save one-time and restock targets for each character, set a price limit and estimate the cost of filling shortages from recorded listings. Use **Remove** beside **Details** to remove a target or a specific crafting plan.
+- Added **Add to List** in the profession window. Compare buying and making a fixed batch, switch between them and combine shared materials across plans.
+- Added **Bag Valuation** to Auction Helper. Check the estimated value of auctionable items left after reservations and right-click to change the quantity to keep. Both new pages are enabled by default and require auction prices.
+- Fixed understated prices when a detailed auction search groups several items at the same buyout. Incomplete price data now leaves the previous reference quote intact.
+- Added **Show profession crafting costs** under **Item tooltips**. Hover over a crafting result or a material you can make to compare its auction price with the cost of making it. A green hint reminds you to hold Shift for materials and batch totals. This setting is on by default and requires auction prices.
 - Fixed auction stack totals sometimes displaying one copper too little. Auction and crafting prices below one copper now show **<1** with the copper icon.
 - Added **Unified bank** under **Bags and bank**, enabled by default. The personal bank now has a movable window matching the unified backpack, with folding profession and ammunition sections. It uses Blizzard's search, sorting, purchase confirmation and bag slots. Changes to the setting apply on the next visit outside combat.
 - The unified bank shows a lock for every unpurchased bag slot. Click any lock to buy the next slot at the price shown beside the row.

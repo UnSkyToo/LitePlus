@@ -7,6 +7,14 @@ lua tests/check-leveling-zones.lua
 lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
 lua tests/check-auction-prices.lua
+lua tests/check-auction-workflow.lua
+lua tests/check-auction-workflow.lua enUS
+lua tests/check-shopping-list.lua
+lua tests/check-shopping-list.lua enUS
+lua tests/check-bag-valuation.lua
+lua tests/check-bag-valuation.lua enUS
+lua tests/check-crafting-plan.lua
+lua tests/check-crafting-plan.lua enUS
 lua tests/check-crafting-costs.lua
 lua tests/check-crafting-costs.lua enUS
 lua tests/check-gear-finder.lua
@@ -20,13 +28,32 @@ The same replay loads a quest level while the pointer stays over a map pin. It c
 
 Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
+The auction workflow replay loads the participating modules in TOC order. It adds a recipe through the profession button, prices the combined deficit, switches to buying the output, edits a reserve from Bag Valuation and searches in Buy. It also checks grouped item buyouts, mixed sellers, incomplete search rows, partial, failed and cancelled scans, late pages, purchase invalidation, market changes, combat and disabling several pages in sequence.
+
+The Shopping List replay covers per-character storage, mixed plans, shared stock, price limits, pending pickups, links, drag and drop, delayed item names and unreadable bags. It checks removal of manual entries and individual plans, stale menus and selection after the last row on a page disappears. The Bag Valuation replay covers eligibility, bound and locked copies, reservation order across interleaved variants, price sources, incomplete snapshots, the reserve editor and timer cleanup.
+
 The crafting replay checks native result and reagent tooltip sources, learned recipes, search filters, profession changes, Shift details, fixed and variable yields, required slots, quantity overrides and fractional prices. It also checks delayed names for competing recipes with older name-keyed quotes, synchronous loads, cancellation and failed callbacks. Bag and chat tooltips keep their normal rows with the crafting window open.
 
 To run the same cases with Blizzard's slot rules, pass the locale and the path to `ProfessionsUtil.lua` from the [Forever 1.60.1.71427 checkout](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f).
 
 ```sh
 lua tests/check-crafting-costs.lua zhCN "../wow-ui-source/Interface/AddOns/Blizzard_FrameXMLUtil/ProfessionsUtil.lua"
+lua tests/check-crafting-plan.lua zhCN "../wow-ui-source/Interface/AddOns"
+lua tests/check-auction-workflow.lua zhCN "../wow-ui-source/Interface/AddOns/Blizzard_AuctionHouseUI/Shared/Blizzard_AuctionHouseUtil.lua"
 ```
+
+The plan replay takes the AddOns directory so it can run the pinned recipe selection, transaction, slot and quantity controls. The workflow replay can load the two commodity aggregation functions from a trusted checkout and compare quantities and price limits across 100 generated markets. Repeat the commands with `enUS` for English. In Forever, verify placement beside the native profession window and Auctionator, drag and link entry, returning from Buy, actual seller quantities, matching suffixes, mailbox pickup, bag transfers and combat transitions with script errors enabled. Check for blocked actions and taint.
+
+### Auction Helper in Forever
+
+These checks reproduce the first-open and selection issues seen on 1.60.1.71542. They require no purchase, bid, posting or crafting.
+
+1. After `/reload`, open the auction house, then open Tailoring without changing the Shopping List setting. Check that **Add to List** appears on the first visit and leaves the bag slots accessible.
+2. Hover over Bolt of Linen Cloth as both a result and a required reagent. The green Shift hint should follow the inventory rows. Hold Shift for two pieces of Linen Cloth and release it to restore the hint.
+3. Add a test plan and return to **Shopping List**. With **Missing only** active and no cloth or bolts in your bags, switch between **Craft** and **Buy**. On returning to **Items**, the highlighted row, ID field and tier details should agree on 2589 for cloth or 2996 for bolts. For 12 crafts, expect 24 cloth or 12 bolts.
+4. Compare tier quantities with the native listings. Choose a target just above the cheapest tier in the plan editor. Check that only the excess uses the next price. Check that a reload keeps the plan and historical quote but leaves the cost unknown until a fresh scan or complete detail search.
+5. In **Bag Valuation**, verify the minimum value label and the surplus header with the sort arrow visible. Check the reserved quantity and confirm that the known total changes by the value of the reserved items. Restore any test targets afterward.
+6. Use a test item with both a **Keep** target and a crafting requirement. Click **Remove** beside **Details** and clear the manual settings. Verify that the crafting requirement remains. Remove the test plan and check the item count, selection and reserved quantity again.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh.
 
@@ -53,7 +80,7 @@ local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
 ```
 
-- [frames.lua](support/frames.lua) provides `CreateFrame`, widget methods and `mock.fire(event, ...)`. Extend `mock.methods` or call `mock.create(...)` inside the replay's `CreateFrame` wrapper for template-specific behavior.
+- [frames.lua](support/frames.lua) provides `CreateFrame`, widget methods and `mock.fire(event, ...)`. Inspect `mock.menu.rows` after a call to `MenuUtil.CreateContextMenu`. Extend `mock.methods` or call `mock.create(...)` inside the replay's `CreateFrame` wrapper for template-specific behavior.
 - [timers.lua](support/timers.lua) provides `GetTime`, `C_Timer.NewTimer` and `C_Timer.NewTicker`. Use `clock.tick()` for one queued entry, `clock.advance(seconds)` for a time window or `clock.advance()` to drain a finite queue.
 
 Keep scenario data and checks such as whole-copper prices and bank retry limits in the replay that uses them. `GearWeightSource/check-tooltips.lua` stays self-contained so it also runs from source archives that omit `tests/`.

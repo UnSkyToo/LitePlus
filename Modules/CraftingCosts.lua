@@ -27,7 +27,7 @@ end
 
 local function outputID(recipeID)
     local output = C_TradeSkillUI.GetRecipeOutputItemData(recipeID)
-    if not readable(output) then return end
+    if not readable(output) or issecretvalue(output.itemID) then return end
     if positive(output.itemID) then return output.itemID end
     if not issecretvalue(output.hyperlink) and type(output.hyperlink) == "string" then
         return C_Item.GetItemInfoInstant(output.hyperlink)
@@ -68,6 +68,23 @@ local function itemName(id)
     if not issecretvalue(name) and type(name) == "string" and name ~= "" and name ~= RETRIEVING_ITEM_INFO then return name end
 end
 
+-- A successful item load can precede the localized name without another event.
+-- A nil timer means the caller can use the name in its current render.
+function module.WaitForName(id, active, finish)
+    if itemName(id) then return end
+    local remaining, timer = 8
+    timer = C_Timer.NewTicker(0.5, function()
+        remaining = remaining - 1
+        local visible = active()
+        local available = visible and itemName(id) ~= nil
+        if not visible or available or remaining == 0 then
+            timer:Cancel()
+            finish(available)
+        end
+    end, remaining)
+    return timer
+end
+
 local function recipeSource(info)
     if not readable(info) or issecretvalue(info.getterName) then return end
     if info.getterName == "GetRecipeResultItem" or info.getterName == "GetRecipeReagentItem" then
@@ -75,20 +92,33 @@ local function recipeSource(info)
     end
 end
 
+local function tooltipShown()
+    if not GameTooltip or GameTooltip:IsForbidden() then return false end
+    local shown = GameTooltip:IsShown()
+    return not issecretvalue(shown) and shown
+end
+
 local function refresh(expected)
     current = nil
-    if not GameTooltip or GameTooltip:IsForbidden() or not GameTooltip:IsShown() then return end
+    if not tooltipShown() then return end
     local info = GameTooltip:GetPrimaryTooltipInfo()
     if recipeSource(info) and (not expected or info == expected) then GameTooltip:RefreshDataNextUpdate() end
+end
+
+local function cancelUnusedLoads()
+    for id, load in pairs(nameLoads) do
+        if not watchedMaterials[id] then
+            nameLoads[id] = nil
+            if load.cancel then load.cancel() end
+            if load.timer then load.timer:Cancel() end
+        end
+    end
 end
 
 local function clearLoads()
     current = nil
     wipe(watchedMaterials)
-    for id, load in pairs(nameLoads) do
-        if load.cancel then load.cancel() end
-        nameLoads[id] = nil
-    end
+    cancelUnusedLoads()
 end
 
 -- A legacy quote can need the localized name even for a recipe that has not
@@ -100,11 +130,19 @@ local function materialName(id)
     if issecretvalue(exists) or not exists then return end
     local load = {}
     nameLoads[id] = load
-    load.cancel = Item:CreateFromItemID(id):ContinueWithCancelOnItemLoad(function(_, success)
+    local function finish(available)
         if nameLoads[id] ~= load then return end
         nameLoads[id] = nil
-        if issecretvalue(success) or not success then return end
-        if current and watchedMaterials[id] and itemName(id) then refresh(current.info) end
+        if available and current and watchedMaterials[id] then refresh(current.info) end
+    end
+    local function active()
+        return nameLoads[id] == load and tooltipShown()
+    end
+    load.cancel = Item:CreateFromItemID(id):ContinueWithCancelOnItemLoad(function(_, success)
+        if nameLoads[id] ~= load or load.timer then return end
+        if issecretvalue(success) or not success then return finish(false) end
+        load.timer = module.WaitForName(id, active, finish)
+        if not load.timer then finish(true) end
     end)
     -- A cached item can finish synchronously, before the comparison is complete.
     if not nameLoads[id] then return itemName(id) end
@@ -126,7 +164,7 @@ local function fixedMaterial(slot)
     if positive(quantity) then return reagent.itemID, quantity end
 end
 
-local function readRecipe(recipeID, id, level)
+local function learnedRecipe(recipeID, level)
     local info = C_TradeSkillUI.GetRecipeInfo(recipeID, level)
     if not readable(info) or not canaccessallvalues(info.recipeID, info.learned)
         or info.recipeID ~= recipeID or info.learned ~= true then return end
@@ -134,14 +172,14 @@ local function readRecipe(recipeID, id, level)
     -- their accessibility. Drop the estimate if it cannot finish that step.
     local ok, schema = pcall(ProfessionsUtil.GetRecipeSchematic, recipeID, false, level)
     if not ok or not readable(schema) or not positive(schema.recipeID) or schema.recipeID ~= recipeID then return end
-    local output = schema.outputItemID
-    if issecretvalue(output) then return end
-    if not positive(output) then output = indexed[recipeID] or outputID(recipeID) end
     local low, high, slots = schema.quantityMin, schema.quantityMax, schema.reagentSlotSchematics
-    if not positive(output) or output ~= id or not positive(low) or not positive(high) or high < low
+    if issecretvalue(schema.outputItemID) or not positive(low) or not positive(high) or high < low
         or not readable(slots) then return end
+    return schema, info
+end
 
-    local recipe = { low = low, high = high, total = 0 }
+local function directMaterials(slots, transaction)
+    local materials = {}
     for _, slot in ipairs(slots) do
         if not readable(slot) or issecretvalue(slot.reagentType) or not slot.reagentType then return end
         local required = ProfessionsUtil.IsReagentSlotRequired(slot)
@@ -149,10 +187,59 @@ local function readRecipe(recipeID, id, level)
         if required then
             local materialID, quantity = fixedMaterial(slot)
             if not materialID then return end
-            recipe[#recipe + 1] = { id = materialID, quantity = quantity }
+            materials[#materials + 1] = { id = materialID, quantity = quantity }
+        elseif transaction then
+            -- Never silently drop an optional reagent the player selected.
+            if not positive(slot.slotIndex) or not transaction.GetAllocations then return end
+            local allocations = transaction:GetAllocations(slot.slotIndex)
+            if not readable(allocations) or not allocations.GetSize then return end
+            local count = allocations:GetSize()
+            if issecretvalue(count) or count ~= 0 then return end
         end
     end
-    if #recipe == 0 then return end
+    if #materials > 0 then return materials end
+end
+
+-- A shopping plan uses the explicitly selected recipe. It never consults the
+-- tooltip, the product index, or the prices of competing recipes.
+function module.GetPlan(recipeID, level, crafts, transaction)
+    if not positive(recipeID) or issecretvalue(level) or (level ~= nil and not positive(level))
+        or not positive(crafts) or not readable(transaction) or not transaction.GetRecipeID
+        or not transaction.IsRecraft or not localCrafting() then return end
+    local selected, recraft = transaction:GetRecipeID(), transaction:IsRecraft()
+    if not canaccessallvalues(selected, recraft) or selected ~= recipeID or recraft then return end
+    local schema, info = learnedRecipe(recipeID, level)
+    if not schema or not canaccessallvalues(schema.recipeType, schema.isRecraft, info.isRecraft,
+        info.isDummyRecipe, info.supportsQualities, info.unlockedRecipeLevel)
+        or schema.recipeType ~= Enum.TradeskillRecipeType.Item or schema.isRecraft or info.isRecraft
+        or info.isDummyRecipe or info.supportsQualities then return end
+    if info.unlockedRecipeLevel ~= nil and (not positive(info.unlockedRecipeLevel)
+        or not level or level > info.unlockedRecipeLevel) then return end
+    if schema.quantityMin ~= schema.quantityMax then return nil, L.CRAFT_PLAN_VARIABLE end
+    local id = schema.outputItemID or outputID(recipeID)
+    if not positive(id) then return end
+    local materials = directMaterials(schema.reagentSlotSchematics, transaction)
+    if not materials then return nil, L.CRAFT_PLAN_MATERIALS end
+    local name = itemName(id)
+    if not name then
+        local exists = C_Item.DoesItemExistByID(id)
+        if not issecretvalue(exists) and exists then return nil, L.CRAFT_PLAN_LOADING, id end
+        return
+    end
+    for _, material in ipairs(materials) do material.name = itemName(material.id) end
+    return { recipeID = recipeID, level = level, id = id, name = name, crafts = crafts,
+        low = schema.quantityMin, high = schema.quantityMax, materials = materials }
+end
+
+local function readRecipe(recipeID, id, level)
+    local schema = learnedRecipe(recipeID, level)
+    if not schema then return end
+    local output = schema.outputItemID
+    if not positive(output) then output = indexed[recipeID] or outputID(recipeID) end
+    if not positive(output) or output ~= id then return end
+    local recipe = directMaterials(schema.reagentSlotSchematics)
+    if not recipe then return end
+    recipe.low, recipe.high, recipe.total = schema.quantityMin, schema.quantityMax, 0
     -- Start loads only after every required slot has a fixed item and quantity.
     for _, material in ipairs(recipe) do
         watchedMaterials[material.id] = true
@@ -184,13 +271,16 @@ function module.GetRecipe(tooltip, id)
     if not enabled or tooltip ~= GameTooltip or not positive(id) then return end
     local info = tooltip:GetProcessingTooltipInfo()
     local source = recipeSource(info)
-    if not source or not readable(info.getterArgs) then current = nil; return end
+    if not source or not readable(info.getterArgs) then
+        if current or next(nameLoads) then clearLoads() end
+        return
+    end
     local page = ProfessionsFrame and ProfessionsFrame.CraftingPage
     local visible = page and page:IsVisible()
-    if issecretvalue(visible) or not visible or not localCrafting() then return end
+    if issecretvalue(visible) or not visible or not localCrafting() then return clearLoads() end
     local args = info.getterArgs
     local recipeID, level = args[1], args[4]
-    if not positive(recipeID) or issecretvalue(level) or (level ~= nil and not positive(level)) then return end
+    if not positive(recipeID) or issecretvalue(level) or (level ~= nil and not positive(level)) then return clearLoads() end
     if not hooked then
         -- Retry missing names on a new hover, never on each output frame.
         tooltip:HookScript("OnHide", function()
@@ -210,6 +300,7 @@ function module.GetRecipe(tooltip, id)
     else
         current = reagentRecipe(id)
     end
+    if next(nameLoads) then cancelUnusedLoads() end
     if current then
         current.id, current.recipeID, current.level = id, recipeID, level
         current.info, current.source = info, source

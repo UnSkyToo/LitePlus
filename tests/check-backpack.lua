@@ -577,6 +577,7 @@ ns.AuctionPrices.HasVendorFinder = function() return false end
 assert(loadfile("Settings.lua"))("LitePlus", ns)
 ns.RegisterSettings()
 assert(settings.LitePlus_GearFinder and settings.LitePlus_ShowAuctionScanButton and not settings.LitePlus_VendorFinder)
+assert(settings.LitePlus_ShoppingList and settings.LitePlus_BagValuation)
 local setting = assert(settings.LitePlus_BackpackPreview)
 assert(settings.LitePlus_UnifiedBank.default == true)
 assert(setting.default == true and setting.get() == true)
@@ -1435,23 +1436,14 @@ assert(window.SortButton.enabled)
 
 local currencies = { { name = "Legacy", isHeader = true, isHeaderExpanded = true },
     { name = "Marks", isHeader = false, quantity = 42 }, { name = secret, quantity = 100 } }
-local expandedHeader, menu
+local expandedHeader
 C_CurrencyInfo = {
     GetCurrencyListSize = function() return #currencies end,
     GetCurrencyListInfo = function(index) return currencies[index] end,
     ExpandCurrencyList = function(index, expanded) expandedHeader = { index, expanded } end,
 }
-MenuUtil = { CreateContextMenu = function(_, build)
-    menu = { rows = {} }
-    function menu:CreateTitle(title) self.rows[#self.rows + 1] = { text = title } end
-    function menu:CreateButton(title, callback)
-        local row = { text = title, callback = callback, SetEnabled = function(self, enabled) self.enabled = enabled end }
-        self.rows[#self.rows + 1] = row
-        return row
-    end
-    build(nil, menu)
-end }
 input(window.CurrencyButton, "OnClick", "LeftButton")
+local menu = mock.menu
 assert(#menu.rows == 3 and menu.rows[3].text == "Marks: 42" and menu.rows[3].enabled == false)
 menu.rows[2].callback();assert(expandedHeader[1] == 1 and expandedHeader[2] == false)
 assert(#characterPanels == 0, "currency menu must not enter the tainted CharacterFrame show path")

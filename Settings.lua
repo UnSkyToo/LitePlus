@@ -162,6 +162,14 @@ function ns.RegisterSettings()
         L.FINDER_SETTING, auctions.defaultGearFinder, auctions.GetGearFinder, auctions.SetGearFinder)
     Settings.CreateCheckbox(category, finder, L.FINDER_HINT)
 
+    local shopping = Settings.RegisterProxySetting(category, "LitePlus_ShoppingList", Settings.VarType.Boolean,
+        L.AUCTION_SHOPPING, auctions.defaultShoppingList, auctions.GetShoppingList, auctions.SetShoppingList)
+    Settings.CreateCheckbox(category, shopping, L.AUCTION_SHOPPING_HINT)
+
+    local valuation = Settings.RegisterProxySetting(category, "LitePlus_BagValuation", Settings.VarType.Boolean,
+        L.AUCTION_VALUATION, auctions.defaultBagValuation, auctions.GetBagValuation, auctions.SetBagValuation)
+    Settings.CreateCheckbox(category, valuation, L.AUCTION_VALUATION_HINT)
+
     if auctions.HasVendorFinder() then
         local vendor = Settings.RegisterProxySetting(category, "LitePlus_VendorFinder", Settings.VarType.Boolean,
             L.VENDOR_SETTING, auctions.defaultVendorFinder, auctions.GetVendorFinder, auctions.SetVendorFinder)

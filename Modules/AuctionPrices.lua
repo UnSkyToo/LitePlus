@@ -1,17 +1,19 @@
 local _, ns = ...
 local L = ns.L
 local module = { defaultEnabled = true, defaultShowScanButton = true, defaultCraftingCosts = true,
-    defaultGearFinder = true, defaultVendorFinder = true }
+    defaultGearFinder = true, defaultVendorFinder = true, defaultShoppingList = true, defaultBagValuation = true }
 ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
-local db, marketKey, button, buttonTicker
-local gearListings, gearSnapshot
+local marketData = ns.AuctionMarket
+local db, marketKey
+local gearListings, gearSnapshot, shoppingListings
 local vendorListings, vendorSnapshot, playerAliases
 local pendingReply, observedDeadline
 local opened, hooked = false, false
 local observation = 0
-local revisions, pendingObservations, pendingCommodities = {}, {}, {}
+local revisions, pendingObservations = {}, {}
+local pendingCommodities, pendingItems = {}, {}
 local equipmentTypes = {}
 local events = CreateFrame("Frame")
 local COOLDOWN = 15 * 60
@@ -134,7 +136,10 @@ end
 local function selectMarket()
     local faction = UnitFactionGroup("player")
     local realm = text(faction) and ns.GetRealmKey()
-    marketKey = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
+    local key = text(realm) and (GetCurrentRegion() .. ":" .. realm .. ":" .. faction .. ":" .. GetLocale()) or nil
+    if marketKey ~= key then revisions = {} end
+    marketKey = key
+    marketData.Select(key)
     if pendingReply and pendingReply.market ~= marketKey then pendingReply = nil end
 end
 
@@ -165,28 +170,25 @@ local untrackedSerial = nextObservation()
 
 local function commit(batch, prices, changed)
     local destination, serial = batch.market, batch.serial
+    if destination ~= marketKey then return 0, 0 end
     local market = db.markets[destination]
     if type(market) ~= "table" then market = {}; db.markets[destination] = market end
     if type(market.prices) ~= "table" then market.prices = {} end
-    revisions[destination] = revisions[destination] or {}
-    local applied = revisions[destination]
     local count, baseItems = 0, 0
     for key, value in pairs(prices) do
         -- A normal AH search can finish while the older replicate snapshot loads.
         -- Event order also distinguishes updates that arrive in the same second.
-        local previous = applied[key] or 0
+        local previous = revisions[key] or 0
         -- Parts of the same response can resolve separately. Keep their minimum;
         -- a later response can still replace it with a higher market price.
         if previous < serial or (previous == serial and value.price < market.prices[key].price) then
             value.updated = batch.stamp or batch.received
             market.prices[key] = value
-            applied[key] = serial
+            revisions[key] = serial
             count = count + 1
             local separator = key:find(":", 1, true)
             if not separator then baseItems = baseItems + 1 end
-            if destination == marketKey then
-                changed[separator and key:sub(1, separator - 1) or key] = true
-            end
+            changed[separator and key:sub(1, separator - 1) or key] = true
         end
     end
     return count, baseItems
@@ -232,6 +234,32 @@ end
 
 local function refreshHelper()
     ns.AuctionHelper.Refresh(opened, scanner.IsActive())
+end
+
+function module.GetShoppingList()
+    return db.shoppingList
+end
+
+local function updateShopping()
+    local enabled = db.enabled and db.shoppingList
+    if not enabled then shoppingListings = nil end
+    marketData.SyncTracked()
+    if ns.CraftingPlan then ns.CraftingPlan.SetEnabled(enabled) end
+end
+
+function module.SetShoppingList(enabled)
+    db.shoppingList = enabled
+    updateShopping()
+    refreshHelper()
+end
+
+function module.GetBagValuation()
+    return db.bagValuation
+end
+
+function module.SetBagValuation(enabled)
+    db.bagValuation = enabled
+    refreshHelper()
 end
 
 function module.SetGearFinder(enabled)
@@ -286,29 +314,43 @@ function module.GetPrice(id, name, link, itemKey)
     -- A gear name equal to its base name is not a suffix variant. Old name-keyed
     -- records remain a fallback, but must not hide a newly collected ID quote.
     if baseName and itemName(name) == baseName then return base or exact, false end
+    -- While the base name is loading, a readable suffix name is a temporary
+    -- tooltip reference only. Neither saved prices nor valuations use it.
+    if not baseName and exactKey and pendingObservations[id] then
+        local serial = revisions[exactKey] or 0
+        for _, batch in ipairs(pendingObservations[id]) do
+            local candidate = batch.candidates and batch.candidates[exactKey]
+            if candidate and batch.market == marketKey and batch.serial > serial then
+                exact, serial = candidate, batch.serial
+            end
+        end
+    end
     if exact then return exact, false end
     return base, base ~= nil
 end
 
-local function updateButton()
-    if not button or not button:IsShown() then return end
-    local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
-    local cursor, total, pending = scanner.GetProgress()
-    if cursor then
-        if not total then button:SetText(L.AUCTION_SCAN_WAITING)
-        elseif cursor < total then button:SetText(L.AUCTION_SCAN_PROGRESS:format(cursor, total))
-        else button:SetText(L.AUCTION_SCAN_RESOLVING:format(pending)) end
-    elseif remaining > 0 then
-        local attempt = db.lastScanAttempt
-        local incomplete = attempt and attempt.status ~= "complete" and attempt.finished >= db.nextScanAt - COOLDOWN
-        local label = L.AUCTION_SCAN_COOLDOWN
-        if incomplete then label = attempt.status == "partial" and L.AUCTION_SCAN_PARTIAL_COOLDOWN or L.AUCTION_SCAN_INCOMPLETE_COOLDOWN end
-        button:SetText(label:format(math.floor(remaining / 60), remaining % 60))
-    else
-        button:SetText(L.AUCTION_SCAN)
+-- A tooltip may fall back to a different suffix. Only use a confirmed
+-- matching name for a gear valuation, including an unsuffixed item.
+function module.GetObservedPrice(id, name, link)
+    if not module.IsEnabled() or not marketKey then return end
+    local key = priceKey(id)
+    if not key then return end
+    if mayHaveVariants(id) then
+        if text(link) then name = module.GearLinkName(C_Item.GetItemNameByID(id), link, name) end
+        key = variantKey(id, name)
     end
-    button:SetEnabled(opened and marketKey ~= nil and not cursor and remaining == 0
-        and not InCombatLockdown() and C_AuctionHouse.IsThrottledMessageSystemReady())
+    local serial = key and revisions[key]
+    if not serial then return end
+    return savedQuote(db.markets[marketKey].prices[key]), serial, key
+end
+
+function module.GetScanStatus()
+    local remaining = math.max(0, math.ceil(db.nextScanAt - time()))
+    local attempt = db.lastScanAttempt
+    local incomplete = attempt and attempt.status ~= "complete" and attempt.finished >= db.nextScanAt - COOLDOWN
+    local ready = opened and marketKey ~= nil and not scanner.IsActive() and remaining == 0
+        and not InCombatLockdown() and C_AuctionHouse.IsThrottledMessageSystemReady()
+    return remaining, incomplete and attempt.status, ready
 end
 
 local function readScanQuote(prices, index)
@@ -331,12 +373,17 @@ local function readScanQuote(prices, index)
         key = variantKey(id, name)
         if not key then return "item_name", id end
         lowest(prices, key, price)
-    elseif not kind and not vendorListings then
+    elseif not kind and not vendorListings and not (shoppingListings and shoppingListings[id]) then
         return
     end
     -- Keep a separate, session-only list. A listing name may be enough for
     -- pricing even when its link would score the wrong random attributes.
-    if not (gearListings or vendorListings) or ownListing(owner, fullName) then return end
+    if not playerAliases or ownListing(owner, fullName) then return end
+    -- Only add quantities once the row is resolved. Name retries may have
+    -- already contributed to the minimum above.
+    if shoppingListings and shoppingListings[id] then
+        marketData.Add(shoppingListings[id], price, quantity)
+    end
     if vendorListings then
         ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, link)
     end
@@ -409,7 +456,9 @@ local function finishScan(scan, status)
     elseif status == "cancelled" then message = L.AUCTION_SCAN_CANCELLED
     elseif status == "timeout" and not scan.total then message = L.AUCTION_SCAN_TIMEOUT end
     print("LitePlus: " .. message)
-    local publish = status == "complete" or status == "partial" or scan.problem == "no_prices"
+    local priced = status == "complete" or status == "partial"
+    if priced then marketData.FinishScan(scan, shoppingListings) end
+    local publish = priced or scan.problem == "no_prices"
     if gearListings and publish then
         -- saveScan has removed unproven minima. Never fill gaps from older scans.
         local rows = {}
@@ -419,7 +468,7 @@ local function finishScan(scan, status)
         gearSnapshot = { market = scan.market, time = scan.stamp or scan.received, rows = rows, partial = scan.skipped > 0 }
     end
     if vendorListings and publish then vendorSnapshot = ns.AuctionVendor.Finish(vendorListings, scan) end
-    gearListings, vendorListings, playerAliases = nil, nil, nil
+    gearListings, vendorListings, shoppingListings, playerAliases = nil, nil, nil, nil
     refreshHelper()
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
 end
@@ -439,12 +488,13 @@ local function beginScan(request, responseTimeout)
     end
     gearListings = db.gearFinder and {} or nil
     vendorListings = module.GetVendorFinder() and {} or nil
-    playerAliases = (gearListings or vendorListings) and playerNames() or nil
-    scanner.Start(state, responseTimeout, readScanQuote, updateButton, finishScan)
+    shoppingListings = marketData.BeginScan()
+    playerAliases = (gearListings or vendorListings or shoppingListings) and playerNames() or nil
+    scanner.Start(state, responseTimeout, readScanQuote, ns.AuctionHelper.UpdateScanButton, finishScan)
     refreshHelper()
 end
 
-local function startScan()
+function module.StartScan()
     local now = time()
     if not module.IsEnabled() or not db.showScanButton or not ns.AuctionHelper.IsShown()
         or not opened or not marketKey or scanner.IsActive() or now < db.nextScanAt
@@ -494,51 +544,17 @@ local function readScanResults()
     scanner.Receive(count)
     -- The requesting addon may finish first. With the progress button hidden,
     -- let the player know if we still need the auction house open.
-    if scanner.IsActive() and (not button or not button:IsShown()) then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
+    if scanner.IsActive() and not ns.AuctionHelper.IsScanButtonShown() then print("LitePlus: " .. L.AUCTION_SCAN_READING) end
 end
 
-local function showButtonTip()
-    GameTooltip:SetOwner(button, "ANCHOR_TOP")
-    GameTooltip:SetText(L.AUCTION_SCAN)
-    GameTooltip:AddLine(L.AUCTION_SCAN_HINT, 1, 1, 1, true)
+function module.GetScanDetails()
     local market = marketKey and db.markets[marketKey]
-    if type(market) == "table" and validTimestamp(market.lastScan) then
-        GameTooltip:AddLine(L.AUCTION_SCAN_LAST:format(date("%Y-%m-%d %H:%M", market.lastScan)), 0.75, 0.75, 0.75)
-    end
+    local lastScan = type(market) == "table" and validTimestamp(market.lastScan) and market.lastScan
     local attempt = db.lastScanAttempt
-    if not scanner.IsActive() and attempt and attempt.market == marketKey and attempt.status ~= "complete" then
-        local message = pendingReply and pendingReply.timedOut and L.AUCTION_SCAN_TIMEOUT or L.AUCTION_SCAN_FAILED
-        if attempt.status == "partial" then message = L.AUCTION_SCAN_PARTIAL:format(attempt.saved, attempt.skipped or 0) end
-        GameTooltip:AddLine(message, 1, 0.65, 0.2, true)
-        if attempt.total then
-            GameTooltip:AddLine(L.AUCTION_SCAN_PROGRESS:format(attempt.read, attempt.total), 0.75, 0.75, 0.75)
-        end
+    if scanner.IsActive() or not attempt or attempt.market ~= marketKey or attempt.status == "complete" then
+        return lastScan
     end
-    GameTooltip:Show()
-end
-
-function module.CreateScanButton(parent)
-    button = CreateFrame("Button", "LitePlusAuctionScanButton", parent, "UIPanelButtonTemplate")
-    button:Hide()
-    button:SetScript("OnClick", startScan)
-    button:SetScript("OnEnter", showButtonTip)
-    button:SetScript("OnLeave", function() if GameTooltip:IsOwned(button) then GameTooltip:Hide() end end)
-    button:SetScript("OnShow", function()
-        updateButton()
-        if buttonTicker then buttonTicker:Cancel() end
-        buttonTicker = C_Timer.NewTicker(1, updateButton)
-    end)
-    button:SetScript("OnHide", function()
-        if buttonTicker then buttonTicker:Cancel(); buttonTicker = nil end
-        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
-    end)
-    return button
-end
-
-function module.RefreshScanButton()
-    if not button then return end
-    button:SetShown(opened and module.IsEnabled() and db.showScanButton and ns.AuctionHelper.IsShown())
-    updateButton()
+    return lastScan, attempt, pendingReply and pendingReply.timedOut
 end
 
 function module.GetShowScanButton()
@@ -561,6 +577,13 @@ local function resolveObservation(batch, changed)
             group.quotes[#group.quotes + 1] = quote
             local name = itemKeyName(quote.itemKey)
             if name and quote.link then name = listingName(id, name, quote.link) end
+            -- A nonzero suffix can report just the base name before its
+            -- localized name loads. A full result link can still resolve it.
+            if name and quote.itemKey.itemSuffix ~= 0 then
+                local base = itemName(C_Item.GetItemNameByID(id))
+                if base == name then name = nil
+                elseif not base then group.awaitingBase = true end
+            end
             if name == nil then
                 group.missing = true
             elseif name == false then
@@ -574,11 +597,18 @@ local function resolveObservation(batch, changed)
     -- minima only when this response's entire itemID group is resolved, keeping
     -- its already-readable quotes for the eventual merge. Base prices stay immediate.
     for id, group in pairs(groups) do
-        if group.missing and not group.conflict then
+        if (group.missing or group.awaitingBase) and not group.conflict then
             if not next(pendingObservations) then events:RegisterEvent("ITEM_DATA_LOAD_RESULT") end
             local pending = pendingObservations[id] or {}
             pendingObservations[id] = pending
-            pending[#pending + 1] = { quotes = group.quotes, stamp = batch.stamp, market = batch.market, serial = batch.serial }
+            local candidates
+            if not group.missing then
+                candidates = group.prices
+                for _, candidate in pairs(candidates) do candidate.updated = batch.stamp end
+                if not batch.candidates then changed[tostring(id)] = true end
+            end
+            pending[#pending + 1] = { quotes = group.quotes, stamp = batch.stamp, market = batch.market,
+                serial = batch.serial, candidates = candidates }
         elseif not group.conflict then
             for key, value in pairs(group.prices) do prices[key] = value end
         end
@@ -608,11 +638,15 @@ function module.MatchesGearTarget(target, itemKey, link, infoName)
     return listed ~= nil and gearName(base, linked, listed) == target.name
 end
 
-local function addQuote(quotes, itemKey, price, link)
+local function addQuote(quotes, itemKey, price, link, searchKey)
     if not number(price) or price <= 0 then return end
     local copy = copyItemKey(itemKey)
-    if not copy then return end
+    if not copy or (searchKey and copy.itemID ~= searchKey.itemID) then return end
+    if searchKey and copy.itemSuffix == 0 and searchKey.itemSuffix ~= 0 then
+        copy = copyItemKey(searchKey)
+    end
     quotes[#quotes + 1] = { itemKey = copy, price = price, link = text(link) and link or nil }
+    return true
 end
 
 local function observe(quotes, changed)
@@ -635,19 +669,36 @@ local function observeCommodity(id, continuing, changed)
     if not number(id) or id == 0 then return end
     local batch = continuing and pendingCommodities[id] or nil
     if not batch then batch = { market = marketKey, stamp = time(), serial = nextObservation() } end
-    if not C_AuctionHouse.HasFullCommoditySearchResults(id) then
+    local full = C_AuctionHouse.HasFullCommoditySearchResults(id)
+    if issecretvalue(full) or not full then
         pendingCommodities[id] = batch
         return
     end
     pendingCommodities[id] = nil
     local best
-    for index = 1, C_AuctionHouse.GetNumCommoditySearchResults(id) do
+    local entries = marketData.BeginSearch(id)
+    local size = C_AuctionHouse.GetNumCommoditySearchResults(id)
+    if not number(size) or size % 1 ~= 0 then size, entries = 0, nil end
+    for index = 1, size do
         local result = C_AuctionHouse.GetCommoditySearchResultInfo(id, index)
-        if readable(result) and number(result.quantity) and result.quantity > 0
+        if readable(result) and number(result.quantity) and result.quantity > 0 and result.quantity % 1 == 0
             and number(result.unitPrice) and result.unitPrice > 0 then
             best = best and math.min(best, result.unitPrice) or result.unitPrice
+            if entries then
+                local owned = result.numOwnerItems
+                if number(owned) and owned <= result.quantity then
+                    marketData.Add(entries, result.unitPrice, result.quantity - owned)
+                else
+                    entries = nil
+                end
+            end
+        else
+            -- Even a full search can have an unreadable cheaper tier.
+            best, entries = nil, nil
+            break
         end
     end
+    marketData.FinishSearch(id, batch, entries, best, changed)
     if best then
         local prices = {}
         lowest(prices, priceKey(id), best)
@@ -655,18 +706,62 @@ local function observeCommodity(id, continuing, changed)
     end
 end
 
-local function observeItem(itemKey, changed)
+local function observeItem(itemKey, continuing, changed)
     if not readable(itemKey) or not number(itemKey.itemID) or not number(itemKey.itemLevel)
-        or not number(itemKey.itemSuffix) or not C_AuctionHouse.HasFullItemSearchResults(itemKey) then return end
-    local quotes = {}
-    for index = 1, C_AuctionHouse.GetNumItemSearchResults(itemKey) do
+        or not number(itemKey.itemSuffix) or issecretvalue(itemKey.battlePetSpeciesID)
+        or (itemKey.battlePetSpeciesID or 0) ~= 0 then return end
+    -- ADDED can arrive after a newer scan. Keep the original observation
+    -- order for each variant, even when Blizzard supplies a fresh key table.
+    local key = itemKey.itemID .. ":" .. itemKey.itemLevel .. ":" .. itemKey.itemSuffix
+    local batch = continuing and pendingItems[key] or scanRequest(time())
+    local full = C_AuctionHouse.HasFullItemSearchResults(itemKey)
+    if issecretvalue(full) or not full then
+        pendingItems[key] = batch
+        return
+    end
+    pendingItems[key] = nil
+    local id, quotes = itemKey.itemID, {}
+    local entries = marketData.BeginSearch(id)
+    batch.quotes = quotes
+    local size = C_AuctionHouse.GetNumItemSearchResults(itemKey)
+    if not number(size) or size % 1 ~= 0 then size, entries = 0, nil end
+    for index = 1, size do
         local result = C_AuctionHouse.GetItemSearchResultInfo(itemKey, index)
-        if readable(result) and number(result.quantity) and result.quantity > 0
-            and number(result.buyoutAmount) and result.buyoutAmount > 0 then
-            addQuote(quotes, result.itemKey, result.buyoutAmount / result.quantity, result.itemLink)
+        if not readable(result) or issecretvalue(result.buyoutAmount)
+            or (result.buyoutAmount ~= nil and not number(result.buyoutAmount)) then
+            wipe(quotes)
+            entries = nil
+            break
+        elseif result.buyoutAmount and result.buyoutAmount > 0 then
+            -- Forever groups listings at a unit buyout here. Only replicate
+            -- rows report a stack total. A bid-only row needs no quantity.
+            local unit, count = result.buyoutAmount, result.quantity
+            if not number(count) or count == 0 or count % 1 ~= 0
+                or not addQuote(quotes, result.itemKey, unit, result.itemLink, itemKey) then
+                wipe(quotes)
+                entries = nil
+                break
+            end
+            if entries then
+                local owner, account = result.containsOwnerItem, result.containsAccountItem
+                if not canaccessallvalues(owner, account) or type(owner) ~= "boolean" or type(account) ~= "boolean" then
+                    entries = nil
+                elseif not owner and not account then
+                    marketData.Add(entries, unit, count)
+                elseif count > 1 and (issecretvalue(result.totalNumberOfOwners) or result.totalNumberOfOwners ~= 1) then
+                    -- No owner quantities are available for a mixed item row.
+                    entries = nil
+                end
+            end
         end
     end
-    observe(quotes, changed)
+    local variant
+    if #quotes == 0 and itemKey.itemSuffix ~= 0 and mayHaveVariants(id) then
+        local base, name = itemName(C_Item.GetItemNameByID(id)), itemKeyName(itemKey)
+        if base and name and name ~= base then variant = variantKey(id, name) end
+    end
+    marketData.FinishSearch(id, batch, entries, #quotes > 0, changed, variant)
+    if #quotes > 0 then resolveObservation(batch, changed) end
 end
 
 local function closeAuctionHouse()
@@ -675,10 +770,11 @@ local function closeAuctionHouse()
     wipe(pendingObservations)
     events:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     wipe(pendingCommodities)
+    wipe(pendingItems)
     scanner.Cancel()
-    -- No pending responses remain. Release the scan-sized tables, keeping saved quotes.
-    revisions, equipmentTypes = {}, {}
-    if button then button:Hide() end
+    -- Keep observation order with this login's books, including after reopening.
+    untrackedSerial = nextObservation()
+    equipmentTypes = {}
     refreshHelper()
 end
 
@@ -697,10 +793,13 @@ events:SetScript("OnEvent", function(_, event, arg, success)
     elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
         refreshHelper()
     elseif event == "AUCTION_HOUSE_THROTTLED_SYSTEM_READY" then
-        updateButton()
+        ns.AuctionHelper.UpdateScanButton()
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         readScanResults()
-    elseif opened and marketKey then
+    elseif marketKey then
+        -- A purchase confirmed after closing still retires this login's stock.
+        local purchase = event == "COMMODITY_PURCHASED" or event == "ITEM_PURCHASED"
+        if not opened and not purchase then return end
         local pending
         if event == "ITEM_DATA_LOAD_RESULT" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
             if event == "ITEM_DATA_LOAD_RESULT" and (issecretvalue(success) or success ~= true) then return end
@@ -728,9 +827,14 @@ events:SetScript("OnEvent", function(_, event, arg, success)
             -- preserving their order relative to newer browse, detail and scan quotes.
             for id in pairs(pendingCommodities) do observeCommodity(id, true, changed) end
         elseif event == "ITEM_SEARCH_RESULTS_UPDATED" or event == "ITEM_SEARCH_RESULTS_ADDED" then
-            observeItem(arg, changed)
+            observeItem(arg, event == "ITEM_SEARCH_RESULTS_ADDED", changed)
+        elseif purchase and module.IsEnabled() and number(arg) and arg > 0 and arg % 1 == 0 then
+            marketData.FinishSearch(arg, scanRequest(time()), nil, false, changed)
         end
-        if next(changed) then ns.ItemTips.RefreshPrices(changed) end
+        if opened and next(changed) then
+            ns.AuctionHelper.RefreshPage(changed)
+            ns.ItemTips.RefreshPrices(changed)
+        end
     end
 end)
 
@@ -743,7 +847,8 @@ function module.SetEnabled(enabled)
             "AUCTION_HOUSE_SHOW", "AUCTION_HOUSE_CLOSED", "REPLICATE_ITEM_LIST_UPDATE",
             "AUCTION_HOUSE_THROTTLED_SYSTEM_READY", "AUCTION_HOUSE_BROWSE_RESULTS_UPDATED", "AUCTION_HOUSE_BROWSE_RESULTS_ADDED",
             "ITEM_KEY_ITEM_INFO_RECEIVED", "COMMODITY_SEARCH_RESULTS_UPDATED", "COMMODITY_SEARCH_RESULTS_ADDED",
-            "COMMODITY_SEARCH_RESULTS_RECEIVED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED" }) do
+            "COMMODITY_SEARCH_RESULTS_RECEIVED", "ITEM_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_ADDED",
+            "COMMODITY_PURCHASED", "ITEM_PURCHASED" }) do
             events:RegisterEvent(event)
         end
         if not hooked then
@@ -751,12 +856,16 @@ function module.SetEnabled(enabled)
             hooked = true
         end
         selectMarket()
+        updateShopping()
         opened = AuctionHouseFrame and AuctionHouseFrame:IsShown() or false
         refreshHelper()
     else
+        updateShopping()
         gearListings, gearSnapshot = nil, nil
         vendorListings, vendorSnapshot = nil, nil
         closeAuctionHouse()
+        marketKey, revisions = nil, {}
+        marketData.Select(nil)
     end
     ns.ItemTips.RefreshPrices()
 end
@@ -768,6 +877,8 @@ function module.Initialize(saved)
     if type(db.craftingCosts) ~= "boolean" then db.craftingCosts = module.defaultCraftingCosts end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
+    if type(db.shoppingList) ~= "boolean" then db.shoppingList = module.defaultShoppingList end
+    if type(db.bagValuation) ~= "boolean" then db.bagValuation = module.defaultBagValuation end
     if module.HasVendorFinder() and type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
@@ -779,5 +890,7 @@ function module.Initialize(saved)
         or (attempt.status == "partial" and not (number(attempt.saved) and number(attempt.skipped))) then
         db.lastScanAttempt = nil
     end
+    marketKey, revisions = nil, {}
+    marketData.Select(nil)
     module.SetEnabled(db.enabled)
 end

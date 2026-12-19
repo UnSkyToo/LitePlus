@@ -37,6 +37,21 @@ local L = {
     BACKPACK_AMMUNITION = "弹药",
     BACKPACK_PREVIEW_DISABLED = "LitePlus：请先在设置中启用“整合背包”。",
     BACKPACK_PREVIEW_WAIT = "LitePlus：背包尚未准备好，请在脱离战斗、物品加载完成后重试。",
+    VALUATION_TITLE = "背包估值",
+    VALUATION_KIND = "物品类型", VALUATION_MIN = "最低估值(金)",
+    VALUATION_SURPLUS_ONLY = "仅有余量", VALUATION_ABOVE = "仅高于商人价", VALUATION_PRICED = "隐藏无价",
+    VALUATION_NAME = "物品名称", VALUATION_HELD = "持有", VALUATION_RESERVED = "留用", VALUATION_SURPLUS = "余量",
+    VALUATION_PRICE = "拍卖单价", VALUATION_VENDOR = "商人单价", VALUATION_VALUE = "余量估值",
+    VALUATION_TOTAL = "筛选后已知估值（未扣费用）  %s", VALUATION_MISSING = "未定价余量  %d 种 · %d 件（含价格筛选隐藏项）",
+    VALUATION_PENDING = "背包或留用数据尚未就绪，仅显示已核实的物品，暂不合计。",
+    VALUATION_EMPTY = "没有符合条件的可拍卖物品。", VALUATION_INVALID = "请输入非负的最低估值。",
+    VALUATION_SEARCH = "点击查价。估值只计本次登录在当前市场记录的匹配报价。",
+    VALUATION_EDIT = "右键设置常备数量。", VALUATION_KEEP = "常备数量（0 清除）",
+    VALUATION_SAVE = "保存", VALUATION_CANCEL = "取消", VALUATION_FAILED = "未能保存，请检查常备数量。",
+    VALUATION_ELIGIBLE = "可上拍数量", VALUATION_NEED = "同物品计划及常备需求",
+    VALUATION_ALLOCATION = "各词缀共用留用量。按背包顺序留用，跳过绑定、锁定等不可上拍的物品。",
+    VALUATION_SELL = "余量商人价", VALUATION_DIFF = "与商人价之差（未扣费用）",
+    VALUATION_CAUTION = "报价仅供参考，商人也可能拒收。",
     CHARACTER_INVENTORY = "角色库存",
     CHARACTER_RECORDS = "已记录的角色",
     CHARACTER_RECORDS_HINT = "关闭记录会保留数据；删除角色记录需要确认。",
@@ -54,15 +69,31 @@ local L = {
     AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。未标注「不收购」的物品也可能被商人拒收。",
     CRAFTING_COSTS = "显示专业制作成本",
     CRAFTING_COSTS_HINT = "需要开启拍卖行价格。仅在专业制作界面显示已学配方的材料成本和制作差价。绿色表示自制更省，红色表示直接购买更省。按住 Shift 查看材料用量和价格。",
+    CRAFT_PLAN_ADD = "加入清单",
+    CRAFT_PLAN_HINT = "将%s的计划设为 %d 次。配方和等级相同时，只更新次数，保留自制或买入选择。",
+    CRAFT_PLAN_UNAVAILABLE = "请在自己的专业窗口选择已学的物品配方，等待配方信息载入。",
+    CRAFT_PLAN_MATERIALS = "仅支持必需材料和用量固定的配方。请先移除已选的可选材料。",
+    CRAFT_PLAN_VARIABLE = "此配方每次产量不固定，无法加入清单。",
+    CRAFT_PLAN_COUNT = "无法读取制作次数，请设置有效的制作次数。",
+    CRAFT_PLAN_LOADING = "正在等待成品名称载入。",
+    CRAFT_PLAN_NO_NAME = "无法读取成品名称，请重新打开专业窗口再试。",
+    CRAFT_PLAN_COMBAT = "战斗结束后才能加入清单。",
+    CRAFT_PLAN_ADDED = "购物清单已更新，%s 的计划为 %d 次。",
+    CRAFT_PLAN_FAILED = "无法更新购物清单。",
     CRAFT_COST = "制作成本",
     CRAFT_DIFFERENCE = "制作差价",
     CRAFT_MATERIAL = "  %s × %d",
+    CRAFT_SHIFT_HINT = "<按住 Shift 显示材料明细>",
     CRAFT_VARIABLE_COST = "制作成本（产出 %d–%d）",
     SHOW_AUCTION_SCAN_BUTTON = "显示拍卖行扫描按钮",
     AUCTION_SCAN_BUTTON_HINT = "在「拍卖助手」页内右上角显示「扫描价格」。隐藏后仍会更新价格。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
     AUCTION_HELPER = "拍卖助手",
+    AUCTION_SHOPPING = "启用拍卖行购物清单",
+    AUCTION_SHOPPING_HINT = "需要开启拍卖行价格。为当前角色管理采购、常备和制作计划，在专业界面可将材料加入清单。关闭时保留清单及留用数量。",
+    AUCTION_VALUATION = "启用拍卖行背包估值",
+    AUCTION_VALUATION_HINT = "需要开启拍卖行价格。按留用后的可拍卖余量估算价值。不含手续费和保证金，实际成交价可能不同。",
     AUCTION_SNAPSHOT = "上次扫描 %s",
-    AUCTION_SCAN_ONLY = "点击右上角的「扫描价格」更新报价。要查看装备列表，请先在设置中开启「装备选购」。",
+    AUCTION_SCAN_ONLY = "点击右上角的「扫描价格」更新报价。可在设置中开启拍卖助手的各个页面。",
     AUCTION_COMBAT = "战斗结束后可查看拍卖助手。",
     VENDOR_SETTING = "启用拍卖行倒卖商人",
     VENDOR_HINT = "需要开启拍卖行价格。全量扫描后，按物品资料和原生提示中的售价估算差价。商人仍可能拒收，批量购买前请先试卖。关闭后清除本次列表，保留历史价格。",
@@ -101,6 +132,30 @@ local L = {
     AUCTION_SCAN_CANCELLED = "价格扫描已取消，保留已有记录。",
     FINDER_SETTING = "启用拍卖行装备选购",
     FINDER_HINT = "需要开启拍卖行价格。全量扫描后，打开「拍卖助手」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
+    SHOP_TITLE = "购物清单",
+    SHOP_ITEMS = "物品", SHOP_PLANS = "制作计划 (%d)", SHOP_MISSING_ONLY = "仅缺少",
+    SHOP_ADD = "新增物品", SHOP_TOTAL = "全部补购  %s", SHOP_ITEM = "物品",
+    SHOP_TARGET = "目标", SHOP_BAGS = "背包", SHOP_PENDING = "待取", SHOP_NEED = "缺少",
+    SHOP_LOWEST = "最低分档", SHOP_COST = "补购花费", SHOP_DETAILS = "详情",
+    SHOP_REMOVE = "移除", SHOP_REMOVE_MANUAL = "移除手动设置（一次性、常备、待取和限价）",
+    SHOP_ONCE = "一次性", SHOP_KEEP = "常备", SHOP_LIMIT = "最高单价(金)",
+    SHOP_INPUT = "拖入物品或输入链接 / ID", SHOP_SAVE = "保存", SHOP_CLEAR = "清除一次性",
+    SHOP_EDIT_HINT = "数量填 0 可清除。限价填 0 时只接受 0 铜，留空才不限价。补购按分档估算。",
+    SHOP_PENDING_HINT = "已买未取的数量填入「待取」。收货后请手动清零，以免与背包重复抵扣。",
+    SHOP_INVALID = "检查链接或 ID、整数数量和限价（最多四位小数）。新增物品需填目标数量。",
+    SHOP_SELECTION = "计划占用 %d    #%d  %s", SHOP_OLD = "仅有参考价", SHOP_REFERENCE = "上次参考 %s  %s",
+    SHOP_NO_TIERS = "分档未知。保存目标后，请扫描或在购买页查看完整挂单。",
+    SHOP_TIERS = "分档记录 %s", SHOP_SHORT = "仅有 %d", SHOP_CAPPED = "限价内 %d",
+    SHOP_COVERED = "可购 %d 件，合计 %s", SHOP_OVER = "超限", SHOP_EMPTY = "拖入物品或输入链接 / ID，保存后即可查看缺口。",
+    SHOP_MET = "已无缺少的物品。", SHOP_WAIT = "正在等待读取角色或完整背包，缺口和补购花费暂时未知。",
+    SHOP_SEARCH = "点击物品名查价。相同 ID 合并，购买前请核对词缀。", SHOP_NAME_WAIT = "物品名称尚未就绪。",
+    SHOP_CRAFTS = "次数", SHOP_OUTPUT = "产出", SHOP_MODE = "方式", SHOP_MAKE = "自制", SHOP_BUY = "买入",
+    SHOP_MATERIALS = "整批材料", SHOP_PRODUCT = "整批成品", SHOP_SWITCH_BUY = "改买成品", SHOP_SWITCH_MAKE = "改为自制",
+    SHOP_REMOVE_PLAN = "移除计划", SHOP_PLAN_EMPTY = "请在专业制作界面添加固定产量的计划。",
+    SHOP_RECIPE = "配方 #%d%s  ·  %s", SHOP_RANK = "  等级 %d", SHOP_BATCH = "每次 %d 件 × %d 次 = %d 件",
+    SHOP_COMPARE = "整批价格按分档独立计算，不扣库存，不限价。补购按当前方式和限价计算。",
+    SHOP_ORDER = "背包、待取和低价挂单先满足常备和一次性目标，再按计划顺序分配。",
+    SHOP_BAD_CRAFTS = "制作次数须为正整数。", SHOP_PART = "材料 %d / %d    %s × %d",
     FINDER_TITLE = "装备选购",
     FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
     FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
@@ -258,6 +313,22 @@ if locale == "enUS" or locale == "enGB" then
     L.BACKPACK_AMMUNITION = "Ammunition"
     L.BACKPACK_PREVIEW_DISABLED = "LitePlus: Enable Unified backpack in settings first."
     L.BACKPACK_PREVIEW_WAIT = "LitePlus: The backpack is not ready. Try again after combat and when bag contents have loaded."
+    L.VALUATION_TITLE = "Bag Valuation"
+    L.VALUATION_KIND, L.VALUATION_MIN = "Item type", "Min. value (gold)"
+    L.VALUATION_SURPLUS_ONLY, L.VALUATION_ABOVE, L.VALUATION_PRICED = "Surplus only", "Above vendor only", "Hide unpriced"
+    L.VALUATION_NAME, L.VALUATION_HELD, L.VALUATION_RESERVED, L.VALUATION_SURPLUS = "Item", "Held", "Reserved", "Surplus"
+    L.VALUATION_PRICE, L.VALUATION_VENDOR, L.VALUATION_VALUE = "Auction each", "Vendor each", "Surplus value"
+    L.VALUATION_TOTAL = "Filtered value at known prices (before fees)  %s"
+    L.VALUATION_MISSING = "Unpriced  %d types · %d items (includes hidden surplus)"
+    L.VALUATION_PENDING = "Bag or reservation data is incomplete. Only verified items are shown. Total unavailable."
+    L.VALUATION_EMPTY, L.VALUATION_INVALID = "No matching auctionable items.", "Enter a nonnegative minimum value."
+    L.VALUATION_SEARCH = "Click to search. Matching prices from this market and login only."
+    L.VALUATION_EDIT, L.VALUATION_KEEP = "Right-click to set stock.", "Keep in stock (0 to clear)"
+    L.VALUATION_SAVE, L.VALUATION_CANCEL, L.VALUATION_FAILED = "Save", "Cancel", "Could not save. Check the quantity to keep."
+    L.VALUATION_ELIGIBLE, L.VALUATION_NEED = "Auctionable", "Plans and stock to keep for this item"
+    L.VALUATION_ALLOCATION = "Reserve in bag order across variants. Bound, locked and other ineligible items are skipped."
+    L.VALUATION_SELL, L.VALUATION_DIFF = "Vendor value of surplus", "Difference vs. vendor (before fees)"
+    L.VALUATION_CAUTION = "Prices are estimates. Vendors may refuse items."
     L.CHARACTER_INVENTORY = "Character inventory"
     L.CHARACTER_RECORDS = "Recorded characters"
     L.CHARACTER_RECORDS_HINT = "Turning tracking off keeps your data. Deleting a character record requires confirmation."
@@ -275,15 +346,31 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records. Vendors can still refuse items that lack the \"Not accepted\" warning."
     L.CRAFTING_COSTS = "Show profession crafting costs"
     L.CRAFTING_COSTS_HINT = "Requires auction prices. Show material costs and savings for learned recipes in the crafting window. Green means crafting costs less. Red means buying costs less. Hold Shift for material quantities and prices."
+    L.CRAFT_PLAN_ADD = "Add to List"
+    L.CRAFT_PLAN_HINT = "Set the planned batch count for %s to %d. Adding the same recipe at the same level again keeps your Craft or Buy choice."
+    L.CRAFT_PLAN_UNAVAILABLE = "Select a learned item recipe in your own profession window and wait for its details to load."
+    L.CRAFT_PLAN_MATERIALS = "Requires fixed materials and quantities. Remove any selected optional reagents first."
+    L.CRAFT_PLAN_VARIABLE = "This recipe yields a variable number of items and cannot be added."
+    L.CRAFT_PLAN_COUNT = "Enter a valid number of crafts."
+    L.CRAFT_PLAN_LOADING = "Waiting for the crafted item's name to load."
+    L.CRAFT_PLAN_NO_NAME = "The crafted item's name is unavailable. Reopen the profession window to try again."
+    L.CRAFT_PLAN_COMBAT = "You can add recipes after combat ends."
+    L.CRAFT_PLAN_ADDED = "Shopping list updated for %s. Batch count set to %d."
+    L.CRAFT_PLAN_FAILED = "Could not update the shopping list."
     L.CRAFT_COST = "Crafting cost"
     L.CRAFT_DIFFERENCE = "Crafting savings"
     L.CRAFT_MATERIAL = "  %s × %d"
+    L.CRAFT_SHIFT_HINT = "<Hold Shift to show material details>"
     L.CRAFT_VARIABLE_COST = "Cost to craft %d–%d"
     L.SHOW_AUCTION_SCAN_BUTTON = "Show auction house scan button"
     L.AUCTION_SCAN_BUTTON_HINT = "Show Scan prices at the top right of the Auction Helper tab. Prices still update when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
     L.AUCTION_HELPER = "Auction Helper"
+    L.AUCTION_SHOPPING = "Enable auction house Shopping List"
+    L.AUCTION_SHOPPING_HINT = "Requires auction prices. Track purchases, restock targets and crafting plans for this character. Add materials from your profession window. Turning this off keeps your list and reserves."
+    L.AUCTION_VALUATION = "Enable auction house Bag Valuation"
+    L.AUCTION_VALUATION_HINT = "Requires auction prices. Estimate the value of auctionable items left after reserves. Estimates exclude fees and deposits. Actual sale prices may differ."
     L.AUCTION_SNAPSHOT = "Last scan %s"
-    L.AUCTION_SCAN_ONLY = "Click Scan prices at the top right. To see gear, enable Gear Finder in settings before scanning."
+    L.AUCTION_SCAN_ONLY = "Click Scan prices at the top right to update quotes. Enable Auction Helper pages in settings."
     L.AUCTION_COMBAT = "Auction Helper will be available after combat."
     L.VENDOR_SETTING = "Enable auction house Vendor Deals"
     L.VENDOR_HINT = "Requires auction prices. After a full scan, estimates use matching item and tooltip prices. Vendors may still refuse an item. Test a sale before buying in bulk. Turning this off discards the list and keeps saved prices."
@@ -322,6 +409,31 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_CANCELLED = "Price scan cancelled. Previous records were kept."
     L.FINDER_SETTING = "Enable auction house Gear Finder"
     L.FINDER_HINT = "Requires auction prices. After a full scan, open Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
+    L.SHOP_TITLE = "Shopping List"
+    L.SHOP_ITEMS, L.SHOP_PLANS, L.SHOP_MISSING_ONLY = "Items", "Crafting plans (%d)", "Missing only"
+    L.SHOP_ADD, L.SHOP_TOTAL, L.SHOP_ITEM = "Add item", "Total to buy  %s", "Item"
+    L.SHOP_TARGET, L.SHOP_BAGS, L.SHOP_PENDING, L.SHOP_NEED = "Target", "Bags", "Pending", "Need"
+    L.SHOP_LOWEST, L.SHOP_COST, L.SHOP_DETAILS = "Lowest tier", "To buy", "Details"
+    L.SHOP_REMOVE, L.SHOP_REMOVE_MANUAL = "Remove", "Clear One-time, Keep, Pending and Max each"
+    L.SHOP_ONCE, L.SHOP_KEEP, L.SHOP_LIMIT = "One-time", "Keep", "Max each (gold)"
+    L.SHOP_INPUT, L.SHOP_SAVE, L.SHOP_CLEAR = "Drop item or enter link / ID", "Save", "Clear one-time"
+    L.SHOP_EDIT_HINT = "Enter 0 to clear a quantity. A price of 0 excludes paid listings. Leave it blank for no limit."
+    L.SHOP_PENDING_HINT = "Enter uncollected purchases under Pending. Clear it manually on pickup to avoid double counting."
+    L.SHOP_INVALID = "Check the link or ID, whole quantities and price (up to 4 decimals). New items need a target."
+    L.SHOP_SELECTION, L.SHOP_OLD, L.SHOP_REFERENCE = "Plans %d    #%d  %s", "Reference only", "Last quote %s  %s"
+    L.SHOP_NO_TIERS = "No tiers yet. Save the target, then scan or open the full listings in Buy."
+    L.SHOP_TIERS, L.SHOP_SHORT, L.SHOP_CAPPED = "Tiers as of %s", "Only %d", "In limit %d"
+    L.SHOP_COVERED, L.SHOP_OVER = "%d available for %s", "Over"
+    L.SHOP_EMPTY, L.SHOP_MET = "Drop an item or enter a link / ID, then save a target.", "No missing items."
+    L.SHOP_WAIT = "Waiting for your character or bags. Missing quantities and costs are unknown."
+    L.SHOP_SEARCH, L.SHOP_NAME_WAIT = "Click to search. Check gear suffixes. Counts use item IDs.", "Item name is still loading."
+    L.SHOP_CRAFTS, L.SHOP_OUTPUT, L.SHOP_MODE, L.SHOP_MAKE, L.SHOP_BUY = "Crafts", "Output", "Mode", "Craft", "Buy"
+    L.SHOP_MATERIALS, L.SHOP_PRODUCT, L.SHOP_SWITCH_BUY, L.SHOP_SWITCH_MAKE = "Materials", "Products", "Buy instead", "Craft instead"
+    L.SHOP_REMOVE_PLAN, L.SHOP_PLAN_EMPTY = "Remove plan", "Add a fixed-yield plan in the profession window."
+    L.SHOP_RECIPE, L.SHOP_RANK, L.SHOP_BATCH = "Recipe #%d%s  ·  %s", "  Rank %d", "%d per craft × %d crafts = %d items"
+    L.SHOP_COMPARE = "Batch prices use all tiers before stock or limits. To buy follows your chosen mode and limits."
+    L.SHOP_ORDER = "Bags, pending items and cheap tiers go to Keep and One-time first, then to plans in order."
+    L.SHOP_BAD_CRAFTS, L.SHOP_PART = "Enter a positive whole number of crafts.", "Material %d / %d    %s × %d"
     L.FINDER_TITLE = "Gear Finder"
     L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"
     L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."

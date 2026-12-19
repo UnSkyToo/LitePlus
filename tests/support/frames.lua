@@ -72,4 +72,17 @@ function mock.create(kind, name, parent, template)
 end
 CreateFrame = mock.create
 
+MenuUtil = {}
+function MenuUtil.CreateContextMenu(owner, build)
+    local menu = { owner = owner, rows = {} }
+    function menu:CreateTitle(text) self.rows[#self.rows + 1] = { text = text } end
+    function menu:CreateButton(text, callback)
+        local row = { text = text, callback = callback, SetEnabled = methods.SetEnabled }
+        self.rows[#self.rows + 1] = row
+        return row
+    end
+    mock.menu = menu
+    build(owner, menu)
+end
+
 return mock

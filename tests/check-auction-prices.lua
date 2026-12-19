@@ -106,19 +106,18 @@ GameTooltip = {
 }
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
 ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end }
--- This replay exercises the scan button on an already selected helper tab.
-ns.AuctionHelper = {
-    IsShown = function() return AuctionHouseFrame:IsShown() end,
-    Refresh = function() ns.AuctionPrices.RefreshScanButton() end,
-    GetGearTarget = noop,
-}
 assert(loadfile("Core.lua"))("LitePlus", ns)
 assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(loadfile("Data/VendorRejections.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
+assert(loadfile("Modules/AuctionMarket.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
 assert(loadfile("Modules/CraftingCosts.lua"))("LitePlus", ns)
-ns.AuctionPrices.CreateScanButton(AuctionHouseFrame)
+-- Start with a selected helper tab; exercise the full tab lifecycle below.
+assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+ns.AuctionHelper.IsShown = function() return AuctionHouseFrame:IsShown() end
+ns.AuctionHelper.Refresh = ns.AuctionHelper.RefreshScanButton
+ns.AuctionHelper.CreateScanButton(AuctionHouseFrame)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)
 do
@@ -168,6 +167,9 @@ assert(saved.auctionPrices.lastScanAttempt.status == "complete" and saved.auctio
     "a successful scan retains its outcome independently of the cooldown")
 assert(price(1, "Ore").price == 25, "lowest buyout is divided by stack size; bid-only is skipped")
 assert(price(2, "Sword of the Bear").price == 900 and price(2, "Sword of the Eagle").price == 500, "suffixes stay separate")
+assert(ns.AuctionMarket.GetCurrentPrice(2, "Sword of the Bear").price == 900)
+assert(not ns.AuctionMarket.GetCurrentPrice(2, "Sword of the Tiger") and not ns.AuctionMarket.GetCurrentPrice(2, "Sword"),
+    "bag values cannot fall back to the base ID or a cheaper variant")
 local baseSword, anySuffix = ns.AuctionPrices.GetPrice(2, "Sword")
 assert(baseSword.price == 500 and anySuffix and not price(9, "Empty"), "gear base fallback is explicitly distinguished from an exact match")
 assert(LitePlusAuctionScanButton.text:match("15:00") and not LitePlusAuctionScanButton.enabled, "button cooldown")
@@ -210,6 +212,14 @@ itemResults[2] = { { itemKey = { itemID = 2, itemSuffix = 21 }, quantity = 1, bu
     { itemKey = { itemID = 2, itemSuffix = 21 }, quantity = 1, bidAmount = 1 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", key(2)); advance(0.2)
 assert(price(2, "Sword of the Bear").price == 700, "native item detail updates the actual suffix, not bid-only rows")
+do
+    local records = saved.auctionPrices.markets["1:PvE:Alliance:enUS"].prices
+    assert(records["2:Sword of the Bear"].price == 900, "an unconfirmed tooltip price must not replace the saved quote")
+    names[2] = "Sword"
+    fire("ITEM_DATA_LOAD_RESULT", 2, true)
+    names[2] = nil
+    assert(records["2:Sword of the Bear"].price == 700, "confirmed search prices survive the next close")
+end
 
 replicate = { auction(2, nil, 1, 1, false) }
 start(); fire("REPLICATE_ITEM_LIST_UPDATE")
@@ -684,6 +694,8 @@ assert(price(9100, "Shared armor").price == 80, "a delayed lower quote contribut
 browse = { { itemKey = knownKey, minPrice = 150, totalQuantity = 1 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
 assert(price(9100, "Shared armor").price == 150, "a genuinely newer response can raise the cached price")
+assert(not saved.auctionPrices.markets["1:PvE:Alliance:enUS"].prices["9100:Shared armor"],
+    "a permanently missing base name permits tooltip references only")
 
 -- An old unnamed response may resolve after a more recent full scan.
 itemResults[7] = { { itemKey = key(7), quantity = 1, buyoutAmount = 600 } }
@@ -1614,6 +1626,123 @@ assert(reviewPrices["120010:" .. reviewName] == scannedExact and scannedExact.pr
     "an older delayed item group cannot replace a newer exact full-scan quote")
 C_AuctionHouse.GetItemKeyInfo = originalReviewInfo
 do
+    local id, base, eagle, boar, owl = 120040, "Ring", "Ring of the Eagle", "Ring of the Boar", "Ring of the Owl"
+    local eagleKey, boarKey, late = key(id, 10, 120041), key(id, 10, 120042), key(id, 10, 120043)
+    names[id], names[eagleKey.itemSuffix], names[boarKey.itemSuffix] = base, eagle, boar
+    local function current(name)
+        local quote = ns.AuctionMarket.GetCurrentPrice(id, name)
+        return quote and quote.price
+    end
+    replicate = { auction(id, boar, 1, 1200), auction(id, eagle, 1, 600), auction(id, base, 1, 550) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(current(boar) == 1200 and current(eagle) == 600 and current(base) == 550)
+    local storedPlain = reviewPrices[id .. ":" .. base]
+    assert(storedPlain.price == 550)
+    local stamp = time()
+    local coldKey, fullKey = key(id, 10, 120046), key(id, 10, 120047)
+    names[id], names[coldKey.itemSuffix], names[fullKey.itemSuffix] = nil, base, eagle
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = coldKey, totalQuantity = 1, minPrice = 1 } })
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = fullKey, totalQuantity = 1, minPrice = 650 } })
+    assert(price(id, eagle).price == 650 and current(base) == 550 and current(eagle) == 600,
+        "without a readable base name keep the historical key and the last verified valuations separate")
+    assert(reviewPrices[id .. ":" .. base] == storedPlain and reviewPrices[id .. ":" .. eagle].price == 600)
+    names[id] = base
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    assert(current(base) == 550 and current(boar) == 1200 and current(eagle) == 650,
+        "a late base name confirms a real suffix but must not attach a suffix price to the plain ring")
+    assert(reviewPrices[id .. ":" .. base] == storedPlain and reviewPrices[id .. ":" .. eagle].price == 650)
+    advance(1)
+    names[coldKey.itemSuffix] = owl
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", id)
+    assert(current(base) == 550 and current(names[coldKey.itemSuffix]) == 1)
+    assert(reviewPrices[id .. ":" .. base] == storedPlain and reviewPrices[id .. ":" .. owl].price == 1
+        and reviewPrices[id .. ":" .. owl].updated == stamp)
+    names[id], names[late.itemSuffix] = nil, base
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = fullKey, totalQuantity = 1, minPrice = 86 } })
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = fullKey, totalQuantity = 1, minPrice = 98 } })
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = late, totalQuantity = 1, minPrice = 97 } })
+    assert(price(id, eagle).price == 98 and current(eagle) == 650 and price(id, base).price == 97)
+    close()
+    assert(price(id, eagle).price == 650 and reviewPrices[id .. ":" .. base] == storedPlain)
+    names[id] = base
+    open()
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    assert(current(base) == 550 and current(eagle) == 650 and reviewPrices[id .. ":" .. base] == storedPlain)
+    stamp = time()
+    browse = { { itemKey = late, totalQuantity = 1, minPrice = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(price(id, base).price == 1 and current(base) == 550,
+        "a suffix with only a base name can update the ID reference, never the plain bag valuation")
+    itemResults[id] = {}
+    fire("ITEM_SEARCH_RESULTS_UPDATED", eagleKey)
+    assert(not current(eagle) and current(boar) == 1200 and current(base) == 550 and price(id, eagle).price == 650,
+        "an empty suffix search must invalidate only that valuation and keep its price history")
+    advance(1)
+    names[late.itemSuffix] = owl
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", id)
+    assert(current(owl) == 1 and price(id, owl).updated == stamp and current(base) == 550)
+    itemResults[id] = { { itemKey = eagleKey, quantity = 1, buyoutAmount = 750 } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", eagleKey)
+    assert(current(eagle) == 750 and current(owl) == 1 and current(base) == 550)
+
+    -- A late empty page cannot contradict a newer quote in the same second.
+    fullItems = false
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boarKey)
+    fullItems = true
+    itemResults[id] = {}
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = boarKey, totalQuantity = 1, minPrice = 825 } })
+    fire("ITEM_SEARCH_RESULTS_ADDED", key(id, 10, boarKey.itemSuffix))
+    assert(current(boar) == 825 and current(eagle) == 750 and current(owl) == 1 and current(base) == 550)
+    local previous = price(id, boar)
+    itemResults[id] = { { itemKey = boarKey, quantity = 1, buyoutAmount = 1550 },
+        { itemKey = boarKey, quantity = 1, buyoutAmount = secret } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boarKey)
+    assert(not current(boar) and price(id, boar) == previous and current(eagle) == 750 and current(base) == 550,
+        "unverified prices retire only the affected search scope and never write a partial minimum")
+
+    -- An older response may resolve to the same localized name after an
+    -- empty search. It is still a historical quote, not a current price.
+    local alias = key(id, 10, 120044)
+    itemResults[id] = { { itemKey = alias, quantity = 1, buyoutAmount = 25 } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", alias)
+    assert(current(base) == 550)
+    itemResults[id] = {}
+    fire("ITEM_SEARCH_RESULTS_UPDATED", eagleKey)
+    names[alias.itemSuffix] = eagle
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", id)
+    assert(not current(eagle) and price(id, eagle).price == 25 and current(owl) == 1 and current(base) == 550,
+        "old key metadata must not restore a newer out-of-stock valuation")
+    itemResults[id] = { { itemKey = key(id), quantity = 1, buyoutAmount = 800 } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", boarKey)
+    assert(current(boar) == 800 and not current(eagle) and current(base) == 550,
+        "the specific search key can identify a result with a plain sample key")
+    local link = "item:120040:full"
+    names[link] = eagle
+    local plainName = key(id, 10, 120045)
+    itemResults[id] = { { itemKey = plainName, itemLink = link, quantity = 2, buyoutAmount = 840 } }
+    fire("ITEM_SEARCH_RESULTS_UPDATED", plainName)
+    assert(current(eagle) == 840 and current(base) == 550, "a full link can resolve a base-only suffix key")
+    fire("ITEM_PURCHASED", id)
+    assert(not current(boar) and not current(owl) and not current(base) and price(id, boar).price == 800,
+        "an ID-only purchase must conservatively retire every current variant")
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = boarKey, totalQuantity = 1, minPrice = 920 } })
+    assert(current(boar) == 920 and not current(eagle) and not current(base))
+    itemResults[id] = {}
+    fire("ITEM_SEARCH_RESULTS_UPDATED", plainName)
+    assert(not current(boar) and price(id, boar).price == 920,
+        "an empty search with an unconfirmed suffix cannot prove which variant remains")
+    names[id] = secret
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED", { { itemKey = boarKey, totalQuantity = 1, minPrice = 50 } })
+    assert(price(id, boar).price == 50 and not current(boar))
+    ns.AuctionPrices.SetEnabled(false)
+    ns.AuctionPrices.SetEnabled(true)
+    assert(price(id, boar).price == 920 and not current(boar))
+    names[id] = base
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    assert(reviewPrices[id .. ":" .. base] == storedPlain and storedPlain.price == 550 and price(id, boar).price == 920)
+    realPrint("PASS: unresolved suffix, delayed name, scoped empty searches and ID-wide purchase")
+end
+do
     local market = saved.auctionPrices.markets["1:PvE:Alliance:enUS"]
     local last, previous = market.lastScan, price(1, "Ore")
     local getCount = C_AuctionHouse.GetNumReplicateItems
@@ -1864,6 +1993,10 @@ do
     assert(price(1,"Ore")==good and price(3,"Other").price==47 and data.nextScanAt==0)
     names[88002]="Armor of the Owl"
     fire("ITEM_KEY_ITEM_INFO_RECEIVED",88001)
+    assert(price(88001,names[88002]).price==91 and records["88001:Armor of the Owl"].price==33)
+    names[88001]="Armor"
+    fire("ITEM_DATA_LOAD_RESULT",88001,true)
+    names[88001]=nil
     assert(records["88001"].price==91 and records["88001:Armor of the Owl"].price==91)
     realPrint("PASS: untracked scan preserves same-second browse and deferred variants")
 
