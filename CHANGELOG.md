@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added **Unified bank** under **Bags and bank**, enabled by default. The personal bank now has a movable window matching the unified backpack, with folding profession and ammunition sections. It uses Blizzard's search, sorting, purchase confirmation and bag slots. Changes to the setting apply on the next visit outside combat.
+- The unified bank shows a lock for every unpurchased bag slot. Click any lock to buy the next slot at the price shown beside the row.
 - Reduced duplicate updates in the unified backpack and bank. When the backpack layout stays the same, routine item changes refresh only the affected bags. Bank-only item changes skip the backpack.
 - Fixed occupied backpack slots appearing empty while item details loaded. Bank icons regain their normal brightness when a cooldown ends or the item changes.
 - Delayed bank purchases and bag capacity changes now load in the same window. Fixed bank slots staying hidden when a layout check coincided with the last retry.

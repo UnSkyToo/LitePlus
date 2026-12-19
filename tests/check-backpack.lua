@@ -382,7 +382,7 @@ function CreateFrame(kind, name, parent, template)
             frame.scripts[event] = frame[event]
         end
         frame.scripts.OnDragStart,frame.scripts.OnReceiveDrag = frame.Pickup,frame.OnClickInternal
-    elseif template == "BankPanelPurchaseButtonScriptTemplate,UIPanelButtonTemplate" then
+    elseif template == "BankPanelPurchaseButtonScriptTemplate" then
         Mixin(frame,BankPanelPurchaseTabButtonMixin)
         frame.scripts.OnClick = frame.OnClick
     elseif template == "CamelotBankItemButtonTemplate" then
@@ -1649,7 +1649,7 @@ local function checkBank()
     loadRange("BankPanelItemButtonMixin = {};", "BankPanelMixin = CreateFromMixins", bankSource)
     local panelEvents = assert(bankSource:match("local BankPanelEvents = %b{}"))
     local panelShow = assert(bankSource:find("function BankPanelMixin:OnShow()",1,true))
-    loadRange("local BankPanelEvents =", "function BankPanelMixin:CloseAllBankPopups()",
+    loadRange("local BankPanelEvents =", "function BankPanelMixin:HideAllPrompts()",
         panelEvents .. "\n" .. bankSource:sub(panelShow))
     loadRange("function BankPanelMixin:OnEvent(event,", "function BankPanelMixin:GetTabData(", bankSource)
     loadRange("function BankPanelMixin:GenerateAndPlaceOnePageOfItemButtons", "BankPanelPromptMixin =", bankSource)
@@ -1680,7 +1680,11 @@ local function checkBank()
     for k,v in pairs(BankFrameMixin) do bank[k] = v end
     for k,v in pairs(BankPanelMixin) do panel[k] = v end
     -- Run the native registrations, including search, locks, money and tab changes.
-    panel.TabSettingsMenu, panel.CloseAllBankPopups = { Hide = noop }, noop
+    panel.TabSettingsMenu = { Hide = noop }
+    local popup
+    BankCleanUpConfirmationPopup = {}
+    function StaticPopup_Hide(target) if popup==target then popup=nil end end
+    StaticPopupSpecial_Hide = StaticPopup_Hide
     panel.bankType = Enum.BankType.Character -- the default tab selected on load
     local generations = 0
     hooksecurefunc(panel,"GenerateItemSlotsForSelectedTab",function() generations=generations+1 end)
@@ -1737,6 +1741,13 @@ local function checkBank()
     bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
     local paid,closed,purchased,partial,canUse = 0,0,0,false,true
     local offer, deferClose
+    local maxTabs=9
+    function MoneyFrame_SetType(frame,kind)
+        assert(frame.template=="SmallMoneyFrameTemplate" and kind=="STATIC")
+        frame.moneyType=kind
+    end
+    function MoneyFrame_Update(frame,amount) frame.amount=amount end
+    function SetMoneyFrameColorByFrame(frame,color) frame.moneyColor=color end
     local function ids()
         local result = {}
         for i=1,purchased do result[i] = i+5 end
@@ -1747,7 +1758,7 @@ local function checkBank()
         CanViewBank = function(kind) return bank:IsShown() and kind == 0 end,
         CanUseBank = function(kind) return canUse and C_Bank.CanViewBank(kind) end,
         ShouldUsePlayerBagsInBank = function() return true end,
-        FetchMaxNumBankTabs = function() return 9 end,
+        FetchMaxNumBankTabs = function() return maxTabs end,
         FetchPurchasedBankTabIDs = function() return partial and {6} or ids() end,
         FetchNumPurchasedBankTabs = function() return purchased end,
         FetchPurchasedBankTabData = function()
@@ -1842,13 +1853,33 @@ local function checkBank()
     visit()
     local view = assert(LitePlusBank)
     assertUnified()
-    assert(not view.Purchase:IsVisible())
+    local row,price=view.Sockets,view.Sockets.Price
+    local function checkSockets(owned,limit,enabled)
+        assert(not row[1],"built-in storage has no bag socket")
+        for i=2,9 do
+            local socket=row[i]
+            assert(socket:IsVisible()==(i<=limit))
+            if i<=owned then
+                assert(socket.mouseEnabled and not socket.DisabledOverlay:IsShown())
+                assert(not socket.Purchase or not socket.Purchase:IsShown())
+            elseif i<=limit then
+                local lock=socket.Purchase
+                assert(socket.DisabledOverlay:IsVisible() and not socket.mouseEnabled)
+                assert(lock:IsVisible() and lock.enabled==enabled and lock:GetAttribute("overrideBankType")==0)
+                assert(not lock:GetScript("OnDragStart") and not lock:GetScript("OnReceiveDrag"))
+            end
+        end
+    end
+    checkSockets(1,9,false)
+    assert(not price:IsVisible())
     offer={tabCost=1000,canAfford=true}
     fire("BANK_TABS_CHANGED",0);tick()
     C_Container.GetContainerItemInfo=getItem
     assert(initialReads==48, "late purchase data must not redraw the bank slots")
     assert(#view.layoutButtons==48 and view.width==window.width and panel.width==480 and bank.width==480)
-    assert(window:IsShown() and view.Purchase:IsVisible() and view.Search:IsVisible())
+    checkSockets(1,9,true)
+    assert(window:IsShown() and price:IsVisible() and view.Search:IsVisible())
+    assert(price.moneyType=="STATIC" and price.amount==1000 and price.moneyColor=="white")
     assert(view.SortButton.Icon.atlas==window.SortButton.Icon.atlas and view.Money.text==window.Money.text)
     input(potion,"OnClick","RightButton")
     assert(logs[#logs][1]=="bank" and logs[#logs][2]==0,"backpack transfers target the personal bank")
@@ -1862,13 +1893,10 @@ local function checkBank()
         end
     end
     assert(db.bank.position.x==90 and db.bank.position.y==42 and db.backpackPreview.position==backpackPosition)
-    local confirm, sorted, popup = true, 0
+    local confirm, sorted = true, 0
     local dialog = { MoneyFrame={} }
-    BankCleanUpConfirmationPopup = {}
     function GetCVarBool(name) assert(name=="bankConfirmTabCleanUp");return confirm end
     function StaticPopupSpecial_Show(frame) assert(hardware);popup=frame end
-    function MoneyFrame_Update(frame,amount) frame.amount=amount end
-    function StaticPopup_Hide(name) if popup==name then popup=nil end end
     function StaticPopup_Show(name,_,_,args)
         assert(hardware and args.bankType==Enum.BankType.Character)
         popup=name
@@ -1883,38 +1911,58 @@ local function checkBank()
     confirm=false
     input(view.SortButton,"OnClick","LeftButton")
     assert(sorted==1)
-    input(view.Purchase,"OnClick","LeftButton")
-    assert(popup=="CONFIRM_BUY_BANK_TAB" and dialog.MoneyFrame.amount==1000 and paid==1)
-    print("PASS: native bank sorting respects confirmation preference, paid socket opens Blizzard's purchase dialog")
+    for i=2,9 do
+        local lock=row[i].Purchase
+        input(lock,"OnEnter")
+        assert(GameTooltip.text==ns.L.BANK_BUY_NEXT)
+        input(lock,"OnLeave")
+        popup=nil
+        input(lock,"OnClick","LeftButton")
+        assert(popup=="CONFIRM_BUY_BANK_TAB" and dialog.MoneyFrame.amount==1000 and paid==1)
+    end
+    print("PASS: native bank sorting and all eight locks use Blizzard's confirmation controls")
     do
-        local price=view.Purchase.Price
-        function price:SetTextColor(_,green) self.green=green end
         offer={tabCost=10000,canAfford=false}
         fire("BANK_TABS_CHANGED",Enum.BankType.Account);tick()
-        assert(popup and price.text=="1000")
+        assert(popup and price.amount==1000)
         fire("BANK_TABS_CHANGED",0);tick()
-        assert(not popup and price.text=="10000" and price.green<1)
-        input(view.Purchase,"OnClick","LeftButton")
+        assert(not popup and price.amount==10000 and price.moneyColor=="red")
+        input(row[9].Purchase,"OnClick","LeftButton")
         assert(dialog.MoneyFrame.amount==10000 and paid==1)
         combat=true;fire("PLAYER_REGEN_DISABLED")
         offer.canAfford=true;fire("PLAYER_MONEY");tick()
-        assert(not view.Purchase.enabled and price.green==1)
+        checkSockets(1,9,false)
+        assert(price.moneyColor=="white")
         offer.canAfford=false
         combat=false;fire("PLAYER_REGEN_ENABLED");tick()
-        assert(view.Purchase.enabled and price.green<1)
+        checkSockets(1,9,true)
+        assert(price.moneyColor=="red")
         offer.tabCost=secret;fire("BANK_TABS_CHANGED",0);tick()
-        assert(not view.Purchase:IsVisible() and not popup)
+        checkSockets(1,9,false)
+        assert(not price:IsVisible() and not popup)
         offer={tabCost=1000,canAfford=secret}
         fire("BANK_TABS_CHANGED",0);tick()
-        assert(not view.Purchase:IsVisible())
+        assert(not price:IsVisible())
         offer={tabCost=1000,canAfford=true}
+        maxTabs=secret;fire("BANK_TABS_CHANGED",0);tick()
+        checkSockets(1,1,false)
+        assert(not price:IsVisible())
+        maxTabs=5;fire("BANK_TABS_CHANGED",0);tick()
+        checkSockets(1,5,true)
+        maxTabs=9
         fire("BANK_TABS_CHANGED",0);tick()
-        assert(view.Purchase:IsVisible() and price.text=="1000")
-        input(view.Purchase,"OnClick","LeftButton")
+        assert(price:IsVisible() and price.amount==1000)
+        input(row[2].Purchase,"OnClick","LeftButton")
         canUse=false;fire("BANK_TABS_CHANGED",0);tick()
-        assert(not popup and not view.Purchase:IsVisible())
+        assert(not popup and not price:IsVisible())
         canUse=true;fire("BANK_TABS_CHANGED",0);tick()
-        assert(view.Purchase:IsVisible())
+        assert(price:IsVisible())
+        input(row[9].Purchase,"OnClick","LeftButton")
+        assert(popup=="CONFIRM_BUY_BANK_TAB" and paid==1)
+        purchased,offer.tabCost=2,1500
+        fire("BANK_TABS_CHANGED",0);tick()
+        checkSockets(2,9,true)
+        assert(not popup and price.amount==1500 and #view.layoutButtons==48)
         print("PASS: price, affordability and native confirmation track late bank offers without a layout change")
     end
     local beforeReplacement=closed
@@ -1936,6 +1984,7 @@ local function checkBank()
     db.bank.collapsed[6]=true
     data[11][16]=bankItem(888,7)
     fire("BANK_TABS_CHANGED",0);tick()
+    checkSockets(6,9,true)
     assertUnified()
     assert(#view.layoutButtons==80 and not view.buttons[8][1].isInitialized)
     cursor=bankItem(200)
@@ -2027,11 +2076,12 @@ local function checkBank()
     for i=2,9 do equip(i,20,0) end
     fire("BANK_TABS_CHANGED",0);tick()
     assertUnified()
-    assert(not view.Purchase:IsVisible() and view.Sockets[9]:IsVisible())
+    checkSockets(9,9,false)
+    assert(not price:IsVisible() and view.Sockets[9]:IsVisible())
     local fetchNext=C_Bank.FetchNextPurchasableBankTabData
     C_Bank.FetchNextPurchasableBankTabData=function() return offer end
     fire("PLAYER_MONEY");tick()
-    assert(not view.Purchase:IsVisible(),"ignore a stale offer when all sockets are purchased")
+    assert(not price:IsVisible(),"ignore a stale offer when all sockets are purchased")
     C_Bank.FetchNextPurchasableBankTabData=fetchNext
     assert(view.height<UIParent.height and not view.ScrollBar:IsVisible())
     UIParent.height=800;fire("DISPLAY_SIZE_CHANGED");tick()
@@ -2263,8 +2313,12 @@ local function checkBank()
     bagTypes[bagID]=bagType
     fire("ITEM_DATA_LOAD_RESULT",bagID,true);tick()
     assert(view.buttons[7][20]:IsVisible())
+    confirm=true
+    input(view.SortButton,"OnClick","LeftButton")
+    assert(popup==BankCleanUpConfirmationPopup)
     sizes[7]=0;fire("PLAYERBANKSLOTS_CHANGED",2);tick()
     assertWaiting()
+    assert(not popup, "waiting for bank capacity must dismiss the sort confirmation")
     sizes[7]=20;clock.advance(0.5);tick()
     assert(view.buttons[7][20]:IsVisible())
     partial=true;fire("PLAYERBANKSLOTS_CHANGED",9);tick()

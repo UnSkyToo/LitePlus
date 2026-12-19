@@ -66,6 +66,8 @@ With a 208-slot unified bank, opening and changing bags must generate no native 
 
 The replay runs the panel manager's doublewide calendar placement at a width of 1280. A forced replacement and a normal dismissal must close the bank only once and preserve manually opened bags, even with a delayed close event. Late price and affordability changes must update the purchase control without redrawing slots. A confirmation showing an outdated price must close.
 
+With only the built-in bank space unlocked, all eight locks open the same native confirmation for the next slot. The replay checks that combat and unreadable prices disable purchases, a changed limit updates the lock count, and a newly purchased socket accepts a bag. A full bank hides the price even if the client still reports an offer.
+
 Both grids hide occupied slots with incomplete container records, including after an asynchronous load. Only incomplete slots are retried. Later slots get their own retry attempts. Closing the window stops the timer and cancels pending item callbacks.
 
 The bank replay fires a layout change just before the final retry and runs the timer before the frame update. The deferred slot must still get its eighth read. Late purchases and unreadable capacities must hide stale controls and recover in the same window. The replay then deposits and withdraws an item from a newly loaded slot.

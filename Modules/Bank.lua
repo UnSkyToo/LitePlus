@@ -173,9 +173,8 @@ local function updateItems(all)
     end
 end
 
-local function nextOffer()
-    local limit = C_Bank.FetchMaxNumBankTabs(CHARACTER)
-    if issecretvalue(limit) or not limit or #window.bags >= limit then return end
+local function nextOffer(limit)
+    if #window.bags >= limit then return end
     local nextTab = C_Bank.FetchNextPurchasableBankTabData(CHARACTER)
     if issecretvalue(nextTab) or not nextTab or not canaccesstable(nextTab) then return end
     local cost, affordable = nextTab.tabCost, nextTab.canAfford
@@ -185,17 +184,42 @@ local function nextOffer()
 end
 
 local function updatePrice()
-    local purchase = window.Purchase
-    local cost, affordable = nextOffer()
+    local row = window.Sockets
+    local limit = C_Bank.FetchMaxNumBankTabs(CHARACTER)
+    if issecretvalue(limit) or type(limit) ~= "number" then limit = 0 end
+    local cost, affordable = nextOffer(limit)
+    local enabled = cost ~= nil and not InCombatLockdown()
+    for i = 2, LAST - FIRST + 1 do
+        local socket = row[i]
+        if socket.Purchase and socket.Purchase:IsShown() then
+            socket:SetShown(i <= limit)
+            socket.Purchase:SetEnabled(enabled and i <= limit)
+        end
+    end
+
+    local price = row.Price
     -- Blizzard's confirmation reads the price only when the dialog opens.
-    if purchase.cost and purchase.cost ~= cost then StaticPopup_Hide("CONFIRM_BUY_BANK_TAB") end
-    purchase.cost = cost
-    if not cost then purchase:Hide(); return end
-    purchase.Price:SetText(MoneyFormatterUtil.FormatMoney(cost, MoneyFormatterPresets.CompactWithZero))
-    local tint = affordable and 1 or 0.2
-    purchase.Price:SetTextColor(1, tint, tint)
-    purchase:SetEnabled(not InCombatLockdown())
-    purchase:Show()
+    if price.cost ~= cost then
+        if price.cost then StaticPopup_Hide("CONFIRM_BUY_BANK_TAB") end
+        price.cost = cost
+        if cost then MoneyFrame_Update(price, cost) end
+    end
+    if not cost then price:Hide(); return end
+    SetMoneyFrameColorByFrame(price, affordable and "white" or "red")
+    price:Show()
+end
+
+-- Keep the native lock art, but route clicks to Blizzard's purchase dialog.
+-- All locks buy the next slot. Only owned sockets accept bag drops.
+local function createPurchaseButton(socket)
+    local button = CreateFrame("Button", nil, socket, "BankPanelPurchaseButtonScriptTemplate")
+    button:SetAllPoints()
+    button:SetAttribute("overrideBankType", CHARACTER)
+    button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
+    button:SetScript("OnEnter", function() socket:OnEnter() end)
+    button:SetScript("OnLeave", function() socket:OnLeave() end)
+    button:SetScript("OnHide", function() hideSlot(socket) end)
+    return button
 end
 
 local function updateSockets()
@@ -204,21 +228,26 @@ local function updateSockets()
     for i = 2, LAST - FIRST + 1 do
         local socket = row[i]
         local bag = FIRST + i - 1
-        if window.snapshot[bag] then
-            if not socket then
-                socket = CreateFrame("ItemButton", nil, row, "BankItemButtonBagTemplate")
-                socket:SetScale(1)
-                socket:SetSize(32, 32)
-                socket:SetPoint("LEFT", (i - 2) * 37, 0)
-                socket.bankType, socket.bagSlotID = CHARACTER, i
-                socket.tooltipText = BANK_BAG
-                socket:HookScript("OnHide", hideSlot)
-                row[i] = socket
-            end
+        if not socket then
+            socket = CreateFrame("ItemButton", nil, row, "BankItemButtonBagTemplate")
+            socket:SetScale(1)
+            socket:SetSize(32, 32)
+            socket:SetPoint("LEFT", (i - 2) * 37, 0)
+            socket.bankType, socket.bagSlotID = CHARACTER, i
+            socket:HookScript("OnHide", hideSlot)
+            row[i] = socket
+        end
+        local owned = window.snapshot[bag] ~= nil
+        socket:EnableMouse(owned)
+        socket.DisabledOverlay:SetShown(not owned)
+        socket.tooltipText = owned and BANK_BAG or L.BANK_BUY_NEXT
+        if owned then
+            if socket.Purchase then socket.Purchase:Hide() end
             socket:SetItemLocation(ns.GetBankBagLocation(bag))
             socket:Show()
-        elseif socket then
-            socket:Hide()
+        else
+            socket.Purchase = socket.Purchase or createPurchaseButton(socket)
+            socket.Purchase:Show()
         end
     end
 end
@@ -241,19 +270,21 @@ local function createWindow()
     -- The native socket template delegates highlighting and bag changes to its parent.
     row.BankPanel = window
     function window:ToggleButtonGlowForItemsOfBankBag(bag, show)
-        if show then grid.Highlight(self, bag)
+        if show and self.snapshot[bag] then grid.Highlight(self, bag)
         elseif self.highlightedBag == bag then grid.Highlight(self) end
     end
     row.RefreshAll = function() queueLayout() end
 
-    local purchase = CreateFrame("Button", nil, row, "BankPanelPurchaseButtonScriptTemplate,UIPanelButtonTemplate")
-    window.Purchase = purchase
-    purchase:SetAttribute("overrideBankType", CHARACTER)
-    purchase:SetPoint("RIGHT")
-    purchase:SetSize(112, 22)
-    purchase:SetText(BANKSLOTPURCHASE)
-    purchase.Price = purchase:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    purchase.Price:SetPoint("RIGHT", purchase, "LEFT", -8, 0)
+    local price = CreateFrame("Frame", nil, row, "SmallMoneyFrameTemplate")
+    row.Price = price
+    -- The bank already handles money changes. This frame only displays a static cost.
+    price:UnregisterAllEvents()
+    MoneyFrame_SetType(price, "STATIC")
+    price:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+    local label = price:CreateFontString(nil, "ARTWORK", "GameFontNormalMed3")
+    label:SetText(COSTS_LABEL)
+    label:SetPoint("RIGHT", price, "LEFT", -8, 0)
+    price:Hide()
 
     window:SetScript("OnHide", function(self)
         grid.StopMoving(self)
@@ -263,8 +294,8 @@ end
 
 local function showWaiting()
     if window.Loading:IsShown() then return end
-    if open then StaticPopup_Hide("CONFIRM_BUY_BANK_TAB") end
-    window.Purchase.cost = nil
+    if open then bank.BankPanel:CloseAllBankPopups() end
+    window.Sockets.Price.cost = nil
     ready = false
     grid.Highlight(window)
     wipe(visible)
@@ -444,7 +475,7 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
         grid.StopMoving(window)
         grid.EnableSections(window, false)
         window.SortButton:SetEnabled(false)
-        window.Purchase:SetEnabled(false)
+        if ready then updatePrice() end
     elseif event == "PLAYER_MONEY" then
         grid.UpdateMoney(window)
         if ready then updatePrice() end

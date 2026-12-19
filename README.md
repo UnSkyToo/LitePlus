@@ -93,7 +93,9 @@ The setting is on by default under **Settings → AddOns → LitePlus → Bags a
 
 The built-in bank space and ordinary bags share the top grid. Profession and ammunition bags of the same type share a section below it. Use the bottom icons to fold or expand sections outside combat. The bank remembers these choices separately from your backpack. Hover over a bank bag to highlight its slots, or over a section icon to highlight the group. Dropping an item between slots outside combat checks matching specialized bags first, including folded ones.
 
-Right-click to transfer items, drag between slots or Shift-click to split a stack. The broom follows Blizzard's bank sorting confirmation preference. The bottom row shows purchased bag sockets and the cost of the next one. Confirm the purchase in Blizzard's dialog, then equip a bag in the new socket to add space.
+Right-click to transfer items, drag between slots or Shift-click to split a stack. The broom follows Blizzard's bank sorting confirmation preference.
+
+The bottom row shows every bank bag socket. Each lock represents one unpurchased socket. Click any lock outside combat to buy the next socket in order. The price appears on the right in red if you lack the funds. Confirm the purchase in Blizzard's dialog, then drag a bag into the unlocked socket to add space. The price disappears when all sockets are unlocked.
 
 While bank capacity or bag types are loading, the window shows a waiting message. Individual slots with incomplete item data stay hidden until they can be read. If the layout changes in combat, the grid returns after combat. Reopen the bank if the data remains unavailable.
 
