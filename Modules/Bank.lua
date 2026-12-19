@@ -311,7 +311,15 @@ local function showWaiting()
     end
 end
 
+-- Blizzard buys the next slot at acceptance time, even if its price hasn't changed.
+local function checkPurchaseTarget(purchased)
+    if ready and (issecretvalue(purchased) or purchased ~= #window.bags) then
+        StaticPopup_Hide("CONFIRM_BUY_BANK_TAB")
+    end
+end
+
 local function arrange(bags, state)
+    checkPurchaseTarget(#bags)
     stopRetry()
     window.Loading:Hide()
     window.ScrollBox:Show()
@@ -472,6 +480,7 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
     elseif not open then
         if event == "BANK_TABS_CHANGED" then checkFirstTab() end
     elseif event == "PLAYER_REGEN_DISABLED" then
+        StaticPopup_Hide("CONFIRM_BUY_BANK_TAB")
         grid.StopMoving(window)
         grid.EnableSections(window, false)
         window.SortButton:SetEnabled(false)
@@ -509,7 +518,12 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
         if ready then BankPanelMixin.UpdateSearchResults(window) end
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         queueLayout(true)
-    elseif event ~= "BANK_TABS_CHANGED" or (not issecretvalue(bag) and bag == CHARACTER) then
+    elseif event == "BANK_TABS_CHANGED" then
+        if issecretvalue(bag) or bag ~= CHARACTER then return end
+        -- Invalidate before the next frame. Recheck in arrange if the data arrived late.
+        checkPurchaseTarget(C_Bank.FetchNumPurchasedBankTabs(CHARACTER))
+        queueLayout()
+    elseif event == "BAG_CONTAINER_UPDATE" then
         queueLayout()
     end
 end)

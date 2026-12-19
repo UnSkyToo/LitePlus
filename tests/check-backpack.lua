@@ -1642,6 +1642,8 @@ local function checkBank()
     local bankSource = readSource(path .. "Mainline/BankFrameTemplates.lua")
     local camelot = readSource(path .. "Camelot/BankFrame.lua")
     loadRange('StaticPopupDialogs["CONFIRM_BUY_BANK_TAB"] = {', "bankFrameWidthOverride =", camelot)
+    loadRange("function StaticPopup_OnClick(dialog, index)", "local function CallOnButton(",
+        readSource("Blizzard_StaticPopup/StaticPopup.lua"))
     local xml = readSource(path .. "Camelot/BankFrame.xml")
     assert(xml:find('value="CamelotBankItemButtonTemplate"', 1, true))
     BankFrameBaseMixin, BankFrameMixin, BankPanelMixin = {}, {}, {}
@@ -1682,9 +1684,13 @@ local function checkBank()
     -- Run the native registrations, including search, locks, money and tab changes.
     panel.TabSettingsMenu = { Hide = noop }
     local popup
+    local dialog = CreateFrame("Frame",nil,UIParent)
+    dialog:Hide()
+    dialog.MoneyFrame = {}
+    dialog:SetScript("OnClick",StaticPopup_OnClick)
     BankCleanUpConfirmationPopup = {}
-    function StaticPopup_Hide(target) if popup==target then popup=nil end end
-    StaticPopupSpecial_Hide = StaticPopup_Hide
+    function StaticPopup_Hide(target) if dialog.which==target then dialog:Hide() end end
+    function StaticPopupSpecial_Hide(target) if popup==target then popup=nil end end
     panel.bankType = Enum.BankType.Character -- the default tab selected on load
     local generations = 0
     hooksecurefunc(panel,"GenerateItemSlotsForSelectedTab",function() generations=generations+1 end)
@@ -1739,7 +1745,7 @@ local function checkBank()
     panel.itemButtonPool = pool(panel,"CamelotBankItemButtonTemplate")
     bank.bankPageTabPool = pool(bank,"BankPageTabTemplate")
     bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
-    local paid,closed,purchased,partial,canUse = 0,0,0,false,true
+    local free,paid,closed,purchased,partial,canUse = 0,0,0,0,false,true
     local offer, deferClose
     local maxTabs=9
     function MoneyFrame_SetType(frame,kind)
@@ -1770,8 +1776,10 @@ local function checkBank()
             if purchased==0 then return {tabCost=0,canAfford=true} end
             if purchased<9 then return offer end
         end,
-        PurchaseBankTab = function()
-            assert(purchased == 0, "paid bank slots require user confirmation")
+        PurchaseBankTab = function(kind)
+            assert(kind==Enum.BankType.Character)
+            if purchased==0 then free=free+1;return end
+            assert(hardware,"paid bank slots require user confirmation")
             paid = paid+1
         end,
         CloseBankFrame = function()
@@ -1840,7 +1848,7 @@ local function checkBank()
     assert(setting.get() and db.bank.enabled == true, "missing bank preference defaults to enabled")
     ns.Backpack.SetEnabled(true);tick()
     visit()
-    assert(paid==1 and window:IsShown() and not LitePlusBank, "first free tab stays with Blizzard")
+    assert(free==1 and paid==0 and window:IsShown() and not LitePlusBank, "first free tab stays with Blizzard")
     purchased,sizes[6] = 1,48
     fire("BANK_TABS_CHANGED",0);tick()
     assertNative(48,1)
@@ -1894,13 +1902,18 @@ local function checkBank()
     end
     assert(db.bank.position.x==90 and db.bank.position.y==42 and db.backpackPreview.position==backpackPosition)
     local confirm, sorted = true, 0
-    local dialog = { MoneyFrame={} }
     function GetCVarBool(name) assert(name=="bankConfirmTabCleanUp");return confirm end
     function StaticPopupSpecial_Show(frame) assert(hardware);popup=frame end
     function StaticPopup_Show(name,_,_,args)
         assert(hardware and args.bankType==Enum.BankType.Character)
-        popup=name
+        dialog.which,dialog.data=name,args
+        dialog:Show()
         StaticPopupDialogs[name].OnShow(dialog,args)
+    end
+    local function checkDismissed(reason)
+        local before=paid
+        input(dialog,"OnClick",1)
+        assert(not dialog:IsShown() and paid==before,reason)
     end
     function C_Container.SortBank(kind)
         assert(hardware and kind==Enum.BankType.Character)
@@ -1908,6 +1921,10 @@ local function checkBank()
     end
     input(view.SortButton,"OnClick","LeftButton")
     assert(popup==BankCleanUpConfirmationPopup and sorted==0)
+    combat=true;fire("PLAYER_REGEN_DISABLED")
+    combat=false;fire("PLAYER_REGEN_ENABLED");tick()
+    assert(popup==BankCleanUpConfirmationPopup,"combat must leave the separate sorting prompt alone")
+    StaticPopupSpecial_Hide(popup)
     confirm=false
     input(view.SortButton,"OnClick","LeftButton")
     assert(sorted==1)
@@ -1916,30 +1933,37 @@ local function checkBank()
         input(lock,"OnEnter")
         assert(GameTooltip.text==ns.L.BANK_BUY_NEXT)
         input(lock,"OnLeave")
-        popup=nil
         input(lock,"OnClick","LeftButton")
-        assert(popup=="CONFIRM_BUY_BANK_TAB" and dialog.MoneyFrame.amount==1000 and paid==1)
+        assert(dialog:IsShown() and dialog.which=="CONFIRM_BUY_BANK_TAB" and dialog.MoneyFrame.amount==1000 and paid==0)
+        if i<9 then
+            input(dialog,"OnClick",2)
+            assert(not dialog:IsShown() and paid==0,"cancel must not buy a slot")
+        end
     end
     print("PASS: native bank sorting and all eight locks use Blizzard's confirmation controls")
     do
         offer={tabCost=10000,canAfford=false}
         fire("BANK_TABS_CHANGED",Enum.BankType.Account);tick()
-        assert(popup and price.amount==1000)
+        assert(dialog:IsShown() and price.amount==1000)
         fire("BANK_TABS_CHANGED",0);tick()
-        assert(not popup and price.amount==10000 and price.moneyColor=="red")
+        checkDismissed("price changed")
+        assert(price.amount==10000 and price.moneyColor=="red")
         input(row[9].Purchase,"OnClick","LeftButton")
-        assert(dialog.MoneyFrame.amount==10000 and paid==1)
+        assert(dialog:IsShown() and dialog.MoneyFrame.amount==10000 and paid==0)
         combat=true;fire("PLAYER_REGEN_DISABLED")
+        checkDismissed("combat must invalidate an open purchase confirmation immediately")
         offer.canAfford=true;fire("PLAYER_MONEY");tick()
         checkSockets(1,9,false)
         assert(price.moneyColor=="white")
         offer.canAfford=false
         combat=false;fire("PLAYER_REGEN_ENABLED");tick()
         checkSockets(1,9,true)
-        assert(price.moneyColor=="red")
+        assert(price.moneyColor=="red" and not dialog:IsShown())
+        input(row[2].Purchase,"OnClick","LeftButton")
         offer.tabCost=secret;fire("BANK_TABS_CHANGED",0);tick()
         checkSockets(1,9,false)
-        assert(not price:IsVisible() and not popup)
+        assert(not price:IsVisible())
+        checkDismissed("unreadable price")
         offer={tabCost=1000,canAfford=secret}
         fire("BANK_TABS_CHANGED",0);tick()
         assert(not price:IsVisible())
@@ -1954,26 +1978,48 @@ local function checkBank()
         assert(price:IsVisible() and price.amount==1000)
         input(row[2].Purchase,"OnClick","LeftButton")
         canUse=false;fire("BANK_TABS_CHANGED",0);tick()
-        assert(not popup and not price:IsVisible())
+        assert(not price:IsVisible())
+        checkDismissed("bank data unavailable")
         canUse=true;fire("BANK_TABS_CHANGED",0);tick()
         assert(price:IsVisible())
         input(row[9].Purchase,"OnClick","LeftButton")
-        assert(popup=="CONFIRM_BUY_BANK_TAB" and paid==1)
-        purchased,offer.tabCost=2,1500
-        fire("BANK_TABS_CHANGED",0);tick()
+        fire("BANK_TABS_CHANGED",0);fire("PLAYER_MONEY");tick()
+        assert(dialog:IsShown() and paid==0,"same slot and price preserve the pending confirmation")
+        input(dialog,"OnClick",1)
+        assert(not dialog:IsShown() and paid==1)
+        -- The first purchase is in flight. A second dialog refers to the same slot.
+        input(row[2].Purchase,"OnClick","LeftButton")
+        assert(dialog:IsShown() and dialog.MoneyFrame.amount==1000)
+        purchased=2
+        fire("BANK_TABS_CHANGED",0)
+        checkDismissed("the old slot cannot be confirmed before the layout update")
+        tick()
         checkSockets(2,9,true)
-        assert(not popup and price.amount==1500 and #view.layoutButtons==48)
+        assert(price.amount==1000 and #view.layoutButtons==48)
+        -- The count may also become readable only after the notification.
+        input(row[9].Purchase,"OnClick","LeftButton")
+        fire("BANK_TABS_CHANGED",0)
+        assert(dialog:IsShown())
+        purchased=3;tick()
+        checkDismissed("a late slot change at the same price needs a fresh confirmation")
+        checkSockets(3,9,true)
+        offer.tabCost=1500;fire("BANK_TABS_CHANGED",0);tick()
+        assert(price.amount==1500 and paid==1)
+        print("PASS: native bank acceptance runs once, stale same-price and combat confirmations cannot purchase")
         print("PASS: price, affordability and native confirmation track late bank offers without a layout change")
     end
     local beforeReplacement=closed
+    input(row[9].Purchase,"OnClick","LeftButton")
+    assert(dialog:IsShown())
     deferClose=true
     replaceBankWithCalendar(bank);tick()
+    checkDismissed("closing the bank")
     assert(not view:IsVisible() and not window:IsShown() and closed==beforeReplacement+1)
     fire("BAG_UPDATE",6);tick()
     assert(not view:IsVisible() and not IsAnyBagOpen())
     deferClose=false;fire("BANKFRAME_CLOSED");tick()
     visit();assertUnified()
-    assert(window:IsVisible())
+    assert(window:IsVisible() and not dialog:IsShown())
     bank:Hide()
     EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
     assert(not view:IsVisible() and not window:IsShown() and closed==beforeReplacement+2)
@@ -2072,11 +2118,14 @@ local function checkBank()
     equip(4,16,0);fire("BAG_CONTAINER_UPDATE");tick()
     assert(#view.layoutButtons==128)
     compareGroups()
+    input(row[9].Purchase,"OnClick","LeftButton")
+    assert(dialog:IsShown())
     purchased=9
     for i=2,9 do equip(i,20,0) end
     fire("BANK_TABS_CHANGED",0);tick()
     assertUnified()
     checkSockets(9,9,false)
+    checkDismissed("all slots purchased")
     assert(not price:IsVisible() and view.Sockets[9]:IsVisible())
     local fetchNext=C_Bank.FetchNextPurchasableBankTabData
     C_Bank.FetchNextPurchasableBankTabData=function() return offer end
@@ -2411,7 +2460,7 @@ local function checkBank()
     leave()
     assert(not StackSplitFrame.owner)
     assert(window:IsVisible(),"bank close must keep a manually opened backpack")
-    assert(paid==1)
+    assert(free==1 and paid==1)
     local numCreated=created
     visit()
     assert(view:IsVisible() and view.buttons[11][16]==ore and created==numCreated)
