@@ -17,8 +17,8 @@ function grid.CreateReadRetries(read)
 
     local function tick()
         local current = timer
-        read(pending)
-        if timer ~= current then return end
+        -- A queued layout check can defer the whole batch until the next tick.
+        if read(pending) == false or timer ~= current then return end
         for key, remaining in pairs(pending) do
             pending[key] = remaining > 1 and remaining - 1 or nil
         end
@@ -46,13 +46,17 @@ function grid.SlotStatus(location)
     if not issecretvalue(ready) then return true, ready end
 end
 
--- Change only the native display events that were registered at takeover.
-function grid.SetNativeEvents(frame, names, paused, enabled)
+function grid.CanChange(frame, aspect)
     if InCombatLockdown() then return end
     local restricted = frame:HasAccessConstraints()
     if issecretvalue(restricted) or restricted then return end
-    local forbidden = frame:HasAnyForbiddenAspects(Enum.ForbiddenAspect.EventRegistrations)
-    if issecretvalue(forbidden) or forbidden then return end
+    local forbidden = frame:HasAnyForbiddenAspects(aspect)
+    return not issecretvalue(forbidden) and not forbidden
+end
+
+-- Change only the native display events that were registered at takeover.
+function grid.SetNativeEvents(frame, names, paused, enabled)
+    if not grid.CanChange(frame, Enum.ForbiddenAspect.EventRegistrations) then return end
     for _, event in ipairs(names) do
         if enabled then
             if paused[event] then
@@ -210,7 +214,111 @@ local function getSection(window, group)
     return section
 end
 
-function grid.Setup(window, top, firstIconX, createSlot, dropOnBackground, toggleSection)
+function grid.GetOptions(saved, key, defaultEnabled)
+    if type(saved[key]) ~= "table" then saved[key] = {} end
+    local options = saved[key]
+    if type(options.enabled) ~= "boolean" then options.enabled = defaultEnabled end
+    if type(options.collapsed) ~= "table" then options.collapsed = {} end
+    for section, value in pairs(options.collapsed) do
+        if type(value) ~= "boolean" then options.collapsed[section] = nil end
+    end
+    return options
+end
+
+-- Both windows save their offsets from their own bottom corner.
+local function applyPosition(window)
+    if InCombatLockdown() then return end
+    local position = window.options.position
+    local x, y = window.corner == "BOTTOMLEFT" and 30 or -30, 85
+    if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
+        x, y = position.x, position.y
+    end
+    window:ClearAllPoints()
+    window:SetPoint(window.corner, UIParent, window.corner, x, y)
+end
+
+function grid.StopMoving(window)
+    if not window or not window.dragging then return end
+    window:StopMovingOrSizing()
+    window:SetUserPlaced(false)
+    window.dragging = false
+    if InCombatLockdown() then return end
+    local edge = window.corner == "BOTTOMLEFT" and window.GetLeft or window.GetRight
+    local x, y, originX, originY = edge(window), window:GetBottom(), edge(UIParent), UIParent:GetBottom()
+    if canaccessallvalues(x, y, originX, originY) and x and y and originX and originY then
+        window.options.position = { x = x - originX, y = y - originY }
+        applyPosition(window)
+    end
+end
+
+function grid.UpdateTitle(window)
+    local name = ns.GetPlayerName()
+    if name then window:SetTitle(window.titleFormat:format(name)) end
+end
+
+function grid.UpdateMoney(window)
+    local money = GetMoney()
+    if not issecretvalue(money) and type(money) == "number" then
+        window.Money:SetText(MoneyFormatterUtil.FormatMoney(money, MoneyFormatterPresets.CompactWithZero))
+    end
+end
+
+function grid.CreateWindow(name, options, corner, titleFormat, fallback, sortLabel)
+    local window = CreateFrame("Frame", name, UIParent, "ButtonFrameTemplate")
+    window.options, window.corner, window.titleFormat = options, corner, titleFormat
+    window:Hide()
+    ButtonFrameTemplate_HidePortrait(window)
+    ButtonFrameTemplate_HideButtonBar(window)
+    window.Inset:Hide()
+    window.Bg:SetPoint("TOPLEFT", 6, -21)
+    window:SetFrameStrata("MEDIUM")
+    window:SetToplevel(true)
+    window:EnableMouse(true)
+    window:SetMovable(true)
+    window:SetClampedToScreen(true)
+
+    local title = window.TitleContainer.TitleText
+    title:ClearAllPoints()
+    title:SetAllPoints(window.TitleContainer)
+    title:SetJustifyH("CENTER")
+    title:SetJustifyV("MIDDLE")
+    window:SetTitle(fallback)
+    grid.UpdateTitle(window)
+    applyPosition(window)
+    table.insert(UISpecialFrames, name)
+
+    local handle = CreateFrame("Frame", nil, window)
+    handle:SetPoint("TOPLEFT", 8, -2)
+    handle:SetPoint("TOPRIGHT", -32, -2)
+    handle:SetHeight(23)
+    handle:EnableMouse(true)
+    handle:RegisterForDrag("LeftButton")
+    handle:SetScript("OnDragStart", function()
+        if not InCombatLockdown() then window.dragging = true; window:StartMoving() end
+    end)
+    handle:SetScript("OnDragStop", function() grid.StopMoving(window) end)
+
+    window.SortButton = grid.IconButton(window, sortLabel, "crosshair_broom_64")
+    window.SortButton:SetPoint("TOPRIGHT", window, "TOPRIGHT", -13, -28)
+    window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
+    local moneyButton = CreateFrame("Button", nil, window)
+    moneyButton:SetAllPoints(window.Money)
+    moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
+    moneyButton:SetScript("OnLeave", function(self) ns.Inventory.HideGoldTooltip(self) end)
+    moneyButton:SetScript("OnHide", function(self) ns.Inventory.HideGoldTooltip(self) end)
+    return window
+end
+
+function grid.AnchorSearch(window)
+    window.Search:ClearAllPoints()
+    window.Search:SetPoint("TOPLEFT", 24, -28)
+    window.Search:SetPoint("RIGHT", window.SortButton, "LEFT", -3, 0)
+    window.Search:SetHeight(22)
+end
+
+function grid.Setup(window, visible, firstIconX, createSlot, dropOnBackground, toggleSection)
+    window.EnumerateValidItems = function() return pairs(visible) end
     window.firstIconX, window.createSlot, window.toggleSection = firstIconX, createSlot, toggleSection
     window.buttons, window.layoutButtons = {}, {}
     window.Sections = {}
@@ -227,14 +335,14 @@ function grid.Setup(window, top, firstIconX, createSlot, dropOnBackground, toggl
     window.ScrollChild:SetScript("OnSizeChanged", nil)
     window.ScrollBox:SetScript("OnSizeChanged", nil)
     window.ScrollBox:SetPanExtent(100)
-    window.ScrollBox:SetPoint("TOPLEFT", 15, -top)
+    window.ScrollBox:SetPoint("TOPLEFT", 15, -51.5)
     window.ScrollBar:SetPoint("TOPLEFT", window.ScrollBox, "TOPRIGHT", 11.5, -2)
     window.ScrollBar:SetPoint("BOTTOMLEFT", window.ScrollBox, "BOTTOMRIGHT", 11.5, 2)
 end
 
-function grid.Arrange(window, bags, state, collapsed, padding, screenHeight)
+function grid.Arrange(window, bags, state, padding)
     window.bags, window.snapshot = bags, state
-    local groups, byKind, height = layout.Arrange(state, collapsed, bags)
+    local groups, byKind, height = layout.Arrange(state, window.options.collapsed, bags)
     local buttons, layoutButtons = window.buttons, window.layoutButtons
     wipe(layoutButtons)
     for key, section in pairs(window.Sections) do
@@ -293,12 +401,14 @@ function grid.Arrange(window, bags, state, collapsed, padding, screenHeight)
         end
     end
 
+    local screenHeight = UIParent:GetHeight()
     local maxHeight = math.max(1, screenHeight - padding)
     local overflow = height + 4 > maxHeight
     window.Content:SetSize(GRID_WIDTH, height)
     window.ScrollChild:SetSize(GRID_WIDTH + 4, height + 4)
     window.ScrollBox:SetSize(GRID_WIDTH + 4, math.min(height + 5, maxHeight))
     window:SetSize(GRID_WIDTH + 30 + (overflow and 16.5 or 0), math.min(height + padding, screenHeight))
+    applyPosition(window)
     window.ScrollBox:FullUpdate(ScrollBoxConstants.UpdateImmediately)
     grid.Highlight(window, window.highlightedBag, window.highlightedSection)
 end

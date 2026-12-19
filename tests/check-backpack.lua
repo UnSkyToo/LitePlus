@@ -35,7 +35,7 @@ local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local frames, Methods, fire = mock.frames, mock.methods, mock.fire
 Enum.BankType = { Character = 0, Account = 1 }
-Enum.ForbiddenAspect = { EventRegistrations = 16 }
+Enum.ForbiddenAspect = { EventRegistrations = 16, ChangeParent = 1024 }
 local combat, modified, hardware, ready = false, false, false, false
 local callbacks, logs = {}, {}
 local created, renders, money, sizeQueries = 0, 0, 100782, 0
@@ -179,9 +179,10 @@ C_Container = {
         end
         logs[#logs + 1] = { "pickup", bag, slot }
     end,
-    UseContainerItem = function(bag, slot)
+    UseContainerItem = function(bag, slot, _, bankType)
         assert(hardware, "use outside a mouse event")
         assert(data[bag][slot])
+        if bag==0 and BankFrame:IsShown() then assert(bankType==Enum.BankType.Character) end
         logs[#logs + 1] = { BankFrame.shown and "bank" or "use", bag, slot }
     end,
     SplitContainerItem = function(bag, slot, count)
@@ -271,6 +272,10 @@ function Methods:SetParent(parent)
     end
 end
 function Methods:SetUserPlaced(value) self.userPlaced = value end
+function Methods:GetLeft()
+    if self == UIParent then return 0 end
+    return self.left or self.point[4]
+end
 function Methods:GetRight()
     if self == UIParent then return self.width end
     return self.right or UIParent.width + self.point[4]
@@ -282,6 +287,10 @@ end
 function Methods:SetID(id) assert(not combat); self.id = id end
 function Methods:GetID() return self.id end
 function Methods:SetAttribute(k, v) assert(not combat); self[k] = v end
+function Methods:GetAttribute(k) return self[k] end
+function Methods:GetPoint() if self.point then return unpack(self.point) end end
+function Methods:IsAnchoringRestricted() return self.restricted or false end
+function Methods:IsAnchoringSecret() return false end
 function Methods:SetSize(w, h) assert(not combat); self.width, self.height = w, h end
 function Methods:SetHeight(h) assert(not combat); self.height = h end
 function Methods:GetFrameLevel() return self.frameLevel or (self.parent and self.parent:GetFrameLevel() + 1) or 0 end
@@ -303,10 +312,12 @@ function Methods:SetShown(shown)
     local visibleBefore = self:IsVisible()
     self.shown = shown
     if visibleBefore == self:IsVisible() then return end
-    local event = shown and "OnShow" or "OnHide"
     local function notify(frame)
-        if frame.scripts[event] then frame.scripts[event](frame) end
+        -- BankFrame releases its child pool in OnHide. Visible sockets must
+        -- receive their own hide notification before they leave that pool.
+        if shown and frame.scripts.OnShow then frame.scripts.OnShow(frame) end
         for _, child in ipairs(frame.children) do if child.shown then notify(child) end end
+        if not shown and frame.scripts.OnHide then frame.scripts.OnHide(frame) end
     end
     notify(self)
 end
@@ -340,6 +351,7 @@ function Methods:SetJustifyH(value) self.justifyH = value end
 function Methods:SetJustifyV(value) self.justifyV = value end
 for _, key in ipairs({ "RegisterForClicks", "SyncAppearanceWithHasItem", "UpdateQuestItem", "UpdateNewItem",
     "UpdateJunkItem", "UpdateItemContextMatching", "UpdateCooldown", "SetReadable", "CheckUpdateTooltip" }) do Methods[key] = noop end
+function Mixin(frame,methods) for k,v in pairs(methods) do frame[k]=v end;return frame end
 function CreateFrame(kind, name, parent, template)
     assert(not combat, "frame allocated during combat")
     created = created + 1
@@ -360,6 +372,19 @@ function CreateFrame(kind, name, parent, template)
         frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
     elseif template == "ContainerFramePortraitButtonRouterTemplate" then
         frame.scripts.OnMouseDown = noop
+    elseif template == "BankItemButtonBagTemplate" then
+        for k,fn in pairs(BankItemButtonBagMixin) do frame[k] = fn end
+        frame.DisabledOverlay = frame:CreateTexture()
+        frame.DisabledOverlay:Hide()
+        frame.SetItemLocation = function(self,loc) self.location = loc end
+        frame:OnLoad()
+        for _,event in ipairs({"OnShow","OnHide","OnEvent","OnClick","OnEnter","OnLeave"}) do
+            frame.scripts[event] = frame[event]
+        end
+        frame.scripts.OnDragStart,frame.scripts.OnReceiveDrag = frame.Pickup,frame.OnClickInternal
+    elseif template == "BankPanelPurchaseButtonScriptTemplate,UIPanelButtonTemplate" then
+        Mixin(frame,BankPanelPurchaseTabButtonMixin)
+        frame.scripts.OnClick = frame.OnClick
     elseif template == "CamelotBankItemButtonTemplate" then
         for k, fn in pairs(BankPanelItemButtonMixin) do frame[k] = fn end
         for k, fn in pairs(CamelotBankPanelItemButtonMixin) do frame[k] = fn end
@@ -1596,7 +1621,7 @@ local function checkBank()
     local xml = readSource(path .. "Camelot/BankFrame.xml")
     assert(xml:find('value="CamelotBankItemButtonTemplate"', 1, true))
     BankFrameBaseMixin, BankFrameMixin, BankPanelMixin = {}, {}, {}
-    loadRange("function BankFrameBaseMixin:SetTab(tabID)", "function BankFrame_Open()", bankSource)
+    loadRange("function BankFrameBaseMixin:SetTab(tabID)", "local function RegisterWithPlayerInteractionManager", bankSource)
     loadRange("BankPanelItemButtonMixin = {};", "BankPanelMixin = CreateFromMixins", bankSource)
     local panelEvents = assert(bankSource:match("local BankPanelEvents = %b{}"))
     local panelShow = assert(bankSource:find("function BankPanelMixin:OnShow()",1,true))
@@ -1608,7 +1633,8 @@ local function checkBank()
     loadRange("BankItemButtonBagMixin = {};", "BankBagCostMoneyDisplayMixin = {};", camelot)
     loadRange("BankPanelSystemMixin = {};", "function BankPanelSystemMixin:IsActiveBankTypeLocked()", bankSource)
     loadRange("BankAutoSortButtonMixin = CreateFromMixins", "-- end test", bankSource .. "\n-- end test")
-    loadRange("BankFramePurchaseButtonMixin = {};", "-- end test", camelot .. "\n-- end test")
+    loadRange("BankPanelPurchaseTabButtonMixin = CreateFromMixins", "BankPanelMoneyFrameMixin =", bankSource)
+    GameTooltip.SetBagItem, CursorUpdate, ResetCursor = noop, noop, noop
     FrameUtil = {}
     loadRange("function FrameUtil.RegisterFrameForEvents", "function FrameUtil.RegisterFrameForUnitEvents",
         readSource("Blizzard_SharedXMLBase/FrameUtil.lua"))
@@ -1620,15 +1646,20 @@ local function checkBank()
     CooldownFrame_Set = noop
     local bank = BankFrame
     local panel = CreateFrame("Frame", "BankPanel", bank)
+    function ShowUIPanel(frame) assert(frame==bank);frame:Show() end
+    bank.SetPortraitToUnit = noop
+    function bank:HasAnyForbiddenAspects(aspect)
+        assert(not combat and aspect==Enum.ForbiddenAspect.ChangeParent)
+        return self.parentRestricted or false
+    end
     for k,v in pairs(BankFrameBaseMixin) do bank[k] = v end
     for k,v in pairs(BankFrameMixin) do bank[k] = v end
     for k,v in pairs(BankPanelMixin) do panel[k] = v end
     -- Run the native registrations, including search, locks, money and tab changes.
     panel.TabSettingsMenu, panel.CloseAllBankPopups = { Hide = noop }, noop
-    function panel:HasAnyForbiddenAspects(aspect)
-        assert(not combat and aspect==Enum.ForbiddenAspect.EventRegistrations)
-        return self.eventsRestricted or false
-    end
+    panel.bankType = Enum.BankType.Character -- the default tab selected on load
+    local generations = 0
+    hooksecurefunc(panel,"GenerateItemSlotsForSelectedTab",function() generations=generations+1 end)
     panel:SetScript("OnEvent",panel.OnEvent)
     panel:SetScript("OnShow",panel.OnShow)
     panel:SetScript("OnHide",panel.OnHide)
@@ -1668,11 +1699,7 @@ local function checkBank()
             local obj = table.remove(unused)
             if not obj then
                 obj = CreateFrame("ItemButton",nil,parent,template)
-                if template == "BankItemButtonBagTemplate" then
-                    for k,v in pairs(BankItemButtonBagMixin) do obj[k] = v end
-                    obj.DisabledOverlay = obj:CreateTexture()
-                    obj.SetItemLocation = function(self,loc) self.location = loc end
-                elseif template == "BankPageTabTemplate" then
+                if template == "BankPageTabTemplate" then
                     obj.SetPageInfo = function(self, kind, page) self.bankType,self.pageNumber = kind,page end
                 end
             end
@@ -1691,6 +1718,7 @@ local function checkBank()
         return result
     end
     C_Bank = {
+        AreAnyBankTypesViewable = function() return true end,
         CanViewBank = function(kind) return bank:IsShown() and kind == 0 end,
         CanUseBank = function(kind) return canUse and C_Bank.CanViewBank(kind) end,
         ShouldUsePlayerBagsInBank = function() return true end,
@@ -1702,19 +1730,44 @@ local function checkBank()
             for i,bag in ipairs(ids()) do result[i] = { ID=bag } end
             return result
         end,
-        FetchNextPurchasableBankTabData = function() return {tabCost=purchased==0 and 0 or 1000} end,
+        FetchNextPurchasableBankTabData = function()
+            if purchased<9 then return {tabCost=purchased==0 and 0 or 1000,canAfford=true} end
+        end,
         PurchaseBankTab = function()
             assert(purchased == 0, "paid bank slots require user confirmation")
             paid = paid+1
         end,
-        CloseBankFrame = function() closed=closed+1; fire("BANKFRAME_CLOSED") end,
+        CloseBankFrame = function()
+            closed=closed+1
+            fire("BANKFRAME_CLOSED")
+            bank:Hide()
+            EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank)
+        end,
     }
     UIParent.height = 900
     bank:SetScript("OnEvent", bank.OnEvent)
     bank:SetScript("OnShow", bank.OnShow)
     bank:SetScript("OnHide", bank.OnHide)
     BankItemSearchBox:SetParent(bank)
+    BankItemSearchBox:SetPoint("TOPRIGHT",bank,"TOPRIGHT",-56,-33)
+    BankItemSearchBox:SetSize(110,20)
     BankItemSearchBox:Show()
+    local function visit()
+        generations=0
+        BankFrame_Open()
+        fire("BANKFRAME_OPENED")
+        tick()
+    end
+    local function leave()
+        if bank:IsVisible() then
+            bank:Hide() -- native OnHide calls CloseBankFrame itself
+        else
+            fire("BANKFRAME_CLOSED")
+            bank:Hide()
+            EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank)
+        end
+        tick()
+    end
     data[-2] = {}
     for bag=6,14 do data[bag],sizes[bag] = {},0 end
     local function equip(index, size, kind)
@@ -1724,24 +1777,20 @@ local function checkBank()
         bagTypes[id] = {class=Enum.ItemClass.Container,subclass=kind,icon=id}
         C_Container.families[5+index] = kind==6 and 1024 or 0
     end
-    local function assertNative(shown, count, pages)
-        for _,event in ipairs({"BAG_UPDATE","ITEM_LOCK_CHANGED","INVENTORY_SEARCH_UPDATE"}) do
-            assert(panel:IsEventRegistered(event)==shown, event.." follows the visible grid")
+    local function assertNative(count, pages)
+        assert(bank:IsVisible() and panel:IsVisible() and bank:GetParent()==UIParent)
+        assert(BankItemSearchBox:GetParent()==bank and BankItemSearchBox.point[4]==-56 and BankItemSearchBox.width==110)
+        assert(not LitePlusBank or not LitePlusBank:IsVisible())
+        for _,event in ipairs({"BAG_UPDATE","ITEM_LOCK_CHANGED","INVENTORY_SEARCH_UPDATE","BANK_TABS_CHANGED","PLAYER_MONEY"}) do
+            assert(panel:IsEventRegistered(event),event.." belongs to the native grid")
         end
-        for _,event in ipairs({"BANK_TABS_CHANGED","BANK_TAB_SETTINGS_UPDATED","PLAYER_MONEY","ACCOUNT_MONEY"}) do
-            assert(panel:IsEventRegistered(event), event.." stays with Blizzard")
-        end
-        local n, p = 0, 0
-        for button in panel:EnumerateValidItems() do
-            assert(button:IsVisible()==shown)
-            n=n+1
-        end
-        for tab in bank.bankPageTabPool:EnumerateActive() do
-            assert(tab:IsVisible()==shown)
-            p=p+1
-        end
-        assert(n==count and p==pages, "native bank page and slot counts")
+        assert(panel.itemButtonPool:GetNumActive()==count and bank.bankPageTabPool:GetNumActive()==pages)
         for socket in bank.itemButtonBagPool:EnumerateActive() do assert(socket:IsVisible()) end
+    end
+    local function assertUnified()
+        assert(bank:IsShown() and not bank:IsVisible() and bank:GetActiveBankType()==Enum.BankType.Character)
+        assert(not panel:IsVisible() and not next(panel.events) and generations==0,"no hidden native page or registrations")
+        assert(LitePlusBank:IsVisible() and LitePlusBank:GetParent()==UIParent and BankItemSearchBox:GetParent()==LitePlusBank)
     end
     local function bankItem(id, count)
         return {itemID=id,iconFileID=id,stackCount=count or 1,name="Bank"..id}
@@ -1750,22 +1799,37 @@ local function checkBank()
     ns.Bank.Initialize(db)
     assert(setting.get() and db.bank.enabled == true, "missing bank preference defaults to enabled")
     ns.Backpack.SetEnabled(true);tick()
-    bank:Show();tick()
+    visit()
     assert(paid==1 and window:IsShown() and not LitePlusBank, "first free tab stays with Blizzard")
     purchased,sizes[6] = 1,48
-    fire("BANK_TABS_CHANGED",0)
+    fire("BANK_TABS_CHANGED",0);tick()
+    assertNative(48,1)
+    leave()
     local getItem, initialReads = C_Container.GetContainerItemInfo, 0
     C_Container.GetContainerItemInfo = function(bag,slot)
         if bag==6 then initialReads=initialReads+1 end
         return getItem(bag,slot)
     end
-    tick()
+    visit()
     C_Container.GetContainerItemInfo=getItem
     assert(initialReads==48, "each new visible bank slot uses Init's existing render")
     local view = assert(LitePlusBank)
-    assert(view:IsVisible() and #view.layoutButtons==48 and bank.width==518 and panel.width==518)
-    assertNative(false,48,1)
-    assert(window:IsShown() and bank:IsShown() and panel:IsShown() and bank:GetActiveBankType()==0)
+    assertUnified()
+    assert(#view.layoutButtons==48 and view.width==window.width and panel.width==480 and bank.width==480)
+    assert(window:IsShown() and view.Purchase:IsVisible() and view.Search:IsVisible())
+    assert(view.SortButton.Icon.atlas==window.SortButton.Icon.atlas and view.Money.text==window.Money.text)
+    input(potion,"OnClick","RightButton")
+    assert(logs[#logs][1]=="bank" and logs[#logs][2]==0,"backpack transfers target the personal bank")
+    assert(view.point[1]=="BOTTOMLEFT" and window.point[1]=="BOTTOMRIGHT")
+    local backpackPosition=db.backpackPreview.position
+    for _,handle in ipairs(view.children) do
+        if handle.scripts.OnDragStart then
+            input(handle,"OnDragStart")
+            view.left,view.bottom=90,42
+            input(handle,"OnDragStop")
+        end
+    end
+    assert(db.bank.position.x==90 and db.bank.position.y==42 and db.backpackPreview.position==backpackPosition)
     local confirm, sorted, popup = true, 0
     BankCleanUpConfirmationPopup = {}
     function GetCVarBool(name) assert(name=="bankConfirmTabCleanUp");return confirm end
@@ -1778,17 +1842,12 @@ local function checkBank()
         assert(hardware and kind==Enum.BankType.Character)
         sorted=sorted+1
     end
-    panel.AutoSortButton=CreateFrame("Button",nil,panel,"BankAutoSortButtonTemplate")
-    for k,v in pairs(BankAutoSortButtonMixin) do panel.AutoSortButton[k]=v end
-    panel.AutoSortButton:SetScript("OnClick",BankAutoSortButtonMixin.OnClick)
-    panel.PurchaseButton=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
-    panel.PurchaseButton:SetScript("OnClick",BankFramePurchaseButtonMixin.OnClick)
-    input(panel.AutoSortButton,"OnClick","LeftButton")
+    input(view.SortButton,"OnClick","LeftButton")
     assert(popup==BankCleanUpConfirmationPopup and sorted==0)
     confirm=false
-    input(panel.AutoSortButton,"OnClick","LeftButton")
+    input(view.SortButton,"OnClick","LeftButton")
     assert(sorted==1)
-    input(panel.PurchaseButton,"OnClick","LeftButton")
+    input(view.Purchase,"OnClick","LeftButton")
     assert(popup=="CONFIRM_BUY_BANK_TAB" and paid==1)
     print("PASS: native bank sorting respects confirmation preference, paid socket opens Blizzard's purchase dialog")
     purchased=6
@@ -1796,7 +1855,7 @@ local function checkBank()
     db.bank.collapsed[6]=true
     data[11][16]=bankItem(888,7)
     fire("BANK_TABS_CHANGED",0);tick()
-    assertNative(false,88,2)
+    assertUnified()
     assert(#view.layoutButtons==80 and not view.buttons[8][1].isInitialized)
     cursor=bankItem(200)
     input(view.Content,"OnReceiveDrag")
@@ -1856,9 +1915,9 @@ local function checkBank()
     BankItemSearchBox:SetText("missing")
     assert(not view.buttons[11][15].matchesSearch and window.Search:GetText()=="missing")
     BankItemSearchBox:SetText("")
-    panel:ToggleButtonGlowForItemsOfBankBag(11,true)
+    input(view.Sockets[6],"OnEnter")
     assert(ore.BagIndicator:IsShown() and not view.buttons[8][1].BagIndicator:IsShown())
-    panel:ToggleButtonGlowForItemsOfBankBag(11,false)
+    input(view.Sockets[6],"OnLeave")
     local mining=view.Sections[6].button
     input(mining,"OnEnter")
     assert(ore.BagIndicator:IsShown() and view.buttons[8][1].BagIndicator:IsShown())
@@ -1873,24 +1932,23 @@ local function checkBank()
     assert(ore:IsVisible() and view.buttons[8][1].count==1)
     print("PASS: Forever bank template right-click, split, drag/drop, locks, shared search, socket/section highlights and folded background drops")
 
-    equip(2,16,2);bank:RefreshAll();fire("BAG_CONTAINER_UPDATE");tick()
-    assertNative(false,88,2)
+    equip(2,16,2);fire("BAG_CONTAINER_UPDATE");tick()
+    assertUnified()
     assert(ore==view.buttons[11][16] and view.Sections[2].frame.point[5] > view.Sections[6].frame.point[5])
     compareGroups()
-    for socket in bank.itemButtonBagPool:EnumerateActive() do
-        if socket.bagSlotID==4 then
-            cursor=bankItem(8400)
-            hardware=true;socket:OnClickInternal();hardware=false
-            assert(not cursor and data[-2][4].itemID==8400)
-        end
-    end
-    equip(4,16,0);bank:RefreshAll();fire("BAG_CONTAINER_UPDATE");tick()
+    cursor=bankItem(8400)
+    input(view.Sockets[4],"OnReceiveDrag")
+    assert(not cursor and data[-2][4].itemID==8400)
+    equip(4,16,0);fire("BAG_CONTAINER_UPDATE");tick()
     assert(#view.layoutButtons==128)
     compareGroups()
     purchased=9
     for i=2,9 do equip(i,20,0) end
     fire("BANK_TABS_CHANGED",0);tick()
-    assertNative(false,88,3)
+    assertUnified()
+    assert(not view.Purchase:IsVisible() and view.Sockets[9]:IsVisible())
+    assert(view.height<UIParent.height and not view.ScrollBar:IsVisible())
+    UIParent.height=800;fire("DISPLAY_SIZE_CHANGED");tick()
     assert(#view.layoutButtons==208 and view.ScrollBar:IsVisible() and view.buttons[14][20]:IsVisible())
     compareGroups()
     if referenceGroups then print("PASS: all slot identities and section order agree with Baganator's Forever bank grouping") end
@@ -1927,26 +1985,20 @@ local function checkBank()
         end
         checkLocksAndSearch(0,1)
         setting.set(false);tick()
+        assertUnified()
+        checkUpdates(14,nil,20)
+        leave();visit()
+        assertNative(88,3)
         checkUpdates(0,nil,0,88)
         checkLocksAndSearch(1,0)
-        panel:UnregisterEvent("ITEM_LOCK_CHANGED")
         setting.set(true);tick()
-        setting.set(false);tick()
-        assert(not panel:IsEventRegistered("ITEM_LOCK_CHANGED"), "do not restore a registration we did not remove")
-        panel:RegisterEvent("ITEM_LOCK_CHANGED")
-        for _,restricted in ipairs({true,secret}) do
-            panel.eventsRestricted=restricted
-            setting.set(true);tick()
-            checkUpdates(14,nil,20,88)
-            checkLocksAndSearch(1,1)
-            setting.set(false);tick()
-            assertNative(true,88,3)
-        end
-        panel.eventsRestricted=nil
-        setting.set(true);tick()
+        assertNative(88,3)
+        leave();visit()
+        assertUnified()
+        assert(view.point[4]==90 and view.point[5]==42)
         checkUpdates(14,nil,20)
         BankPanelItemButtonMixin.Refresh=render
-        print("PASS: unified bank skips all 88 hidden slots on bag, lock and search changes, native events resume on disable")
+        print("PASS: unified bank skips all 88 hidden slots on bag, lock and search changes, the next visit honors the setting")
     end
 
     do
@@ -1956,9 +2008,9 @@ local function checkBank()
         assert(not slot:IsVisible())
         uncached[893]=nil;fire("ITEM_DATA_LOAD_RESULT",893,true);tick()
         assert(slot.count==5)
-        setting.set(false);tick()
+        setting.set(false);leave();visit()
         assert(panel:FindItemButtonByBankTabAndContainerSlotID(6,2).count==5)
-        setting.set(true);tick()
+        setting.set(true);leave();visit()
         local get, missing, reads = C_Container.GetContainerItemInfo, true, 0
         C_Container.GetContainerItemInfo=function(bag,index)
             if bag==6 and index==2 then
@@ -2048,77 +2100,103 @@ local function checkBank()
         fire("BAG_UPDATE",14);tick()
         print("PASS: a late bank slot gets its own retry budget on the shared clock")
     end
-    bank:RefreshPageTabs(1)
-    assertNative(false,88,3)
-    setting.set(false);tick()
-    assertNative(true,88,3)
-    assert(not view:IsVisible() and bank.width==480 and panel.width==480 and bank.height==695)
-    assert(bank:IsVisible() and window:IsVisible() and closed==0)
-    setting.set(true);tick();assertNative(false,88,3)
-    assert(view==LitePlusBank)
-    bank:Hide();tick()
-    assert(not view:IsVisible() and not window:IsShown() and closed==1)
-    assert(not next(panel.events), "the hidden bank must not regain event registrations on close")
-    print("PASS: same-capacity swaps, bag installation, three pages, scrolling, disable/restore and bank-owned backpack")
-
-    -- Keep Blizzard's grid usable while a purchase or an equipped bag is still loading.
-    ns.Backpack.SetEnabled(false);tick()
-    local fullTabs=C_Bank.FetchPurchasedBankTabData
-    local function lockedSockets()
-        local n=0
-        for socket in bank.itemButtonBagPool:EnumerateActive() do
-            if socket.DisabledOverlay:IsShown() then n=n+1 end
+    do
+        -- The ticker can run after a different bag requests a layout check
+        -- but before the next OnUpdate has validated the layout.
+        local get, missing, attempts = C_Container.GetContainerItemInfo, true, 0
+        C_Container.GetContainerItemInfo=function(bag,index)
+            if bag==7 and index==1 then
+                attempts=attempts+1
+                if missing then return end
+            end
+            return get(bag,index)
         end
-        return n
+        local slot=view.buttons[7][1]
+        data[7][1]=bankItem(930,6)
+        fire("BAG_UPDATE",7);tick()
+        attempts=0
+        clock.advance(3.75)
+        assert(attempts==7 and not slot:IsVisible())
+        missing=false
+        fire("PLAYERBANKSLOTS_CHANGED",9)
+        clock.advance(0.25);tick()
+        assert(attempts==7 and not slot:IsVisible(), "the other bag did not read this slot")
+        clock.advance(0.5);tick()
+        assert(attempts==8 and slot:IsVisible() and slot.count==6)
+        clock.advance(2)
+        assert(attempts==8, "no reads after successful recovery")
+        C_Container.GetContainerItemInfo=get
+        data[7][1]=nil
+        fire("BAG_UPDATE",7);tick()
+        print("PASS: a pending layout check preserves the eighth bank slot read")
     end
+    input(view.Sockets[6],"OnEnter")
+    assert(view.buttons[11][15].BagIndicator:IsShown())
+    local prior=closed
+    view:Hide();tick() -- Escape while a socket is hovered, without a separate OnLeave
+    assert(not bank:IsShown() and not window:IsShown() and not view:IsVisible() and closed==prior+1)
+    assert(not GameTooltip:IsOwned(view.Sockets[6]) and not view.buttons[11][15].BagIndicator:IsShown())
+    assert(not next(panel.events) and not next(view.Sockets[2].events))
+    print("PASS: same-capacity swaps, bag installation, scrolling, native bank close and bank-owned backpack")
+
+    ns.Backpack.SetEnabled(false);tick()
+    local function assertWaiting()
+        assertUnified()
+        assert(view.Loading:IsVisible() and not view.Sockets:IsVisible() and not view.SortButton.enabled)
+        assert(not view.ScrollBox:IsVisible() and not view.buttons[7][1]:IsVisible())
+    end
+    -- Only purchased IDs and usable bags matter. Blizzard's page cache can lag.
+    local fullTabs=C_Bank.FetchPurchasedBankTabData
     C_Bank.FetchPurchasedBankTabData=function() return {{ID=6}} end
-    partial=true;bank:Show();tick()
-    assertNative(true,48,1)
-    assert(lockedSockets()==8)
-    assert(not view:IsVisible() and IsAnyBagOpen())
+    partial=true;visit()
+    assertWaiting()
+    assert(IsAnyBagOpen())
     partial=false;clock.advance(0.5);tick()
-    assert(not view:IsVisible(), "the purchase records still lag the tab IDs")
+    assert(#view.layoutButtons==208 and view.Sockets[9]:IsVisible() and not view.Loading:IsVisible())
+    assert(not view.buttons[11][15].BagIndicator:IsShown() and view.ScrollBar:IsVisible())
+    assertUnified()
     C_Bank.FetchPurchasedBankTabData=fullTabs
-    clock.advance(0.5);tick()
-    assert(view:IsVisible() and #view.layoutButtons==208 and lockedSockets()==0)
-    assertNative(false,88,3)
-    C_Bank.FetchPurchasedBankTabData=function() return {{ID=6}} end
-    partial=true;bank:RefreshAll();tick()
-    assertNative(true,48,1)
-    C_Bank.FetchPurchasedBankTabData=fullTabs
-    partial=false;setting.set(false);tick()
-    assertNative(true,88,3)
-    assert(lockedSockets()==0 and not view:IsVisible(), "disable during fallback refreshes native sockets and items")
-    setting.set(true);tick()
-    assertNative(false,88,3)
-    print("PASS: late purchase records restore all bank sockets and native pages, including disable during fallback")
+    partial=true;fire("BANK_TABS_CHANGED",0);tick()
+    setting.set(false);tick()
+    assertWaiting()
+    partial=false;leave();visit()
+    assertNative(88,3)
+    setting.set(true);leave();visit()
+    assertUnified()
+    print("PASS: late purchase records recover without generating native pages, disable during loading takes effect next visit")
+
     local bagID = data[-2][2].itemID
     local bagType = bagTypes[bagID]
-    data[6][2]=bankItem(895,4)
-    fire("BAG_UPDATE",6);tick()
-    local nativeSlot=panel:FindItemButtonByBankTabAndContainerSlotID(6,2)
-    assert(view.buttons[6][2].count==4 and nativeSlot.count==0)
-    bagTypes[bagID] = nil
+    bagTypes[bagID]=nil
     fire("BAG_CONTAINER_UPDATE");tick()
-    assertNative(true,88,3)
-    assert(nativeSlot.count==4, "refresh stale native items on temporary fallback")
-    data[6][2]=nil
-    fire("BAG_UPDATE",6);tick()
-    assert(nativeSlot.count==0, "native events work during fallback")
+    assertWaiting()
     assert(metadataRequests[bagID]==1)
     clock.advance(4.5);tick()
-    assert(not view:IsVisible() and metadataRequests[bagID]==1)
+    assertWaiting()
+    assert(metadataRequests[bagID]==1)
     bagTypes[bagID]=bagType
     fire("ITEM_DATA_LOAD_RESULT",bagID,true);tick()
-    assertNative(false,88,3)
-    sizes[7]=0;bank:RefreshAll();fire("PLAYERBANKSLOTS_CHANGED",2);tick()
-    assert(not view:IsVisible(), "equipped zero-capacity bank bag is still loading")
-    assert(not panel:FindItemButtonByBankTabAndContainerSlotID(7,20))
+    assert(view.buttons[7][20]:IsVisible())
+    sizes[7]=0;fire("PLAYERBANKSLOTS_CHANGED",2);tick()
+    assertWaiting()
     sizes[7]=20;clock.advance(0.5);tick()
-    assert(view:IsVisible())
-    setting.set(false);tick()
-    assert(panel:FindItemButtonByBankTabAndContainerSlotID(7,20):IsVisible())
-    setting.set(true);tick()
+    assert(view.buttons[7][20]:IsVisible())
+    partial=true;fire("PLAYERBANKSLOTS_CHANGED",9);tick()
+    assertWaiting()
+    partial=false;clock.advance(0.5);tick()
+    for i=1,20 do assert(view.buttons[7][i]:IsVisible()) end
+    local recovered=view.buttons[7][20]
+    cursor=bankItem(931,5)
+    input(recovered,"OnReceiveDrag");fire("BAG_UPDATE",7);tick()
+    assert(not cursor and recovered.count==5)
+    input(recovered,"OnClick","LeftButton");fire("BAG_UPDATE",7);tick()
+    assert(cursor.itemID==931 and cursor.stackCount==5 and recovered.count==0)
+    cursor=nil
+    sizes[7]=secret;fire("PLAYERBANKSLOTS_CHANGED",2);tick()
+    assertWaiting()
+    sizes[7]=20;clock.advance(0.5);tick()
+    assert(recovered:IsVisible())
+    print("PASS: late capacity and restricted reads wait in the same window, all 20 slots recover for deposits and withdrawals")
     local get, reads = C_Container.GetContainerItemInfo, {}
     C_Container.GetContainerItemInfo = function(bag,slot)
         reads[bag]=(reads[bag] or 0)+1
@@ -2145,62 +2223,95 @@ local function checkBank()
     fire("ITEM_LOCK_CHANGED",11,15)
     assert(not view.buttons[11][15]:IsVisible())
     C_Container.GetContainerItemInfo=readSlot
-    bank:Hide();tick()
+    leave()
     assert(type(callbacksForItem[1])~="function","closing cancels the native item callback")
     wipe(reads)
     fire("ITEM_DATA_LOAD_RESULT",892,true);fire("PLAYERBANKSLOTS_CHANGED",9);clock.advance(5);tick()
     assert(not reads[11] and not reads[13] and not reads[14] and not view:IsVisible() and not IsAnyBagOpen())
-    C_Container.GetContainerItemInfo=get
     uncached[892]=nil
-    print("PASS: native backpack, partial purchase fallback, bounded layout waits, coalesced bag updates and no late reads after close")
+    print("PASS: native backpack, bounded layout waits, coalesced bag updates and no late reads after close")
 
     ns.Backpack.SetEnabled(true);tick();toggle()
     assert(window:IsShown())
-    bank:Show();tick()
-    assert(view:IsVisible())
+    wipe(reads)
+    visit()
+    C_Container.GetContainerItemInfo=get
+    assertUnified()
+    for bag in pairs(ns.CarriedBags) do
+        assert(not reads[bag],"opening the bank must not refresh an already open backpack")
+    end
+    for _,bag in ipairs(view.bags) do assert(reads[bag]==sizes[bag]) end
     combat=true;fire("PLAYER_REGEN_DISABLED")
     setting.set(false);tick()
-    assert(view:IsVisible() and not mining.enabled)
-    assertNative(false,88,3)
+    assert(not mining.enabled and not view.SortButton.enabled)
+    assertUnified()
     combat=false;fire("PLAYER_REGEN_ENABLED");tick()
-    assertNative(true,88,3)
-    assert(not view:IsVisible())
+    assertUnified()
+    leave();visit()
+    assertNative(88,3)
     combat=true;fire("PLAYER_REGEN_DISABLED");setting.set(true);tick()
-    assert(not view:IsVisible())
-    assertNative(true,88,3)
+    assertNative(88,3)
     combat=false;fire("PLAYER_REGEN_ENABLED");tick()
-    assert(view:IsVisible() and mining.enabled)
-    assertNative(false,88,3)
+    assertNative(88,3)
+    leave();visit()
+    assertUnified()
     equip(2,20,6);fire("BAG_CONTAINER_UPDATE");tick()
     assert(view.buttons[7][1].point[2]==view.Sections[6].frame)
     combat=true;fire("PLAYER_REGEN_DISABLED")
     equip(2,16,0);fire("BAG_CONTAINER_UPDATE");tick()
-    assert(not view:IsVisible(), "do not leave stale bank slots clickable during combat")
+    assertWaiting()
     combat=false;fire("PLAYER_REGEN_ENABLED");tick()
-    assert(view:IsVisible() and not view.buttons[7][20]:IsVisible())
+    assert(view.buttons[7][16]:IsVisible() and not view.buttons[7][20]:IsVisible())
     canUse=false;fire("PLAYERBANKSLOTS_CHANGED",2);tick()
-    assertNative(true,88,3)
-    assert(not view:IsVisible())
-    canUse=true;fire("BANKFRAME_OPENED");tick()
-    assert(view:IsVisible())
+    assertWaiting()
+    canUse=true;clock.advance(0.5);tick()
+    assert(view.buttons[11][15]:IsVisible())
     modified=true;input(view.buttons[11][15],"OnClick","LeftButton");modified=false
     assert(StackSplitFrame.owner==view.buttons[11][15])
-    bank:Hide();tick()
+    leave()
     assert(not StackSplitFrame.owner)
     assert(window:IsVisible(),"bank close must keep a manually opened backpack")
     assert(paid==1)
     local numCreated=created
-    bank:Show();tick()
+    visit()
     assert(view:IsVisible() and view.buttons[11][16]==ore and created==numCreated)
-    panel.eventsRestricted=true
     setting.set(false);tick()
-    panel.eventsRestricted=false
-    assert(not panel:IsEventRegistered("BAG_UPDATE"), "never restore events while registration is restricted")
-    bank:Hide();bank:Show();tick()
-    assertNative(true,88,3)
-    assert(not view:IsVisible() and not db.bank.enabled)
-    bank:Hide();tick()
+    data[6][2]=bankItem(932,5)
+    fire("BAG_UPDATE",6);tick()
+    assertUnified()
+    assert(view.buttons[6][2].count==5)
+    -- The setting must apply even if the panel stays shown for one extra frame.
+    fire("BANKFRAME_CLOSED");tick()
+    assert(not view:IsVisible() and bank:IsShown())
+    bank:Hide()
+    EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
+    visit()
+    assertNative(88,3)
+    assert(panel:FindItemButtonByBankTabAndContainerSlotID(6,2).count==5)
+    data[6][2]=nil;fire("BAG_UPDATE",6);tick()
+    assert(panel:FindItemButtonByBankTabAndContainerSlotID(6,2).count==0)
+    leave()
+    assert(not next(panel.events) and not view:IsVisible() and not db.bank.enabled)
     print("PASS: deferred bank toggles, combat capacity changes, manual backpack ownership and no auto-purchase of paid sockets")
+    BankItemSearchBox.restricted=true
+    setting.set(true);visit()
+    assertNative(88,3)
+    BankItemSearchBox.restricted=false
+    leave();visit()
+    assertUnified()
+    local beforeClose=closed
+    bank:Hide()
+    EventRegistry:TriggerEvent("UIParentPanelManager.HideUIPanel",bank);tick()
+    assert(not view:IsVisible() and closed==beforeClose+1)
+    bank.parentRestricted=secret
+    setting.set(false);visit()
+    assertUnified()
+    bank.parentRestricted=false
+    input(view.CloseButton,"OnClick","LeftButton");tick()
+    visit()
+    assertNative(88,3)
+    leave()
+    print("PASS: restricted parenting preserves the working bank, panel dismissal closes the interaction once")
     ItemEventListener = backpackListener
 end
 checkBank()
@@ -2208,7 +2319,6 @@ checkBank()
 -- Replay actual native container lifecycle and rendering against the same bag data.
 local function checkBagUpdates()
     local clock = dofile("tests/support/timers.lua")
-    function Mixin(frame,methods) for k,v in pairs(methods) do frame[k]=v end;return frame end
     assert(loadstring(sourceRange("local BagUpdaterMixin =", "local function ContainerFrame_IsHeldBag")..
         sourceRange("function ContainerFrame_OnEvent", "function ContainerFrame_AddButtons_BagFilters")))()
     loadRange("function ContainerFrame_OnLoad", "function ContainerFrame_UpdatePortraitPosition")

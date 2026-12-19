@@ -63,7 +63,7 @@ Projected points can add at most 50% to a zone's current score. The counts and X
 
 ## Movable backpack and bank
 
-Enable **Move default backpack and bank** under **Settings → AddOns → LitePlus → Bags and bank**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions**, beside this toggle, clears both native window positions; it does not reset LitePlus's unified backpack. Individual bags keep their default layout.
+Enable **Move default backpack and bank** under **Settings → AddOns → LitePlus → Bags and bank**, then drag either window by its title bar outside combat. A single click on the combined backpack title toggles its bag menu. The default combined backpack and the bank each remember their own account-wide position. Turning the option off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears only the two native window positions. Both unified windows keep their own positions. Individual bags keep their default layout.
 
 ## Unified backpack
 
@@ -79,7 +79,7 @@ Outside combat, drop an item on the blank space between slots or at the end of a
 
 The Blizzard-style frame uses 12 columns, 37-unit item buttons, 4-unit spacing and 14-unit gaps between sections. Native divider textures separate sections without extra text headings. Hover over a bottom icon to see its section name. Tall inventories scroll without shrinking item buttons. The broom to the right of the search field runs Blizzard's built-in bag sort. The bottom-left currency menu shows readable currency balances and lets you expand or collapse the game's currency headers. The footer shows the current character's money. Hover over it for the recorded character balances when inventory tracking is enabled. Drag the title outside combat to save its position across characters and reloads.
 
-The unified backpack and Blizzard's bank share a search term and the bank's input length limit. Type or clear the search in either window to filter both. If one window stays open, it keeps the current search.
+The unified backpack shares a search term and the bank's input length limit with either bank window. Type or clear the search in either window to filter both. If one window stays open, it keeps the current search.
 
 Buttons are prepared for actual bag capacity outside combat, then reused for combat opening. A layout with unreadable bag capacity or type, or a layout changed during combat, is hidden until it can be prepared. Reopen the backpack when it is ready. While an item's data loads, its slot stays hidden and cannot be clicked. Other slots update immediately. Closing the window or disabling the feature cancels outstanding item refreshes.
 
@@ -87,13 +87,15 @@ In Forever, verify the usual bag keys and buttons in both native bag modes, merc
 
 ## Unified bank
 
-**Unified bank** shows all your personal bank slots in one scrollable, 12-column grid. It is on by default unless you previously turned it off under **Settings → AddOns → LitePlus → Bags and bank**. It works with either backpack and with character inventory tracking turned off.
+**Unified bank** shows your personal bank in a separate window with the same 12-column grid, scrolling, search and gold display as the unified backpack. Drag the title outside combat to save its position. It works with either backpack and with character inventory tracking turned off.
+
+The setting is on by default under **Settings → AddOns → LitePlus → Bags and bank**. LitePlus preserves an existing off setting. Changes take effect on the next visit outside combat. If LitePlus cannot confirm that your character has the first free bank slot, Blizzard handles that visit and opens the slot. Close and reopen the bank to use the unified window.
 
 The built-in bank space and ordinary bags share the top grid. Profession and ammunition bags of the same type share a section below it. Use the bottom icons to fold or expand sections outside combat. The bank remembers these choices separately from your backpack. Hover over a bank bag to highlight its slots, or over a section icon to highlight the group. Dropping an item between slots outside combat checks matching specialized bags first, including folded ones.
 
-Blizzard's bank window keeps its search field, sort confirmation, bag sockets and purchase controls. Buying a socket adds space once you equip a bag there. Right-click to transfer items, drag between slots or Shift-click to split a stack. **Move default backpack and bank** still controls dragging and saving the bank position.
+Right-click to transfer items, drag between slots or Shift-click to split a stack. The broom follows Blizzard's bank sorting confirmation preference. The bottom row shows purchased bag sockets and the cost of the next one. Confirm the purchase in Blizzard's dialog, then equip a bag in the new socket to add space.
 
-Blizzard's pages remain available while bank capacity or bag types are loading. If an occupied slot is still loading, it stays hidden and cannot be clicked. Turning the feature off rebuilds the native page with the current slots and quantities. Setting changes during combat take effect after combat ends. If the layout changes during combat, the unified grid hides until it can be rebuilt.
+While bank capacity or bag types are loading, the window shows a waiting message. Individual slots with incomplete item data stay hidden until they can be read. If the layout changes in combat, the grid returns after combat. Reopen the bank if the data remains unavailable.
 
 ## Enhanced item tooltips
 

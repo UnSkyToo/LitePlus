@@ -1,24 +1,19 @@
 local _, ns = ...
-local grid, layout = ns.BagGrid, ns.BackpackLayout
+local L, grid, layout = ns.L, ns.BagGrid, ns.BackpackLayout
 local module = { defaultEnabled = true }
 ns.Bank = module
 
 local CHARACTER = Enum.BankType.Character
 local FIRST, LAST = Enum.BagIndex.CharacterBankTab_1, Enum.BagIndex.CharacterBankTab_9
--- Keep the native search, bag sockets and purchase row outside the scroll box.
-local HEADER, FOOTER, SCREEN_MARGIN = 62, 124, 70
--- These BankPanel events only update its paged item buttons in Forever.
-local PAGE_EVENTS = { "BAG_UPDATE", "INVENTORY_SEARCH_UPDATE", "ITEM_LOCK_CHANGED" }
 local events = CreateFrame("Frame")
-local options, bank, panel, window, original, syncingPurchases
+local options, bank, window, hiddenParent, searchAnchor
+local open, unlocked, ready, rebuild, questsDirty
 local dirty, waiting, visible = {}, {}, {}
-local templatesReady, open, rebuild, questsDirty, refresh, applyState, updateSlot
+local refresh, updateSlot
 
 local function canUseBank()
-    local kind = bank:GetActiveBankType()
-    if issecretvalue(kind) or kind ~= CHARACTER then return false end
-    local canUse = C_Bank.CanUseBank(CHARACTER)
-    return not issecretvalue(canUse) and canUse
+    local kind, usable = bank:GetActiveBankType(), C_Bank.CanUseBank(CHARACTER)
+    return canaccessallvalues(kind, usable) and kind == CHARACTER and usable
 end
 
 local function itemLoaded(id, success)
@@ -74,33 +69,8 @@ local function readLayout()
     return bags, state
 end
 
--- The native socket strip and page cache read purchases separately. Either
--- can still show the first tab after the complete ID list becomes available.
-local function purchasesReady(bags)
-    local cached = panel.purchasedBankTabData
-    if issecretvalue(cached) or (cached and not canaccesstable(cached)) then return false end
-    local stale = not cached or #cached ~= #bags
-    if not stale then
-        for socket in bank.itemButtonBagPool:EnumerateActive() do
-            local index, locked = socket.bagSlotID, socket.DisabledOverlay:IsShown()
-            if canaccessallvalues(index, locked) and index and locked ~= (index > #bags) then
-                stale = true
-                break
-            end
-        end
-    end
-    if not stale then return true end
-    if InCombatLockdown() then return false end
-    local tabs = C_Bank.FetchPurchasedBankTabData(CHARACTER)
-    if issecretvalue(tabs) or not tabs or not canaccesstable(tabs) or #tabs ~= #bags then return false end
-    syncingPurchases = true
-    bank:RefreshAll()
-    syncingPurchases = false
-    return true
-end
-
 local function layoutChanged(bags, state)
-    if not original or not window:IsShown() or #bags ~= #window.bags then return true end
+    if not ready or #bags ~= #window.bags then return true end
     for _, bag in ipairs(bags) do
         local old, new = window.snapshot[bag], state[bag]
         if not old or old.count ~= new.count or old.id ~= new.id or old.kind ~= new.kind or old.icon ~= new.icon then
@@ -112,9 +82,12 @@ end
 
 local retryRead, stopRetry = grid.CreateReadRetries(function(pending)
     if not open then return end
-    if pending[panel] then
+    if pending[window] then
         refresh()
-    elseif original and window:IsVisible() and not rebuild and canUseBank() then
+    elseif rebuild then
+        -- OnUpdate must validate the slot bindings before we retry them.
+        return false
+    elseif ready and window:IsVisible() and canUseBank() then
         for button in pairs(pending) do updateSlot(button) end
     end
 end)
@@ -146,7 +119,7 @@ local function initSlot(button)
 end
 
 local function dropOnBackground(_, button)
-    if not open or not original or rebuild or not canUseBank() then return end
+    if not open or not ready or rebuild or not canUseBank() then return end
     local target = grid.FindDropTarget(window, button)
     if target then
         initSlot(target)
@@ -169,16 +142,16 @@ end
 updateSlot = function(button)
     local fresh = initSlot(button)
     local location = button:GetItemLocation()
-    local exists, ready = grid.SlotStatus(location)
+    local exists, cached = grid.SlotStatus(location)
     local matches
-    if ready then
+    if cached then
         if not fresh then
             -- The native bank cooldown only applies the dim tint, even when a slot is reused.
             SetItemButtonTextureVertexColor(button, 1, 1, 1)
             button:Refresh()
         end
         matches = slotMatches(exists, button.itemInfo)
-    elseif ready == false then
+    elseif cached == false then
         requestItem(location, C_Item.GetItemID(location), button:GetBankTabID())
     end
     -- A missing container record can look empty even after the item is cached.
@@ -200,136 +173,260 @@ local function updateItems(all)
     end
 end
 
--- Keep BankFrame and BankPanel shown. The native search, sort, purchase, bag
--- sockets and banker interaction all depend on their normal show/hide scripts.
-local function showPages(shown)
-    for tab in bank.bankPageTabPool:EnumerateActive() do
-        if not issecretvalue(tab.bankType) and tab.bankType == CHARACTER then tab:SetShown(shown) end
+local function updatePrice()
+    local purchase = window.Purchase
+    local nextTab = C_Bank.FetchNextPurchasableBankTabData(CHARACTER)
+    local cost = not issecretvalue(nextTab) and nextTab and canaccesstable(nextTab) and nextTab.tabCost
+    if issecretvalue(cost) or type(cost) ~= "number" or cost <= 0 then
+        purchase:Hide()
+        return
     end
+    purchase.Price:SetText(MoneyFormatterUtil.FormatMoney(cost, MoneyFormatterPresets.CompactWithZero))
+    local tint = not issecretvalue(nextTab.canAfford) and nextTab.canAfford == false and 0.2 or 1
+    purchase.Price:SetTextColor(1, tint, tint)
+    purchase:SetEnabled(not InCombatLockdown())
+    purchase:Show()
 end
 
-local function setPageUpdates(enabled)
-    -- BankPanel registers on show and unregisters on hide.
-    if panel:IsVisible() then grid.SetNativeEvents(panel, PAGE_EVENTS, original.paused, enabled) end
+local function updateSockets()
+    -- The first tab provides the built-in space. Only later tabs have sockets.
+    local row = window.Sockets
+    for i = 2, LAST - FIRST + 1 do
+        local socket = row[i]
+        local bag = FIRST + i - 1
+        if window.snapshot[bag] then
+            if not socket then
+                socket = CreateFrame("ItemButton", nil, row, "BankItemButtonBagTemplate")
+                socket:SetScale(1)
+                socket:SetSize(32, 32)
+                socket:SetPoint("LEFT", (i - 2) * 37, 0)
+                socket.bankType, socket.bagSlotID = CHARACTER, i
+                socket.tooltipText = BANK_BAG
+                socket:HookScript("OnHide", hideSlot)
+                row[i] = socket
+            end
+            socket:SetItemLocation(ns.GetBankBagLocation(bag))
+            socket:Show()
+        elseif socket then
+            socket:Hide()
+        end
+    end
+    updatePrice()
 end
 
-local function restore()
-    if not original then return end
-    -- BANKFRAME_CLOSED can arrive before the children receive OnHide.
-    if StackSplitFrame and not issecretvalue(StackSplitFrame.owner) and visible[StackSplitFrame.owner] then
-        StackSplitFrame:Hide()
+local function createWindow()
+    window = grid.CreateWindow("LitePlusBank", options, "BOTTOMLEFT", L.BANK_TITLE, L.UNIFIED_BANK, BAG_CLEANUP_BANK)
+    grid.Setup(window, visible, 15, createSlot, dropOnBackground, toggleSection)
+    Mixin(window.SortButton, BankAutoSortButtonMixin)
+    window.SortButton:SetScript("OnClick", window.SortButton.OnClick)
+    window.Search = BankItemSearchBox
+    window.Loading = window:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    window.Loading:SetPoint("TOP", 0, -78)
+    window.Loading:SetText(L.BANK_WAIT)
+    window.Loading:Hide()
+
+    local row = CreateFrame("Frame", nil, window)
+    window.Sockets = row
+    row:SetSize(layout.gridWidth, 34)
+    row:SetPoint("BOTTOMLEFT", 15, 34)
+    -- The native socket template delegates highlighting and bag changes to its parent.
+    row.BankPanel = window
+    function window:ToggleButtonGlowForItemsOfBankBag(bag, show)
+        if show then grid.Highlight(self, bag)
+        elseif self.highlightedBag == bag then grid.Highlight(self) end
     end
+    row.RefreshAll = function() queueLayout() end
+
+    local purchase = CreateFrame("Button", nil, row, "BankPanelPurchaseButtonScriptTemplate,UIPanelButtonTemplate")
+    window.Purchase = purchase
+    purchase:SetAttribute("overrideBankType", CHARACTER)
+    purchase:SetPoint("RIGHT")
+    purchase:SetSize(112, 22)
+    purchase:SetText(BANKSLOTPURCHASE)
+    purchase.Price = purchase:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+    purchase.Price:SetPoint("RIGHT", purchase, "LEFT", -8, 0)
+
+    window:SetScript("OnHide", function(self)
+        grid.StopMoving(self)
+        if open and not self:IsShown() then C_Bank.CloseBankFrame() end
+    end)
+end
+
+local function showWaiting()
+    if window.Loading:IsShown() then return end
+    ready = false
     grid.Highlight(window)
-    window:Hide()
     wipe(visible)
     stopRetry()
-    if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
-    setPageUpdates(true)
-    panel:SetSize(original.panelWidth, original.panelHeight)
-    bank:SetSize(original.width, original.height)
-    original = nil
-    -- The unified layout can temporarily fall back while a bag type loads.
-    if open and panel:IsVisible() and canUseBank() then panel:RefreshAllItemsForSelectedTab() end
-    for button in panel:EnumerateValidItems() do button:Show() end
-    showPages(true)
+    window.Loading:Show()
+    window.ScrollBox:Hide()
+    window.ScrollBar:Hide()
+    window.Sockets:Hide()
+    window.SortButton:SetEnabled(false)
+    if not InCombatLockdown() then window:SetSize(layout.gridWidth + 30, 152) end
+    for _, section in pairs(window.Sections) do
+        if section.button then section.button:Hide() end
+    end
 end
 
 local function arrange(bags, state)
-    local height = UIParent:GetHeight()
-    if issecretvalue(height) or not height or height <= HEADER + FOOTER + SCREEN_MARGIN then restore(); return end
-    if not original then
-        local width, frameHeight = bank:GetSize()
-        local panelWidth, panelHeight = panel:GetSize()
-        if not canaccessallvalues(width, frameHeight, panelWidth, panelHeight) then return end
-        original = { width = width, height = frameHeight, panelWidth = panelWidth, panelHeight = panelHeight, paused = {} }
-    end
-    if not window then
-        window = CreateFrame("Frame", "LitePlusBank", panel)
-        window:Hide()
-        window:SetPoint("TOPLEFT")
-        window.EnumerateValidItems = function() return pairs(visible) end
-        grid.Setup(window, HEADER, 15, createSlot, dropOnBackground, toggleSection)
-    end
-    grid.Arrange(window, bags, state, options.collapsed, HEADER + FOOTER, height - SCREEN_MARGIN)
-    grid.EnableSections(window, true)
-    panel:SetSize(window:GetSize())
-    bank:SetSize(window:GetSize())
-    for button in panel:EnumerateValidItems() do button:Hide() end
-    showPages(false)
+    stopRetry()
+    window.Loading:Hide()
+    window.ScrollBox:Show()
+    grid.Arrange(window, bags, state, 122)
+    updateSockets()
+    window.Sockets:Show()
     wipe(visible)
-    window:Show()
-    setPageUpdates(false)
+    ready = true
+    grid.EnableSections(window, true)
+    window.SortButton:SetEnabled(true)
 end
 
 refresh = function()
     events:SetScript("OnUpdate", nil)
     if not open then return end
-    if not panel:IsVisible() or not canUseBank() then
-        stopRetry()
-        restore()
-        return
-    end
-    local refreshAll = false
-    if rebuild then
-        local bags, state = readLayout()
-        if not bags or not purchasesReady(bags) then
-            restore()
-            if not InCombatLockdown() then retryRead(panel, true) end
+    local usable, changed = canUseBank(), false
+    if rebuild or not usable then
+        local bags, state
+        if usable then bags, state = readLayout() end
+        changed = not bags or rebuild == "arrange" or layoutChanged(bags, state)
+        if not bags or (changed and InCombatLockdown()) then
+            rebuild = "arrange"
+            showWaiting()
+            if not InCombatLockdown() then retryRead(window, true) end
             return
         end
-        if rebuild == "arrange" or layoutChanged(bags, state) then
-            stopRetry()
-            if InCombatLockdown() then restore(); return end
-            arrange(bags, state)
-            refreshAll = true
-        end
+        if changed then arrange(bags, state) end
     end
-    if original and window:IsVisible() then updateItems(refreshAll) end
+    updateItems(changed)
     wipe(dirty)
     rebuild, questsDirty = false, false
 end
 
-local function close(regenerate)
-    local restoreNative = regenerate and open
+local function closeBank()
     open, rebuild, questsDirty = false, false, false
-    events:UnregisterAllEvents()
-    events:SetScript("OnUpdate", nil)
     stopRetry()
     for _, load in pairs(waiting) do load.cancel() end
     wipe(waiting)
     wipe(dirty)
-    restore()
-    -- A disabled view may already be showing fallback pages. Fetch the
-    -- purchases again before rebuilding the sockets and the selected page.
-    if restoreNative and not InCombatLockdown() and panel:IsVisible() and canUseBank() then
-        bank:RefreshAll()
+    if StackSplitFrame and not issecretvalue(StackSplitFrame.owner) and visible[StackSplitFrame.owner] then
+        StackSplitFrame:Hide()
     end
+    window:Hide()
+    showWaiting()
+    window.Search:ClearFocus()
+    bank.BankPanel:CloseAllBankPopups()
+    CloseAllBags(window)
 end
 
-local function onShow()
-    if not options.enabled or not panel:IsVisible() then return end
+local function openBank()
     open = true
-    for _, event in ipairs({ "BANKFRAME_OPENED", "BANKFRAME_CLOSED", "BANK_TABS_CHANGED", "PLAYERBANKSLOTS_CHANGED",
-        "BAG_CONTAINER_UPDATE", "BAG_UPDATE", "ITEM_LOCK_CHANGED", "INVENTORY_SEARCH_UPDATE", "DISPLAY_SIZE_CHANGED",
-        "BAG_UPDATE_COOLDOWN", "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED",
-        "UI_SCALE_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+    for _, event in ipairs({ "PLAYERBANKSLOTS_CHANGED", "BAG_CONTAINER_UPDATE", "BAG_UPDATE", "ITEM_LOCK_CHANGED",
+        "INVENTORY_SEARCH_UPDATE", "DISPLAY_SIZE_CHANGED", "UI_SCALE_CHANGED", "BAG_UPDATE_COOLDOWN",
+        "QUEST_ACCEPTED", "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "PLAYER_MONEY",
+        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
         events:RegisterEvent(event)
     end
-    queueLayout()
+    grid.UpdateTitle(window)
+    grid.UpdateMoney(window)
+    -- Even a no-op OpenAllBags triggers the backpack's refresh hook.
+    if not IsAnyBagOpen() then OpenAllBags(window) end
+    window:Show()
+    queueLayout(true)
+end
+
+-- Switch parents only between visits. Reparenting a visible BankFrame would
+-- run Blizzard's OnHide and end the current interaction.
+local function canSwitch()
+    local search = BankItemSearchBox
+    local aspect = Enum.ForbiddenAspect.ChangeParent
+    if not grid.CanChange(bank, aspect) or not grid.CanChange(search, aspect) then return false end
+    local restricted, secret = search:IsAnchoringRestricted(), search:IsAnchoringSecret()
+    return canaccessallvalues(restricted, secret) and not restricted and not secret
+end
+
+local function attach()
+    local search = BankItemSearchBox
+    local point, relative, relativePoint, x, y = search:GetPoint(1)
+    local width, height = search:GetSize()
+    if not canaccessallvalues(point, relative, relativePoint, x, y, width, height) or not point then return end
+    if not hiddenParent then hiddenParent = CreateFrame("Frame"); hiddenParent:Hide() end
+    if not window then createWindow() end
+    searchAnchor = { point, relative, relativePoint, x, y, width = width, height = height }
+    bank:SetParent(hiddenParent)
+    search:SetParent(window)
+    grid.AnchorSearch(window)
+    showWaiting()
+    ns.MovableBags.Refresh()
+end
+
+local function detach()
+    local search = BankItemSearchBox
+    search:ClearAllPoints()
+    search:SetParent(bank)
+    search:SetSize(searchAnchor.width, searchAnchor.height)
+    search:SetPoint(unpack(searchAnchor, 1, 5))
+    bank:SetParent(UIParent)
+    searchAnchor = nil
+    ns.MovableBags.Refresh()
+end
+
+local function checkFirstTab()
+    if unlocked then return end
+    local count = C_Bank.FetchNumPurchasedBankTabs(CHARACTER)
+    unlocked = not issecretvalue(count) and type(count) == "number" and count > 0
+end
+
+local function applyState()
+    if not bank or open then return end
+    events:SetScript("OnUpdate", nil)
+    events:UnregisterAllEvents()
+    if not options.enabled and not searchAnchor then return end
+    events:RegisterEvent("BANKFRAME_OPENED")
+    events:RegisterEvent("BANKFRAME_CLOSED")
+    events:RegisterEvent("BANK_TABS_CHANGED")
+    if bank:IsShown() or (options.enabled and searchAnchor) then return end
+    if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
+    if not canSwitch() then return end
+    if not options.enabled then
+        detach()
+        events:UnregisterAllEvents()
+        return
+    end
+    -- Let Blizzard grant a new character's free first tab on the native visit.
+    checkFirstTab()
+    if not unlocked then events:RegisterEvent("PLAYER_ENTERING_WORLD"); return end
+    if bank:GetParent() == UIParent and BankItemSearchBox:GetParent() == bank then attach() end
 end
 
 events:SetScript("OnEvent", function(_, event, bag, slot)
-    if event == "PLAYER_REGEN_ENABLED" then
-        if not open or not options.enabled then
-            applyState()
+    if event == "BANKFRAME_CLOSED" then
+        if open then closeBank() end
+        events:SetScript("OnUpdate", applyState)
+    elseif event == "BANKFRAME_OPENED" then
+        if not searchAnchor then checkFirstTab()
+        elseif not open then openBank() end
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        applyState()
+    elseif event == "PLAYER_REGEN_ENABLED" then
+        if open then
+            grid.EnableSections(window, true)
+            window.SortButton:SetEnabled(ready)
+            window.Purchase:SetEnabled(true)
+            if rebuild or not ready then queueLayout() end
         else
-            if original then grid.EnableSections(window, true) end
-            if rebuild or not original or not window:IsShown() then queueLayout() end
+            applyState()
         end
-    elseif event == "BANKFRAME_CLOSED" then
-        close()
+    elseif not open then
+        if event == "BANK_TABS_CHANGED" then checkFirstTab() end
     elseif event == "PLAYER_REGEN_DISABLED" then
-        if original then grid.EnableSections(window, false) end
+        grid.StopMoving(window)
+        grid.EnableSections(window, false)
+        window.SortButton:SetEnabled(false)
+        window.Purchase:SetEnabled(false)
+    elseif event == "PLAYER_MONEY" then
+        grid.UpdateMoney(window)
+        if ready and not InCombatLockdown() then updatePrice() end
     elseif event == "BAG_UPDATE" then
         if not issecretvalue(bag) and type(bag) == "number" and bag >= FIRST and bag <= LAST then
             dirty[bag] = true
@@ -349,59 +446,21 @@ events:SetScript("OnEvent", function(_, event, bag, slot)
             end
         end
     elseif event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_ACCEPTED" or event == "QUEST_LOG_UPDATE" then
-        if not original or (event == "UNIT_QUEST_LOG_CHANGED" and (issecretvalue(bag) or bag ~= "player")) then return end
+        if not ready or (event == "UNIT_QUEST_LOG_CHANGED" and (issecretvalue(bag) or bag ~= "player")) then return end
         questsDirty = true
         events:SetScript("OnUpdate", refresh)
     elseif event == "ITEM_LOCK_CHANGED" then
-        if not original or not window:IsVisible() or not canaccessallvalues(bag, slot) then return end
+        if not ready or not window:IsVisible() or not canaccessallvalues(bag, slot) then return end
         local slots, count = grid.GetLayoutSlots(window, bag)
         if slots and slot and slot >= 1 and slot <= count then updateSlot(slots[slot]) end
     elseif event == "INVENTORY_SEARCH_UPDATE" then
-        if original then BankPanelMixin.UpdateSearchResults(window) end
+        if ready then BankPanelMixin.UpdateSearchResults(window) end
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         queueLayout(true)
     elseif event ~= "BANK_TABS_CHANGED" or (not issecretvalue(bag) and bag == CHARACTER) then
         queueLayout()
     end
 end)
-
-local function installHooks()
-    bank, panel = BankFrame, BankFrame.BankPanel
-    panel:HookScript("OnShow", onShow)
-    panel:HookScript("OnHide", function() if open then close() end end)
-    hooksecurefunc(panel, "GenerateItemSlotsForSelectedTab", function()
-        if not open then return end
-        if original then
-            local height, panelHeight = bank:GetHeight(), panel:GetHeight()
-            if canaccessallvalues(height, panelHeight) then
-                original.height, original.panelHeight = height, panelHeight
-            end
-            window:Hide()
-        end
-        if not syncingPurchases then queueLayout() end
-    end)
-    hooksecurefunc(bank, "RefreshPageTabs", function()
-        if original and open and not InCombatLockdown() and canUseBank() then
-            showPages(false)
-        end
-    end)
-    hooksecurefunc(panel, "ToggleButtonGlowForItemsOfBankBag", function(_, bag, show)
-        if not open or not original or not canaccessallvalues(bag, show) then return end
-        if show then grid.Highlight(window, bag)
-        elseif window.highlightedBag == bag then grid.Highlight(window) end
-    end)
-end
-
-applyState = function()
-    if not templatesReady then return end
-    if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
-    close(not options.enabled)
-    if not options.enabled or not C_Bank.ShouldUsePlayerBagsInBank()
-        or not BankFrame or not BankFrame.BankPanel or not BankFrame.bankPageTabPool
-        or not BankFrame.itemButtonBagPool or not BankFrame.RefreshAll then return end
-    if not bank then installHooks() end
-    onShow()
-end
 
 function module.IsEnabled()
     return options.enabled
@@ -413,15 +472,15 @@ function module.SetEnabled(enabled)
 end
 
 function module.Initialize(saved)
-    if type(saved.bank) ~= "table" then saved.bank = {} end
-    options = saved.bank
-    if type(options.enabled) ~= "boolean" then options.enabled = module.defaultEnabled end
-    if type(options.collapsed) ~= "table" then options.collapsed = {} end
-    for key, value in pairs(options.collapsed) do
-        if type(value) ~= "boolean" then options.collapsed[key] = nil end
-    end
+    options = grid.GetOptions(saved, "bank", module.defaultEnabled)
     EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", function()
-        templatesReady = true
+        if not BankFrame or not BankFrame.BankPanel or not BankItemSearchBox or not C_Bank.ShouldUsePlayerBagsInBank() then return end
+        bank = BankFrame
+        EventRegistry:RegisterCallback("UIParentPanelManager.HideUIPanel", function(_, frame)
+            if frame ~= bank or (not options.enabled and not searchAnchor) then return end
+            -- The interaction may end a frame before the panel manager hides BankFrame.
+            if open then window:Hide() else events:SetScript("OnUpdate", applyState) end
+        end, module)
         applyState()
     end)
 end

@@ -9,7 +9,7 @@ local layout, grid = ns.BackpackLayout, ns.BagGrid
 local QUEST_EVENTS = { "QUEST_ACCEPTED", "UNIT_QUEST_LOG_CHANGED" }
 local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
 local options, window, templatesReady, active, hooked, hiddenParent
-local moving, forwarding, pendingAction, layoutReady
+local forwarding, pendingAction, layoutReady
 local readyButtons, dirtyBags = {}, {}
 local externalUpdate, fullRefresh
 local snapshot, requestedItems, itemLoads, nativeParents = {}, {}, {}, {}
@@ -24,43 +24,6 @@ local function queueRefresh(partial)
     if not active or not window then return end
     if not partial then fullRefresh = true end
     events:SetScript("OnUpdate", refresh)
-end
-
-local function applyPosition()
-    if not window or InCombatLockdown() then return end
-    local position = options.position
-    local x, y = -30, 85
-    if type(position) == "table" and type(position.x) == "number" and type(position.y) == "number" then
-        x, y = position.x, position.y
-    end
-    window:ClearAllPoints()
-    window:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", x, y)
-end
-
-local function stopMoving()
-    if not window or not moving then return end
-    window:StopMovingOrSizing()
-    window:SetUserPlaced(false)
-    moving = false
-    if not InCombatLockdown() then
-        local right, bottom = window:GetRight(), window:GetBottom()
-        if right and bottom then
-            options.position = { x = right - UIParent:GetRight(), y = bottom - UIParent:GetBottom() }
-            applyPosition()
-        end
-    end
-end
-
-local function updateTitle()
-    local name = ns.GetPlayerName()
-    if name then window:SetTitle(L.BACKPACK_TITLE:format(name)) end
-end
-
-local function updateMoney()
-    local money = GetMoney()
-    if not issecretvalue(money) and type(money) == "number" then
-        window.Money:SetText(MoneyFormatterUtil.FormatMoney(money, MoneyFormatterPresets.CompactWithZero))
-    end
 end
 
 local function dropOnBackground(_, button)
@@ -102,9 +65,8 @@ local function applyLayout(state)
     if reagent.count > 0 and options.collapsed[reagent.kind] == nil then
         options.collapsed[reagent.kind] = options.showReagents == false
     end
-    grid.Arrange(window, bags, state, options.collapsed, 81, UIParent:GetHeight())
+    grid.Arrange(window, bags, state, 81)
     snapshot, layoutReady = state, true
-    applyPosition()
 end
 
 local function cancelItemLoads()
@@ -248,7 +210,7 @@ local function onWindowEvent(self, event, bag, slot)
         if event == "UNIT_QUEST_LOG_CHANGED" and (issecretvalue(bag) or bag ~= "player") then return end
         self:SetScript("OnUpdate", updateQuestItems)
     elseif event == "PLAYER_MONEY" then
-        updateMoney()
+        grid.UpdateMoney(window)
     end
 end
 
@@ -264,7 +226,7 @@ local function updateContents()
     window:SetScript("OnUpdate", nil)
     updateControls()
     updateItems()
-    updateMoney()
+    grid.UpdateMoney(window)
 end
 
 refresh = function(self)
@@ -341,65 +303,20 @@ end
 
 local function createWindow()
     if window then return end
-    window = CreateFrame("Frame", "LitePlusBackpack", UIParent, "ButtonFrameTemplate")
-    window:Hide()
-    ButtonFrameTemplate_HidePortrait(window)
-    ButtonFrameTemplate_HideButtonBar(window)
-    window.Inset:Hide()
-    window.Bg:SetPoint("TOPLEFT", 6, -21)
-    window:SetFrameStrata("MEDIUM")
-    window:SetToplevel(true)
-    window:EnableMouse(true)
-    window:SetMovable(true)
-    window:SetClampedToScreen(true)
-
-    local title = window.TitleContainer.TitleText
-    title:ClearAllPoints()
-    title:SetAllPoints(window.TitleContainer)
-    title:SetJustifyH("CENTER")
-    title:SetJustifyV("MIDDLE")
-    window:SetTitle(L.BACKPACK_PREVIEW)
-    updateTitle()
-    applyPosition()
-    table.insert(UISpecialFrames, "LitePlusBackpack")
-
-    window.EnumerateValidItems = function() return pairs(readyButtons) end
-    grid.Setup(window, 51.5, 52, createSlot, dropOnBackground, toggleSection)
-
-    local handle = CreateFrame("Frame", nil, window)
-    handle:SetPoint("TOPLEFT", 8, -2)
-    handle:SetPoint("TOPRIGHT", -32, -2)
-    handle:SetHeight(23)
-    handle:EnableMouse(true)
-    handle:RegisterForDrag("LeftButton")
-    handle:SetScript("OnDragStart", function()
-        if not InCombatLockdown() then moving = true; window:StartMoving() end
-    end)
-    handle:SetScript("OnDragStop", stopMoving)
-
-    window.SortButton = grid.IconButton(window, L.BACKPACK_SORT, "crosshair_broom_64")
-    window.SortButton:SetPoint("TOPRIGHT", window, "TOPRIGHT", -13, -28)
+    window = grid.CreateWindow("LitePlusBackpack", options, "BOTTOMRIGHT", L.BACKPACK_TITLE, L.BACKPACK_PREVIEW, L.BACKPACK_SORT)
+    grid.Setup(window, readyButtons, 52, createSlot, dropOnBackground, toggleSection)
     window.SortButton:SetScript("OnClick", function() if not InCombatLockdown() then C_Container.SortBags() end end)
     window.CurrencyButton = grid.IconButton(window, L.BACKPACK_CURRENCIES, nil, "Interface\\MoneyFrame\\UI-GoldIcon")
     window.CurrencyButton:SetPoint("BOTTOMLEFT", 15, 6)
     window.CurrencyButton:SetScript("OnClick", showCurrencies)
 
     window.Search = CreateFrame("EditBox", nil, window, "SearchBoxTemplate")
-    window.Search:SetPoint("TOPLEFT", 24, -28)
-    window.Search:SetPoint("RIGHT", window.SortButton, "LEFT", -3, 0)
-    window.Search:SetHeight(22)
+    grid.AnchorSearch(window)
     window.Search:SetMaxLetters(BankItemSearchBox:GetMaxLetters())
     window.Search:HookScript("OnTextChanged", applySearch)
     -- Opening the bank can leave the backpack open. Closing it clears the native filter.
     BankItemSearchBox:HookScript("OnShow", applySearch)
     BankItemSearchBox:HookScript("OnHide", applySearch)
-    window.Money = window:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-    window.Money:SetPoint("BOTTOMRIGHT", -10, 10)
-    local moneyButton = CreateFrame("Button", nil, window)
-    moneyButton:SetAllPoints(window.Money)
-    moneyButton:SetScript("OnEnter", function(self) ns.Inventory.ShowGoldTooltip(self, self) end)
-    moneyButton:SetScript("OnLeave", function(self) ns.Inventory.HideGoldTooltip(self) end)
-    moneyButton:SetScript("OnHide", function(self) ns.Inventory.HideGoldTooltip(self) end)
     window:SetScript("OnEvent", onWindowEvent)
     window:SetScript("OnShow", function()
         PlaySound(SOUNDKIT.IG_BACKPACK_OPEN)
@@ -428,7 +345,7 @@ local function createWindow()
         wipe(dirtyBags)
         externalUpdate, fullRefresh = false, false
         wipe(readyButtons)
-        stopMoving()
+        grid.StopMoving(window)
         window.Search:ClearFocus()
         window.Search:SetText("")
         if not BankItemSearchBox:IsVisible() then C_Container.SetItemSearch(BagItemSearchBox:GetText()) end
@@ -463,8 +380,8 @@ end
 local function onNativeRefresh(frame)
     local saved = nativeParents[frame]
     if not saved then return end
-    -- Unlike bank events, these are registered only at load. A restricted
-    -- handoff can finish on the next native refresh that permits it.
+    -- These events are registered only at load. A restricted handoff can
+    -- finish on the next native refresh that permits it.
     if not active then
         resumeNativeEvents(frame, saved)
         return
@@ -552,7 +469,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_REGEN_DISABLED" then
-        stopMoving()
+        grid.StopMoving(window)
         updateControls()
     elseif event == "PLAYER_REGEN_ENABLED" then
         applyState()
@@ -570,7 +487,7 @@ events:SetScript("OnEvent", function(_, event, id, success)
         queueRefresh(changed)
     else
         if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then layoutReady = false end
-        if event == "PLAYER_ENTERING_WORLD" and window then updateTitle() end
+        if event == "PLAYER_ENTERING_WORLD" and window then grid.UpdateTitle(window) end
         queueRefresh()
     end
 end)
@@ -585,13 +502,7 @@ function module.SetEnabled(enabled)
 end
 
 function module.Initialize(saved)
-    if type(saved.backpackPreview) ~= "table" then saved.backpackPreview = {} end
-    options = saved.backpackPreview
-    if type(options.enabled) ~= "boolean" then options.enabled = module.defaultEnabled end
-    if type(options.collapsed) ~= "table" then options.collapsed = {} end
-    for key, value in pairs(options.collapsed) do
-        if type(value) ~= "boolean" then options.collapsed[key] = nil end
-    end
+    options = grid.GetOptions(saved, "backpackPreview", module.defaultEnabled)
     if options.collapsed.keyring == nil then options.collapsed.keyring = options.showKeyring ~= true end
     SLASH_LITEPLUSBACKPACK1 = "/lpbags"
     SlashCmdList.LITEPLUSBACKPACK = module.Toggle
