@@ -5,6 +5,47 @@ local KEY_FAMILY = 256
 local grid = {}
 ns.BagGrid = grid
 
+-- One ticker per view. A later slot gets all eight attempts even if an
+-- earlier one is about to time out. Ordinary updates never reset its budget.
+function grid.CreateReadRetries(read)
+    local pending, timer = {}
+
+    local function clear()
+        if timer then timer:Cancel(); timer = nil end
+        wipe(pending)
+    end
+
+    local function tick()
+        local current = timer
+        read(pending)
+        if timer ~= current then return end
+        for key, remaining in pairs(pending) do
+            pending[key] = remaining > 1 and remaining - 1 or nil
+        end
+        if not next(pending) then clear() end
+    end
+
+    local function set(key, missing)
+        if missing then
+            pending[key] = pending[key] or 8
+            if not timer then timer = C_Timer.NewTicker(0.5, tick) end
+        elseif pending[key] then
+            pending[key] = nil
+            if not next(pending) then clear() end
+        end
+    end
+
+    return set, clear
+end
+
+function grid.SlotStatus(location)
+    local exists = C_Item.DoesItemExist(location)
+    if issecretvalue(exists) or exists == nil then return end
+    if not exists then return false, true end
+    local ready = C_Item.IsItemDataCached(location)
+    if not issecretvalue(ready) then return true, ready end
+end
+
 -- Change only the native display events that were registered at takeover.
 function grid.SetNativeEvents(frame, names, paused, enabled)
     if InCombatLockdown() then return end
@@ -14,7 +55,10 @@ function grid.SetNativeEvents(frame, names, paused, enabled)
     if issecretvalue(forbidden) or forbidden then return end
     for _, event in ipairs(names) do
         if enabled then
-            if paused[event] then frame:RegisterEvent(event) end
+            if paused[event] then
+                frame:RegisterEvent(event)
+                paused[event] = nil
+            end
         else
             local registered = frame:IsEventRegistered(event)
             if not issecretvalue(registered) and registered then
@@ -93,12 +137,18 @@ function grid.EnableSections(window, enabled)
 end
 
 -- The pool can include folded sections and extra slots from an older, larger bag.
+function grid.GetLayoutSlots(window, bag)
+    local info = window.snapshot[bag]
+    if info and info.count > 0 and window.Sections[info.kind].frame:IsShown() then
+        return window.buttons[bag], info.count
+    end
+end
+
 function grid.UpdateBags(window, changed, updateSlot)
     for bag in pairs(changed) do
-        local info = window.snapshot[bag]
-        if info and info.count > 0 and window.Sections[info.kind].frame:IsShown() then
-            local slots = window.buttons[bag]
-            for slot = 1, info.count do updateSlot(slots[slot]) end
+        local slots, count = grid.GetLayoutSlots(window, bag)
+        if slots then
+            for slot = 1, count do updateSlot(slots[slot]) end
         end
     end
 end

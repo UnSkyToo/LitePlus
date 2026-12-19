@@ -13,9 +13,12 @@ local moving, forwarding, pendingAction, layoutReady
 local readyButtons, dirtyBags = {}, {}
 local externalUpdate, fullRefresh
 local snapshot, requestedItems, itemLoads, nativeParents = {}, {}, {}, {}
-local refresh, applyState
+local refresh, applyState, updateItems
 
 local bags, carried = ns.CarriedBagIDs, ns.CarriedBags
+local retrySlot, clearRetries = grid.CreateReadRetries(function(pending)
+    if active and layoutReady and window:IsVisible() then updateItems(nil, pending) end
+end)
 
 local function queueRefresh(partial)
     if not active or not window then return end
@@ -93,6 +96,7 @@ local function toggleSection(key)
 end
 
 local function applyLayout(state)
+    clearRetries()
     -- Keep the old reagent preference for characters using different bag types.
     local reagent = state[Enum.BagIndex.ReagentBag]
     if reagent.count > 0 and options.collapsed[reagent.kind] == nil then
@@ -114,6 +118,21 @@ end
 
 local repaint = { buttons = {}, EnumerateValidItems = enumerateSlots }
 
+local function renderSlots(batch)
+    ContainerFrameMixin.UpdateItems(batch)
+    for _, button in ipairs(batch.buttons) do
+        -- A cached item may still lack a container record. Check what Blizzard
+        -- rendered without reading GetContainerItemInfo a second time.
+        local rendered = button:HasItem()
+        local readable = not issecretvalue(rendered)
+        local matches = readable and (not not rendered) == button.litePlusOccupied
+        readyButtons[button] = matches and button or nil
+        if not matches and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+        button:SetShown(matches)
+        retrySlot(button, readable and not matches)
+    end
+end
+
 local function itemLoaded(id, success)
     if issecretvalue(id) then return end
     local load = itemLoads[id]
@@ -125,24 +144,19 @@ local function itemLoaded(id, success)
         if issecretvalue(current) or current ~= id then queueRefresh(); return end
     end
     -- The native renderer enumerates only this item's slots, even for a split stack.
-    ContainerFrameMixin.UpdateItems(load)
-    for _, button in ipairs(load.buttons) do
-        readyButtons[button] = button
-        button:Show()
-    end
+    renderSlots(load)
 end
 
 local function updateSlot(button)
     local item = button.litePlusItem
-    local ready = item:IsItemDataCached()
-    if issecretvalue(ready) then ready = nil end
+    local exists, ready = grid.SlotStatus(item:GetItemLocation())
+    button.litePlusOccupied = exists
     if ready then
-        readyButtons[button] = button
         repaint.buttons[#repaint.buttons + 1] = button
-        button:Show()
         return
     end
     -- The item follows its slot. Never leave the previous icon clickable during a load.
+    retrySlot(button, false)
     readyButtons[button] = nil
     if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     button:Hide()
@@ -156,9 +170,11 @@ local function updateSlot(button)
     load.buttons[#load.buttons + 1] = button
 end
 
-local function updateItems(changed)
+updateItems = function(changed, pending)
     wipe(repaint.buttons)
-    if changed then
+    if pending then
+        for button in pairs(pending) do updateSlot(button) end
+    elseif changed then
         -- A pending item can have stacks in both changed and untouched bags.
         for _, load in pairs(itemLoads) do
             for i = #load.buttons, 1, -1 do
@@ -171,7 +187,7 @@ local function updateItems(changed)
         for _, load in pairs(itemLoads) do wipe(load.buttons) end
         for _, button in ipairs(window.layoutButtons) do updateSlot(button) end
     end
-    if #repaint.buttons > 0 then ContainerFrameMixin.UpdateItems(repaint) end
+    if #repaint.buttons > 0 then renderSlots(repaint) end
     for id, load in pairs(itemLoads) do
         if #load.buttons == 0 then
             load.cancel()
@@ -407,6 +423,7 @@ local function createWindow()
         grid.Highlight(window)
         window:UnregisterAllEvents()
         window:SetScript("OnUpdate", nil)
+        clearRetries()
         cancelItemLoads()
         wipe(dirtyBags)
         externalUpdate, fullRefresh = false, false
@@ -438,10 +455,23 @@ local function queueNativeAction(action)
     end)
 end
 
-local function cancelHiddenRefresh(frame)
+local function resumeNativeEvents(frame, saved)
+    grid.SetNativeEvents(frame, QUEST_EVENTS, saved.paused, true)
+    if not next(saved.paused) then nativeParents[frame] = nil end
+end
+
+local function onNativeRefresh(frame)
+    local saved = nativeParents[frame]
+    if not saved then return end
+    -- Unlike bank events, these are registered only at load. A restricted
+    -- handoff can finish on the next native refresh that permits it.
+    if not active then
+        resumeNativeEvents(frame, saved)
+        return
+    end
     -- Opening a hidden container can start an asynchronous render. Its next
     -- Hide won't run OnHide because its parent is already invisible.
-    if active and nativeParents[frame] and frame:GetParent() == hiddenParent then
+    if frame:GetParent() == hiddenParent then
         frame:CancelRefresh()
     end
 end
@@ -450,7 +480,7 @@ local function installHooks()
     if hooked then return end
     for frame in pairs(nativeParents) do
         if frame.AddItemsForRefresh and frame.CancelRefresh then
-            hooksecurefunc(frame, "AddItemsForRefresh", cancelHiddenRefresh)
+            hooksecurefunc(frame, "AddItemsForRefresh", onNativeRefresh)
         end
     end
     for _, name in ipairs({ "ToggleBackpack", "ToggleAllBags" }) do
@@ -480,7 +510,8 @@ applyState = function()
         for i = 0, NUM_CONTAINER_FRAMES do
             local frame = i == 0 and ContainerFrameCombinedBags or _G["ContainerFrame" .. i]
             if frame then
-                local saved = { parent = frame:GetParent(), paused = {} }
+                local saved = nativeParents[frame] or { paused = {} }
+                saved.parent = frame:GetParent()
                 nativeParents[frame] = saved
                 frame:SetParent(hiddenParent)
                 grid.SetNativeEvents(frame, QUEST_EVENTS, saved.paused, false)
@@ -496,10 +527,9 @@ applyState = function()
         window:Hide()
         closeNativeBags()
         for frame, saved in pairs(nativeParents) do
-            grid.SetNativeEvents(frame, QUEST_EVENTS, saved.paused, true)
+            resumeNativeEvents(frame, saved)
             if frame:GetParent() == hiddenParent then frame:SetParent(saved.parent) end
         end
-        wipe(nativeParents)
         ns.MovableBags.Refresh()
         wipe(requestedItems)
         events:SetScript("OnUpdate", nil)

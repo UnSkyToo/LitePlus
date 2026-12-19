@@ -56,12 +56,14 @@ This replay executes parts of Blizzard's UI code. Use a local checkout of [Forev
 lua tests/check-backpack.lua "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"
 ```
 
-For an optional comparison of backpack and personal bank grouping and section order, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875.
+For an optional comparison of backpack and personal bank grouping, section order and bank cooldown tint, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875.
 
 The backpack replay runs Forever's container events, frame generation and asynchronous item refresh in both combined and individual bag modes. It distinguishes the initial native render on open from later hidden updates. A bank-only batch should leave carried items alone. Checks include partial bag updates, shared item loads, quest markers, repeated opens, closing during a load and restoring native events after combat.
 
 The bank replay runs the Forever bank's native page generation, item button methods, sort and purchase controls, and banker open/close methods against simulated containers. It checks the first free slot, purchased empty sockets, same-size bag swaps, two and three pages, search, lock updates, stack splitting, folded drops, delayed loads, combat changes and restoration. The optional comparison checks every visible slot against Baganator's single-view character bank grouping.
 
 The replay also runs Blizzard's item callback system and the bank panel's event registration and refresh methods. With a 208-slot unified bank, bag updates, searches and lock changes should skip the 88 hidden native slots. It checks native event restoration on fallback and disable, restricted event access, and closing the bank during a pending load. Other checks cover cooldown and quest markers, late bag capacity and hidden items with incomplete slot data.
+
+An occupied backpack slot must remain hidden when the item is cached but its container record is missing, including after an asynchronous load. The replay checks that only incomplete slots are retried, that later slots get their own retry attempts, and that closing the window stops the timer. Delayed bank purchases must refresh the socket locks and native page even when the unified view is disabled during fallback.
 
 Verify protected actions, combat transitions and taint in Forever itself. Git archives exclude `tests/`. The player package also excludes `GearWeightSource/` through the [release command](../AGENTS.md).

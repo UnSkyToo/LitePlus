@@ -4,6 +4,7 @@
 
 - Added **Unified bank** under **Bags and bank**. Enabled by default, it combines personal bank pages in a scrollable grid with folding profession and ammunition sections. Blizzard's search, sort, purchase and bag controls stay in place.
 - Reduced duplicate updates in the unified backpack and bank. When the backpack layout stays the same, routine item changes refresh only the affected bags. Bank-only item changes skip the backpack.
+- Fixed occupied backpack slots appearing empty while item details loaded. Delayed bank purchases now refresh the bag locks and native pages. Bank icons regain their normal brightness when a cooldown ends or the item changes.
 - Map markers and leveling recommendations now check for Neutral or higher reputation with Timbermaw Hold on 16 Azshara quests. Updated quest chain requirements and filled in missing pickup and turn-in regions.
 - Expanded the **Not accepted** tooltip warning to 465 item IDs and bag slots marked as having no value. Auction quotes remain visible for auctionable items. Vendor Deals stays disabled.
 - Fixed a Lua error when quest data finished loading while you hovered over a map marker. Map markers and leveling zone previews use standard tooltip lines when the game restricts text measurements.

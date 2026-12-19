@@ -245,6 +245,7 @@ loadRange("function ContainerFrameMixin:UpdateItems()", "function ContainerFrame
 loadRange("function ContainerFrameItemButton_OnClick(self, button)", "function ContainerFrameItemButton_CalculateItemTooltipAnchors")
 loadRange("ContainerFrameItemButtonMixin = {};", "-- NOTE: Tutorials hook this")
 loadRange("local function SplitStack(button, split)", "function ContainerFrameItemButtonMixin:UpdateQuestItem")
+loadRange("function ContainerFrameItemButtonMixin:SetHasItem", "function ContainerFrameItemButtonMixin:SetReadable")
 loadRange("function ContainerFrameItemButtonMixin:SetIsExtended", "function ContainerFrameItemButtonMixin:CheckForTutorials")
 local originalRender = ContainerFrameMixin.UpdateItems
 ContainerFrameMixin.UpdateItems = function(self) renders = renders + 1; originalRender(self) end
@@ -315,7 +316,6 @@ function Methods:SetMaxLetters(max) self.maxLetters = max end
 function Methods:IsInIMECompositionMode() return self.composing end
 function Methods:StartMoving() assert(not combat); self.moving = true end
 function Methods:StopMovingOrSizing() self.moving = false end
-function Methods:SetHasItem(v) self.hasItem = v end
 function Methods:SetItemButtonTexture(v) self.texture = v end
 function Methods:SetMatchesSearch(v) self.matchesSearch = v end
 function Methods:SetItemLocationCallback(cb) self.locationCallback = cb end
@@ -1257,7 +1257,7 @@ mining.button.scripts.OnEnter(mining.button);assert(GameTooltip.text == "Mining"
 keys.button.scripts.OnEnter(keys.button);assert(GameTooltip.text == "Keys")
 
 -- Optional differential check against the installed reference; no reference code is bundled.
-local referenceGroups
+local referenceGroups, referenceCooldown
 if arg[2] then
     local function sourceFile(relative)
         local file = assert(io.open(arg[2] .. "/" .. relative, "rb"))
@@ -1276,6 +1276,10 @@ if arg[2] then
     assert(loadstring("local addonTable = select(2, ...)\n" .. utilities:sub(first, last - 1)))("Baganator", reference)
     assert(loadstring(sourceFile("SingleViews/CollapsingBagSections.lua")))("Baganator", reference)
     referenceGroups = reference.SingleViews.GetCollapsingBagDetails
+    local cooldown = sourceRange("function BaganatorRetailLiveContainerItemButtonMixin:BGRUpdateCooldown()",
+        "function BaganatorRetailLiveContainerItemButtonMixin:BGRUpdateQuests()", sourceFile("ItemViewCommon/ItemButton.lua"))
+    referenceCooldown = assert(loadstring("local BaganatorRetailLiveContainerItemButtonMixin = {}\n" .. cooldown ..
+        "return BaganatorRetailLiveContainerItemButtonMixin.BGRUpdateCooldown"))()
     local order = {0, 1, 2, 3, 4, 5, -1}
     local character = { containerInfo = { bags = {} }, bags = {} }
     for i = 1, 5 do character.containerInfo.bags[i] = { itemID = bagItems[i] } end
@@ -1611,6 +1615,7 @@ local function checkBank()
     ItemButtonUtil.Event, ItemButtonUtil.TriggerEvent = { ItemContextChanged = "ItemContextChanged" }, noop
     CallbackRegistrantMixin = { OnShow = noop, OnHide = noop }
     TextureKitConstants = {}
+    function SetItemButtonTextureVertexColor(button, r, g, b) button.icon:SetVertexColor(r,g,b) end
     function C_Container.GetContainerItemCooldown() return 0, 0, 0 end
     CooldownFrame_Set = noop
     local bank = BankFrame
@@ -1970,16 +1975,16 @@ local function checkBank()
         missing=true;fire("ITEM_LOCK_CHANGED",6,2);reads=0
         clock.advance(5);tick()
         assert(not slot:IsVisible() and reads==8, "incomplete bank slot reads stop after four seconds")
-        missing=false;fire("BAG_UPDATE",6);tick()
-        assert(slot:IsVisible())
+        missing=false;fire("ITEM_LOCK_CHANGED",6,2);tick()
+        assert(slot:IsVisible(), "a new lock event can recover an expired slot")
         C_Container.GetContainerItemInfo=get
         print("PASS: delayed stack on restored native page, hidden incomplete item and bounded slot recovery")
 
         local oldCD, oldQuest, oldSet = C_Container.GetContainerItemCooldown,C_Container.GetContainerItemQuestInfo,CooldownFrame_Set
-        local duration, quest = 0,true
+        local duration, quest, enabled = 0,true,1
         slot.Cooldown={}
         C_Container.GetContainerItemCooldown=function(bag,index)
-            if bag==6 and index==2 then return 1,duration,1 end
+            if bag==6 and index==2 then return 1,duration,enabled end
             return oldCD(bag,index)
         end
         C_Container.GetContainerItemQuestInfo=function(bag,index)
@@ -1995,6 +2000,21 @@ local function checkBank()
         assert(not slot.IconQuestTexture:IsShown())
         quest=true;fire("QUEST_ACCEPTED",10);fire("QUEST_LOG_UPDATE");tick()
         assert(slot.IconQuestTexture:IsShown())
+        local other = { BGR={hasSpell=true}, icon=slot:CreateTexture(), Cooldown={Clear=noop},
+            GetParent=function() return slot:GetParent() end, GetID=function() return 2 end }
+        local function checkTint(expected)
+            assert(slot.icon.vertexColor[1]==expected)
+            if referenceCooldown then
+                referenceCooldown(other)
+                assert(other.icon.vertexColor[1]==expected)
+            end
+        end
+        enabled=0;fire("BAG_UPDATE_COOLDOWN");checkTint(0.4)
+        duration,enabled=0,1;fire("BAG_UPDATE_COOLDOWN");checkTint(1)
+        duration,enabled=60,0;fire("BAG_UPDATE_COOLDOWN");checkTint(0.4)
+        data[6][2]=bankItem(896,4);duration,enabled=0,1
+        fire("BAG_UPDATE",6);tick();checkTint(1)
+        assert(slot.icon.texture==896)
         C_Container.GetContainerItemCooldown,C_Container.GetContainerItemQuestInfo,CooldownFrame_Set=oldCD,oldQuest,oldSet
         slot.Cooldown=nil
         modified=true;input(slot,"OnClick","LeftButton");modified=false
@@ -2005,6 +2025,28 @@ local function checkBank()
         StackSplitFrame:Hide()
         data[6][2]=nil; fire("BAG_UPDATE",6);tick()
         print("PASS: native cooldown and quest markers, unchanged combat transition preserves stack splitting")
+    end
+    do
+        local get, blocked = C_Container.GetContainerItemInfo, 1
+        C_Container.GetContainerItemInfo=function(bag,index)
+            if bag==14 and index==blocked then return end
+            return get(bag,index)
+        end
+        data[14][1]=bankItem(920,3)
+        fire("BAG_UPDATE",14);tick()
+        assert(not view.buttons[14][1]:IsVisible())
+        clock.advance(3.75)
+        blocked=2
+        data[14][2]=bankItem(921,4)
+        fire("BAG_UPDATE",14);tick()
+        assert(view.buttons[14][1]:IsVisible() and not view.buttons[14][2]:IsVisible())
+        clock.advance(0.30);blocked=nil
+        clock.advance(0.5);tick()
+        assert(view.buttons[14][2]:IsVisible() and view.buttons[14][2].count==4)
+        C_Container.GetContainerItemInfo=get
+        data[14][1],data[14][2]=nil,nil
+        fire("BAG_UPDATE",14);tick()
+        print("PASS: a late bank slot gets its own retry budget on the shared clock")
     end
     bank:RefreshPageTabs(1)
     assertNative(false,88,3)
@@ -2021,11 +2063,35 @@ local function checkBank()
 
     -- Keep Blizzard's grid usable while a purchase or an equipped bag is still loading.
     ns.Backpack.SetEnabled(false);tick()
+    local fullTabs=C_Bank.FetchPurchasedBankTabData
+    local function lockedSockets()
+        local n=0
+        for socket in bank.itemButtonBagPool:EnumerateActive() do
+            if socket.DisabledOverlay:IsShown() then n=n+1 end
+        end
+        return n
+    end
+    C_Bank.FetchPurchasedBankTabData=function() return {{ID=6}} end
     partial=true;bank:Show();tick()
-    assertNative(true,88,3)
+    assertNative(true,48,1)
+    assert(lockedSockets()==8)
     assert(not view:IsVisible() and IsAnyBagOpen())
     partial=false;clock.advance(0.5);tick()
-    assert(view:IsVisible() and #view.layoutButtons==208)
+    assert(not view:IsVisible(), "the purchase records still lag the tab IDs")
+    C_Bank.FetchPurchasedBankTabData=fullTabs
+    clock.advance(0.5);tick()
+    assert(view:IsVisible() and #view.layoutButtons==208 and lockedSockets()==0)
+    assertNative(false,88,3)
+    C_Bank.FetchPurchasedBankTabData=function() return {{ID=6}} end
+    partial=true;bank:RefreshAll();tick()
+    assertNative(true,48,1)
+    C_Bank.FetchPurchasedBankTabData=fullTabs
+    partial=false;setting.set(false);tick()
+    assertNative(true,88,3)
+    assert(lockedSockets()==0 and not view:IsVisible(), "disable during fallback refreshes native sockets and items")
+    setting.set(true);tick()
+    assertNative(false,88,3)
+    print("PASS: late purchase records restore all bank sockets and native pages, including disable during fallback")
     local bagID = data[-2][2].itemID
     local bagType = bagTypes[bagID]
     data[6][2]=bankItem(895,4)
@@ -2126,7 +2192,10 @@ local function checkBank()
     local numCreated=created
     bank:Show();tick()
     assert(view:IsVisible() and view.buttons[11][16]==ore and created==numCreated)
+    panel.eventsRestricted=true
     setting.set(false);tick()
+    panel.eventsRestricted=false
+    assert(not panel:IsEventRegistered("BAG_UPDATE"), "never restore events while registration is restricted")
     bank:Hide();bank:Show();tick()
     assertNative(true,88,3)
     assert(not view:IsVisible() and not db.bank.enabled)
@@ -2138,6 +2207,7 @@ checkBank()
 
 -- Replay actual native container lifecycle and rendering against the same bag data.
 local function checkBagUpdates()
+    local clock = dofile("tests/support/timers.lua")
     function Mixin(frame,methods) for k,v in pairs(methods) do frame[k]=v end;return frame end
     assert(loadstring(sourceRange("local BagUpdaterMixin =", "local function ContainerFrame_IsHeldBag")..
         sourceRange("function ContainerFrame_OnEvent", "function ContainerFrame_AddButtons_BagFilters")))()
@@ -2249,6 +2319,40 @@ local function checkBagUpdates()
         reset();fire("BAG_UPDATE",1);fire("BAG_UPDATE_DELAYED");OpenAllBags();tick()
         assert(nativeItems==0 and itemReads==28,"same-frame reopen and bag change render just once")
 
+        do
+            -- Model a cached item whose container record arrives later, with
+            -- no further BAG_UPDATE for the affected bag.
+            local get = C_Container.GetContainerItemInfo
+            local missing = true
+            C_Container.GetContainerItemInfo = function(bag, slot)
+                if missing and bag==0 and slot==1 then return end
+                return get(bag,slot)
+            end
+            fire("BAG_UPDATE",0);fire("BAG_UPDATE_DELAYED");tick()
+            assert(not potion:IsVisible() and not hasItemWait(250))
+            for _,button in window:EnumerateValidItems() do assert(button~=potion) end
+            missing=false
+            reset();fire("BAG_UPDATE",1);fire("BAG_UPDATE_DELAYED");tick()
+            assert(itemReads==4)
+            clock.advance(0.5);tick()
+            assert(itemReads==5 and potion:IsVisible() and potion.count==3 and potion.texture==250)
+
+            uncached[250],missing=true,true
+            fire("BAG_UPDATE",0);fire("BAG_UPDATE_DELAYED");tick()
+            assert(hasItemWait(250))
+            finishItemLoad(250);tick()
+            assert(not potion:IsVisible(), "the async renderer must also verify the slot")
+            missing=false;clock.advance(0.5);tick()
+            assert(potion:IsVisible() and potion.count==3)
+            missing=true;fire("BAG_UPDATE",0);fire("BAG_UPDATE_DELAYED");tick()
+            CloseAllBags();tick();reset()
+            missing=false;clock.advance(5);tick()
+            assert(not window:IsVisible() and not potion:IsVisible() and itemReads==0)
+            C_Container.GetContainerItemInfo=get
+            OpenAllBags();tick()
+            assert(potion:IsVisible() and potion.count==3)
+        end
+
         -- Moving one stack must not remove the other bag's outstanding load.
         uncached[251]=true
         data[0][2],data[1][1]={itemID=251,stackCount=3,iconFileID=251},{itemID=251,stackCount=2,iconFileID=251}
@@ -2293,6 +2397,17 @@ local function checkBagUpdates()
         assert(nativeItems==52 and itemReads==52,"native updates resume after disabling")
         CloseAllBags();tick()
     end
+    combined=false
+    ns.Backpack.SetEnabled(true);tick()
+    ContainerFrame1.restricted=true
+    ns.Backpack.SetEnabled(false);tick()
+    assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
+    OpenAllBags();tick()
+    assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
+    ContainerFrame1.restricted=false
+    fire("BAG_UPDATE",0);tick()
+    assert(ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED") and ContainerFrame1:IsEventRegistered("UNIT_QUEST_LOG_CHANGED"))
+    CloseAllBags();tick()
     ContainerFrame1:UnregisterEvent("QUEST_ACCEPTED")
     ContainerFrame2.restricted=true
     ns.Backpack.SetEnabled(true);tick()
@@ -2300,5 +2415,7 @@ local function checkBagUpdates()
     ns.Backpack.SetEnabled(false);tick()
     assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
     print("PASS: native combined and individual bag refresh counts, partial batches, shared loads, quest events and combat restoration")
+    print("PASS: cached and asynchronous backpack slots stay hidden until readable, retry individually and stop on close")
+    print("PASS: paused quest events survive restricted handoff and resume on the next permitted native refresh")
 end
 checkBagUpdates()
