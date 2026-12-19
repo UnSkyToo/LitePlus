@@ -145,6 +145,18 @@ Base item-ID quotes are saved when their response arrives, including when you cl
 
 Only the latest price and its timestamp are stored. Markets are separated by region, ruleset (or realm), faction and client language. Ordinary items and equipment whose full name matches its base name use the item-ID price first, with old name-keyed records as a fallback. Equipment with an attribute suffix prefers its matching full-name quote and falls back to the base-item reference price when needed. Both use the **Auction** label. An unavailable base name is not guessed, and old records are not cleared. Turning the feature off stops collection and hides its button and tooltip rows while preserving all prices.
 
+Auction prices and crafting estimates below one copper show **<1** with the copper icon. Calculations keep fractional prices until the final amount is displayed.
+
+## Profession crafting costs
+
+Hover over the output icon or a material in your own profession crafting window to compare buying and crafting an item. **Show profession crafting costs** is on by default under **Item tooltips** and requires **Show auction prices**. Bags, chat links and auction listings keep their usual tooltips.
+
+**Crafting cost** uses the last recorded auction prices of the recipe's direct materials, including any you already own. **Crafting savings** subtracts that cost from the item's auction price. Green means crafting is cheaper, red means buying is cheaper and gray means the two cost the same. For example, at 20 copper per Linen Cloth and 50 copper per Bolt of Linen Cloth, making a bolt from two pieces of cloth saves 10 copper. These estimates exclude auction fees and deposits.
+
+Prices are per item. Hold **Shift** to see each required material's quantity and subtotal for one craft. For a fixed batch of several items, Shift shows prices and savings for the entire batch. A variable yield shows the cost per craft and output range without savings. Missing material prices make the cost **Unknown**. Savings require both a known cost and a price for the finished item. If an older price needs a material's name, the open tooltip updates when the name loads.
+
+All professions use the same rules for learned recipes with an item output and fixed material requirements. The output icon uses the selected recipe. A material uses the cheapest known unit cost among learned recipes that make it. LitePlus remembers recipe matches seen since login or reload. If a material has no match, open the profession that makes it with search and filters cleared. When estimating a robe, LitePlus prices the bolts directly. Hover over a bolt to compare buying it with making it from cloth.
+
 ## Auction house Gear Finder
 
 After a full scan, open **Auction Helper** to see **Gear Finder** and the time of the scan above the list. Outside combat, `/lpgear` toggles that page at the auction house or opens a movable window elsewhere. It uses the latest scan from this login or reload for the current market. **Enable auction house Gear Finder** is on by default under **Item tooltips** and requires **Show auction prices**. The scan button and tooltip scores can be hidden independently.

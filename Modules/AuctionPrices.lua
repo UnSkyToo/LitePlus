@@ -1,6 +1,7 @@
 local _, ns = ...
 local L = ns.L
-local module = { defaultEnabled = true, defaultShowScanButton = true, defaultGearFinder = true, defaultVendorFinder = true }
+local module = { defaultEnabled = true, defaultShowScanButton = true, defaultCraftingCosts = true,
+    defaultGearFinder = true, defaultVendorFinder = true }
 ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
@@ -193,6 +194,30 @@ end
 
 function module.IsEnabled()
     return db and db.enabled
+end
+
+-- A divided stack buyout may multiply back to just below a whole copper.
+function module.NormalizeCopper(amount)
+    local nearest = math.floor(amount + 0.5)
+    if math.abs(amount - nearest) < 1e-7 then return nearest end
+    return amount
+end
+
+function module.Money(amount)
+    if not number(amount) then return L.AUCTION_UNKNOWN end
+    amount = module.NormalizeCopper(amount)
+    if amount > 0 and amount < 1 then return "<" .. GetMoneyString(1, true) end
+    return GetMoneyString(math.floor(amount), true)
+end
+
+function module.GetCraftingCosts()
+    return db.craftingCosts
+end
+
+function module.SetCraftingCosts(enabled)
+    db.craftingCosts = enabled
+    ns.CraftingCosts.SetEnabled(db.enabled and enabled)
+    ns.ItemTips.RefreshTooltips()
 end
 
 function module.GetGearFinder()
@@ -711,6 +736,7 @@ end)
 
 function module.SetEnabled(enabled)
     db.enabled = enabled
+    ns.CraftingCosts.SetEnabled(enabled and db.craftingCosts)
     events:UnregisterAllEvents()
     if enabled then
         for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "ADDON_LOADED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED",
@@ -739,6 +765,7 @@ function module.Initialize(saved)
     if type(saved.auctionPrices) ~= "table" then saved.auctionPrices = {} end
     db = saved.auctionPrices
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
+    if type(db.craftingCosts) ~= "boolean" then db.craftingCosts = module.defaultCraftingCosts end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
     if module.HasVendorFinder() and type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end

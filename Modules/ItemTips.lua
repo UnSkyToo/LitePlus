@@ -175,6 +175,8 @@ local function readPrices(tooltip, item)
         or issecretvalue(vendor) or issecretvalue(binding) then return end
     item.shift = IsShiftKeyDown()
     local count, noValue = stackInfo(tooltip, item.shift)
+    item.recipe = ns.CraftingCosts.GetRecipe(tooltip, id)
+    if item.shift and item.recipe and item.recipe.low == item.recipe.high then count = item.recipe.low end
     item.count = count
     item.rejected = noValue or ns.AuctionPrices.IsVendorRejected(id)
     if not item.rejected then item.vendor = vendor end
@@ -213,11 +215,11 @@ end
 local function addPrices(tooltip, item)
     readPrices(tooltip, item)
     local hasVendor = not item.nativeVendor and (item.rejected or item.replaceVendor)
-    if not hasVendor and not item.canAuction then return end
+    if not hasVendor and not item.canAuction and not item.recipe then return end
     tooltip:AddLine(" ")
     local function add(label, amount)
         if item.count > 1 then label = L.AUCTION_STACK:format(label, item.count) end
-        local value = amount and GetMoneyString(math.floor(amount * item.count), true) or L.AUCTION_UNKNOWN
+        local value = ns.AuctionPrices.Money(amount and amount * item.count)
         tooltip:AddDoubleLine(label, value, 1, 0.82, 0, 1, 1, 1)
     end
     if hasVendor then
@@ -233,9 +235,10 @@ local function addPrices(tooltip, item)
             tooltip:AddLine(L.AUCTION_PRICE_TIME:format(date("%Y-%m-%d %H:%M", item.auction.updated)), 0.75, 0.75, 0.75)
         end
         if item.targetPrice then
-            tooltip:AddDoubleLine(L.FINDER_TARGET, GetMoneyString(item.targetPrice, true), 0.25, 1, 0.25, 1, 1, 1)
+            tooltip:AddDoubleLine(L.FINDER_TARGET, ns.AuctionPrices.Money(item.targetPrice), 0.25, 1, 0.25, 1, 1, 1)
         end
     end
+    if item.recipe then ns.CraftingCosts.AddLines(tooltip, item.recipe, item) end
 end
 
 -- Observe levels Blizzard draws so the fallback can avoid duplicating them.
@@ -322,7 +325,10 @@ end
 
 function module.RefreshPrices(changed)
     if not db then return end
-    if changed then return module.RefreshChangedItems(priceChanged, changed) end
+    if changed then
+        ns.CraftingCosts.RefreshPrices(changed)
+        return module.RefreshChangedItems(priceChanged, changed)
+    end
     wipe(rendering)
     if pricesActive ~= ns.AuctionPrices.IsEnabled() then updateHooks() end
     refreshTooltips()

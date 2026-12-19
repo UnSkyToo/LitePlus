@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added **Show profession crafting costs** under **Item tooltips**. Hover over a crafting result or a material you can make to compare its auction price with the cost of making it. Hold Shift for materials and batch totals. This setting is on by default and requires auction prices.
+- Fixed auction stack totals sometimes displaying one copper too little. Auction and crafting prices below one copper now show **<1** with the copper icon.
 - Added **Unified bank** under **Bags and bank**, enabled by default. The personal bank now has a movable window matching the unified backpack, with folding profession and ammunition sections. It uses Blizzard's search, sorting, purchase confirmation and bag slots. Changes to the setting apply on the next visit outside combat.
 - The unified bank shows a lock for every unpurchased bag slot. Click any lock to buy the next slot at the price shown beside the row.
 - Reduced duplicate updates in the unified backpack and bank. When the backpack layout stays the same, routine item changes refresh only the affected bags. Bank-only item changes skip the backpack.

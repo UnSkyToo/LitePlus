@@ -117,6 +117,7 @@ assert(loadfile("Locales.lua"))("LitePlus", ns)
 assert(loadfile("Data/VendorRejections.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
 assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
+assert(loadfile("Modules/CraftingCosts.lua"))("LitePlus", ns)
 ns.AuctionPrices.CreateScanButton(AuctionHouseFrame)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)

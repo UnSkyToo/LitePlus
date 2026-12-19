@@ -7,6 +7,8 @@ lua tests/check-leveling-zones.lua
 lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
 lua tests/check-auction-prices.lua
+lua tests/check-crafting-costs.lua
+lua tests/check-crafting-costs.lua enUS
 lua tests/check-gear-finder.lua
 lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
@@ -17,6 +19,14 @@ The leveling replay uses synthetic quests for eligibility, mixed faction masks, 
 The same replay loads a quest level while the pointer stays over a map pin. It checks that pins and zone previews use native tooltip lines while measurements are restricted. Once measurements are readable again, aligned rows return and the scrollable list can reopen with one click or on the next refresh.
 
 Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
+
+The crafting replay checks native result and reagent tooltip sources, learned recipes, search filters, profession changes, Shift details, fixed and variable yields, required slots, quantity overrides and fractional prices. It also checks delayed names for competing recipes with older name-keyed quotes, synchronous loads, cancellation and failed callbacks. Bag and chat tooltips keep their normal rows with the crafting window open.
+
+To run the same cases with Blizzard's slot rules, pass the locale and the path to `ProfessionsUtil.lua` from the [Forever 1.60.1.71427 checkout](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f).
+
+```sh
+lua tests/check-crafting-costs.lua zhCN "../wow-ui-source/Interface/AddOns/Blizzard_FrameXMLUtil/ProfessionsUtil.lua"
+```
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh.
 

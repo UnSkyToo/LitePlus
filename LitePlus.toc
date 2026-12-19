@@ -21,6 +21,7 @@ Modules\Inventory.lua
 Modules\AuctionScanner.lua
 Modules\AuctionPrices.lua
 Modules\AuctionHelper.lua
+Modules\CraftingCosts.lua
 Modules\GearScore.lua
 Modules\ItemTips.lua
 Modules\AuctionGear.lua

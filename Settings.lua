@@ -150,6 +150,10 @@ function ns.RegisterSettings()
         L.AUCTION_PRICES, auctions.defaultEnabled, auctions.IsEnabled, auctions.SetEnabled)
     Settings.CreateCheckbox(category, auctionPrices, L.AUCTION_PRICES_HINT)
 
+    local craftingCosts = Settings.RegisterProxySetting(category, "LitePlus_CraftingCosts", Settings.VarType.Boolean,
+        L.CRAFTING_COSTS, auctions.defaultCraftingCosts, auctions.GetCraftingCosts, auctions.SetCraftingCosts)
+    Settings.CreateCheckbox(category, craftingCosts, L.CRAFTING_COSTS_HINT)
+
     local scanButton = Settings.RegisterProxySetting(category, "LitePlus_ShowAuctionScanButton", Settings.VarType.Boolean,
         L.SHOW_AUCTION_SCAN_BUTTON, auctions.defaultShowScanButton, auctions.GetShowScanButton, auctions.SetShowScanButton)
     Settings.CreateCheckbox(category, scanButton, L.AUCTION_SCAN_BUTTON_HINT)
