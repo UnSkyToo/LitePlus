@@ -70,6 +70,7 @@ local L = {
     CRAFTING_COSTS = "显示专业制作成本",
     CRAFTING_COSTS_HINT = "需要开启拍卖行价格。仅在专业制作界面显示已学配方的材料成本和制作差价。绿色表示自制更省，红色表示直接购买更省。按住 Shift 查看材料用量和价格。",
     CRAFT_PLAN_ADD = "加入清单",
+    CRAFT_PLAN_VIEW = "查看清单",
     CRAFT_PLAN_HINT = "将%s的计划设为 %d 次。配方和等级相同时，只更新次数，保留自制或买入选择。",
     CRAFT_PLAN_UNAVAILABLE = "请在自己的专业窗口选择已学的物品配方，等待配方信息载入。",
     CRAFT_PLAN_MATERIALS = "仅支持必需材料和用量固定的配方。请先移除已选的可选材料。",
@@ -89,7 +90,7 @@ local L = {
     AUCTION_SCAN_BUTTON_HINT = "在「拍卖助手」页内右上角显示「扫描价格」。隐藏后仍会更新价格。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
     AUCTION_HELPER = "拍卖助手",
     AUCTION_SHOPPING = "启用拍卖行购物清单",
-    AUCTION_SHOPPING_HINT = "需要开启拍卖行价格。为当前角色管理采购、常备和制作计划，在专业界面可将材料加入清单。关闭时保留清单及留用数量。",
+    AUCTION_SHOPPING_HINT = "需要开启拍卖行价格。在专业界面添加制作计划，输入 /lpshop 随时查看清单。商人出售缺少的物品时会显示提醒。关闭时保留清单及留用数量。",
     AUCTION_VALUATION = "启用拍卖行背包估值",
     AUCTION_VALUATION_HINT = "需要开启拍卖行价格。按留用后的可拍卖余量估算价值。不含手续费和保证金，实际成交价可能不同。",
     AUCTION_SNAPSHOT = "上次扫描 %s",
@@ -141,6 +142,13 @@ local L = {
     FINDER_SETTING = "启用拍卖行装备选购",
     FINDER_HINT = "需要开启拍卖行价格。全量扫描后，打开「拍卖助手」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
     SHOP_TITLE = "购物清单",
+    SHOP_DISABLED = "请先在物品提示设置中启用拍卖行价格和购物清单。",
+    SHOP_TRACKER_EMPTY = "可在专业界面或拍卖助手中添加物品。",
+    SHOP_TRACKER_WAIT = "正在读取角色或背包，缺少数量暂时未知。",
+    SHOP_MERCHANT = "购物清单 · 本店可购", SHOP_MERCHANT_PAGE = "页码",
+    SHOP_MERCHANT_PRICE = "售价", SHOP_MERCHANT_PACK = "%s / %d 件",
+    SHOP_MERCHANT_EXTRA = "需额外支付", SHOP_MERCHANT_TOTAL = "共缺 %d 件    预计花费 %s",
+    SHOP_MERCHANT_INCOMPLETE = "部分商品信息不可用，合计未知。",
     SHOP_ITEMS = "物品", SHOP_PLANS = "制作计划 (%d)", SHOP_MISSING_ONLY = "仅缺少",
     SHOP_ADD = "新增物品", SHOP_TOTAL = "全部补购  %s", SHOP_ITEM = "物品",
     SHOP_TARGET = "目标", SHOP_BAGS = "背包", SHOP_PENDING = "待取", SHOP_NEED = "缺少",
@@ -355,6 +363,7 @@ if locale == "enUS" or locale == "enGB" then
     L.CRAFTING_COSTS = "Show profession crafting costs"
     L.CRAFTING_COSTS_HINT = "Requires auction prices. Show material costs and savings for learned recipes in the crafting window. Green means crafting costs less. Red means buying costs less. Hold Shift for material quantities and prices."
     L.CRAFT_PLAN_ADD = "Add to List"
+    L.CRAFT_PLAN_VIEW = "View List"
     L.CRAFT_PLAN_HINT = "Set the planned batch count for %s to %d. Adding the same recipe at the same level again keeps your Craft or Buy choice."
     L.CRAFT_PLAN_UNAVAILABLE = "Select a learned item recipe in your own profession window and wait for its details to load."
     L.CRAFT_PLAN_MATERIALS = "Requires fixed materials and quantities. Remove any selected optional reagents first."
@@ -374,7 +383,7 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_BUTTON_HINT = "Show Scan prices at the top right of the Auction Helper tab. Prices still update when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
     L.AUCTION_HELPER = "Auction Helper"
     L.AUCTION_SHOPPING = "Enable auction house Shopping List"
-    L.AUCTION_SHOPPING_HINT = "Requires auction prices. Track purchases, restock targets and crafting plans for this character. Add materials from your profession window. Turning this off keeps your list and reserves."
+    L.AUCTION_SHOPPING_HINT = "Requires auction prices. Add plans in your profession window and type /lpshop to view the list. Merchants show reminders for missing items they sell. Turning this off keeps your list and reserves."
     L.AUCTION_VALUATION = "Enable auction house Bag Valuation"
     L.AUCTION_VALUATION_HINT = "Requires auction prices. Estimate the value of auctionable items left after reserves. Estimates exclude fees and deposits. Actual sale prices may differ."
     L.AUCTION_SNAPSHOT = "Last scan %s"
@@ -426,6 +435,13 @@ if locale == "enUS" or locale == "enGB" then
     L.FINDER_SETTING = "Enable auction house Gear Finder"
     L.FINDER_HINT = "Requires auction prices. After a full scan, open Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
     L.SHOP_TITLE = "Shopping List"
+    L.SHOP_DISABLED = "Enable auction prices and Shopping List under Item tooltips first."
+    L.SHOP_TRACKER_EMPTY = "Add items in your profession window or Auction Helper."
+    L.SHOP_TRACKER_WAIT = "Waiting for character or bag data. Missing quantities are unknown."
+    L.SHOP_MERCHANT, L.SHOP_MERCHANT_PAGE = "Shopping List · Sold here", "Page"
+    L.SHOP_MERCHANT_PRICE, L.SHOP_MERCHANT_PACK = "Price", "%s / %d items"
+    L.SHOP_MERCHANT_EXTRA, L.SHOP_MERCHANT_TOTAL = "Other costs", "%d missing    Estimated cost %s"
+    L.SHOP_MERCHANT_INCOMPLETE = "Some item details are unavailable. Total unknown."
     L.SHOP_ITEMS, L.SHOP_PLANS, L.SHOP_MISSING_ONLY = "Items", "Crafting plans (%d)", "Missing only"
     L.SHOP_ADD, L.SHOP_TOTAL, L.SHOP_ITEM = "Add item", "Total to buy  %s", "Item"
     L.SHOP_TARGET, L.SHOP_BAGS, L.SHOP_PENDING, L.SHOP_NEED = "Target", "Bags", "Pending", "Need"

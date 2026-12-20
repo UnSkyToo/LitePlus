@@ -47,6 +47,9 @@ function methods:SetText(value)
 end
 function methods:GetText() return self.text end
 function methods:SetSize(width, height) self.width, self.height = width, height end
+function methods:SetHeight(height) self.height = height end
+function methods:StartMoving() self.moving = true end
+function methods:StopMovingOrSizing() self.moving = false end
 function methods:CreateTexture() return CreateFrame("Texture", nil, self) end
 function methods:CreateFontString() return CreateFrame("FontString", nil, self) end
 function methods:ClearLines() self.lines = {} end
@@ -57,7 +60,8 @@ local function noop() end
 for _, name in ipairs({ "SetPoint", "SetWidth", "SetJustifyH", "SetWordWrap", "SetColorTexture", "SetAutoFocus",
     "SetMaxLetters", "SetTextColor", "SetHighlightTexture", "SetAtlas", "SetTexture", "SetAllPoints",
     "SetHitRectInsets", "SetTexCoord", "EnableMouseWheel", "SetFrameStrata", "SetMovable",
-    "SetClampedToScreen", "RegisterForDrag", "ClearFocus" }) do
+    "SetClampedToScreen", "RegisterForDrag", "ClearFocus", "EnableMouse", "SetToplevel",
+    "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor", "SetVertexColor", "ClearAllPoints" }) do
     methods[name] = noop
 end
 

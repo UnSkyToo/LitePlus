@@ -29,6 +29,7 @@ Modules\Auction\AuctionSearch.lua
 Modules\Auction\AuctionPrices.lua
 Modules\Auction\AuctionHelper.lua
 Modules\Auction\ShoppingList.lua
+Modules\Auction\ShoppingTracker.lua
 Modules\Auction\CraftingCosts.lua
 Modules\Auction\CraftingPlan.lua
 

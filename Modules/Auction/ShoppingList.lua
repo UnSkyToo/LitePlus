@@ -161,6 +161,7 @@ local function save(state, group, key, value)
     characters[state.guid], current = db, nil
     ns.AuctionMarket.SyncTracked()
     ns.AuctionHelper.RefreshPage()
+    if ns.ShoppingTracker then ns.ShoppingTracker.Refresh() end
     return true
 end
 
@@ -249,8 +250,36 @@ function list.ReadBags()
     return counts
 end
 
+-- Equipped bags can finish loading after the last BAG_UPDATE_DELAYED.
+-- Each visible view owns its retry and cancels it on a new read or close.
+function list.ReadBagsWithRetry(onReady)
+    local counts = list.ReadBags()
+    if counts then return counts end
+    local timer
+    timer = C_Timer.NewTicker(0.5, function()
+        if InCombatLockdown() then timer:Cancel(); return end
+        local updated = list.ReadBags()
+        if updated then
+            timer:Cancel()
+            onReady(updated)
+        end
+    end, 8)
+    return nil, timer
+end
+
 local function missing(row, demand)
     if row.have then return math.max(0, demand - row.have - row.item.pending) end
+end
+
+-- Merchant and portable views need the same deficits without any market data.
+function list.Quantities(state, counts)
+    local rows = {}
+    for id, item in pairs(state.items) do
+        local row = { item = item, have = counts and (counts[id] or 0) }
+        row.need = missing(row, item.reserved)
+        rows[id] = row
+    end
+    return rows
 end
 
 -- A comparison prices the entire batch on its own. Cash, in contrast, uses
@@ -267,11 +296,10 @@ local function allocate(row, amount)
 end
 
 function list.Summary(state, counts, includePlans)
-    local rows, plans, total = {}, {}, counts and 0
-    for id, item in pairs(state.items) do
-        local row = { item = item, used = item.once + item.keep, have = counts and (counts[id] or 0) }
-        rows[id] = row
-        row.need = missing(row, item.reserved)
+    local rows, plans, total = list.Quantities(state, counts), {}, counts and 0
+    for id, row in pairs(rows) do
+        local item = row.item
+        row.used = item.once + item.keep
         -- Cost(0) doesn't include tiers. The editor still shows them for
         -- met targets and alternative ingredients, without charging for one.
         local quantity = row.need and row.need > 0 and row.need or 1

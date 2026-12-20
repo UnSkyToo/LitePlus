@@ -177,18 +177,25 @@ else
     function page:SetupMultipleInputBox(value, max) box:SetEnabled(max > 0); box:SetValue(value) end
 end
 
-local button
+local button, view, views = nil, nil, 0
+ns.ShoppingTracker = {
+    SetEnabled = noop, Refresh = noop,
+    Toggle = function() assert(not combat); views = views + 1 end,
+}
 function CreateFrame(kind, name, parent, template)
-    assert(not combat and not button and kind == "Button" and parent == form and template == "SharedButtonSmallTemplate")
-    button = mock.create(kind, name, parent, template)
-    function button:SetPoint(point, relative, to, x, y)
+    assert(not combat and not view and kind == "Button" and parent == form and template == "SharedButtonSmallTemplate")
+    local control = mock.create(kind, name, parent, template)
+    if button then view = control else button = control end
+    function control:SetPoint(point, relative, to, x, y)
         assert(not combat and point == "BOTTOMLEFT" and relative == form and to == "BOTTOMLEFT",
-            "the button must stay inside the schematic when the backpack is open")
+            "both buttons must stay inside the schematic when the backpack is open")
         -- Camelot anchors its 26-unit tracking checkbox 11 units above the form's bottom.
-        assert(x == 28 and self.width == 116 and self.height == 28 and y + self.height / 2 == 11 + 26 / 2)
+        assert(self.height == 28 and y + self.height / 2 == 11 + 26 / 2)
+        self.right = x + self.width
+        assert(x >= 10 and self.right <= 220 and (self == button or x > button.right))
     end
-    function button:SetShown(shown) assert(not combat); mock.methods.SetShown(self, shown) end
-    return button
+    function control:SetShown(shown) assert(not combat); mock.methods.SetShown(self, shown) end
+    return control
 end
 local function run(script) button:GetScript(script)(button) end
 local function blocked(reason)
@@ -226,6 +233,9 @@ combat = false
 mock.fire("PLAYER_REGEN_ENABLED")
 assert(button and button:GetText() == L.CRAFT_PLAN_ADD and button:IsVisible() and form.callback,
     "the first profession visit must recover if the controls were not ready during ADDON_LOADED")
+assert(view:IsVisible() and view:IsEnabled() and view:GetText() == (locale == "enUS" and "View List" or "查看清单"))
+view:GetScript("OnClick")(view)
+assert(views == 1 and calls == 0, "viewing the list must not require or add a recipe")
 assert(not next(loader.events) and not next(clock.pending))
 mock.fire("TRADE_SKILL_SHOW")
 mock.fire("TRADE_SKILL_DATA_SOURCE_CHANGED")
@@ -466,16 +476,17 @@ run("OnShow")
 combat = true
 mock.fire("PLAYER_REGEN_DISABLED")
 blocked(L.CRAFT_PLAN_COMBAT)
+assert(not view:IsEnabled())
 auction.SetShoppingList(false)
 assert(not next(button.events) and not form.callback and not button:IsEnabled() and not GameTooltip:IsShown())
 auction.SetShoppingList(true)
 auction.SetShoppingList(false)
 combat = false
 mock.fire("PLAYER_REGEN_ENABLED")
-assert(not button:IsShown())
+assert(not button:IsShown() and not view:IsShown())
 auction.SetShoppingList(true)
 auction.SetShoppingList(true)
-assert(button:IsVisible() and button:IsEnabled() and form.callback)
+assert(button:IsVisible() and button:IsEnabled() and form.callback and view:IsVisible() and view:IsEnabled())
 combat = true
 mock.fire("PLAYER_REGEN_DISABLED")
 auction.SetEnabled(false)
@@ -487,7 +498,9 @@ auction.SetCraftingCosts(true)
 auction.SetCraftingCosts(false)
 assert(click().recipeID == 2963)
 auction.SetEnabled(false)
-assert(not button:IsShown() and not next(button.events) and not form.callback)
+assert(not button:IsShown() and not view:IsShown() and not next(button.events) and not form.callback)
+view:GetScript("OnClick")(view)
+assert(views == 1)
 before = reads
 form:Init({ recipeID = 103, learned = true })
 box:SetValue(9)

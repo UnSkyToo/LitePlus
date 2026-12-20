@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Type `/lpshop` or click **View List** in your profession window to check missing materials and crafting plans anywhere outside combat.
+- Merchants now show your missing items, their shop pages and the estimated cost. Green numbers on shop icons show how many you still need. The reminder updates after each purchase.
 - Updated the unified bank and character inventory for Forever 1.60.2. The bank still works with the 1.60.1 layout.
 - Switching auction house tabs keeps your **Gear Finder** page and lets the current comparison finish once. Gear Finder waits for equipped bag capacity before recommending upgrades.
 

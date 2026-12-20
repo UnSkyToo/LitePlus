@@ -4,7 +4,7 @@ local module = {}
 ns.CraftingPlan = module
 
 local loader = CreateFrame("Frame")
-local enabled, button, form, quantity, watching
+local enabled, button, view, form, quantity, watching
 local requested, nameTimer
 
 local function visibleForm()
@@ -72,6 +72,7 @@ end
 
 local function refresh()
     if not watching then return end
+    view:SetEnabled(not InCombatLockdown())
     local plan, reason, missing = selection()
     -- Remember a timed-out ID so subsequent hovers and quantity changes do
     -- not request the same item again.
@@ -120,6 +121,7 @@ local function onHide()
     stopWaiting()
     requested, watching = nil, nil
     button:SetEnabled(false)
+    view:SetEnabled(false)
     button:UnregisterAllEvents()
     form:UnregisterCallback(ProfessionsRecipeSchematicFormMixin.Event.AllocationsModified, button)
     hideTip()
@@ -130,11 +132,19 @@ local function build(page)
     if not form or not quantity or form:IsForbidden() or quantity:IsForbidden() then return end
     button = CreateFrame("Button", nil, form, "SharedButtonSmallTemplate")
     button:Hide()
-    button:SetSize(116, 28)
-    -- Align with Camelot's Track Recipe row above the crafting controls.
-    button:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 28, 10)
+    -- Leave room for Track Recipe on Camelot's 360-unit schematic.
+    button:SetSize(96, 28)
+    button:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 16, 10)
     button:SetText(L.CRAFT_PLAN_ADD)
     button:SetScript("OnClick", addPlan)
+    view = CreateFrame("Button", nil, form, "SharedButtonSmallTemplate")
+    view:Hide()
+    view:SetSize(96, 28)
+    view:SetPoint("BOTTOMLEFT", form, "BOTTOMLEFT", 118, 10)
+    view:SetText(L.CRAFT_PLAN_VIEW)
+    view:SetScript("OnClick", function()
+        if watching then ns.ShoppingTracker.Toggle() end
+    end)
     button:SetScript("OnEnter", function()
         if not watching or GameTooltip:IsForbidden() then return end
         GameTooltip:SetOwner(button, "ANCHOR_TOP")
@@ -172,6 +182,7 @@ local function apply()
         end
     end
     button:SetShown(enabled)
+    view:SetShown(enabled)
     -- Off and back on in one combat can leave the button visible throughout.
     if enabled and not watching then
         local visible = button:IsVisible()

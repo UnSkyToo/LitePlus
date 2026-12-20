@@ -303,18 +303,11 @@ end
 
 local function readBags()
     stopRetry()
-    counts = list.ReadBags()
-    if counts then return end
-    -- An equipped bag can still be loading at BAG_UPDATE_DELAYED without
-    -- another bag event when its capacity becomes readable.
-    local attempts = 8
-    timer = C_Timer.NewTicker(0.5, function()
+    counts, timer = list.ReadBagsWithRetry(function(updated)
         if not enabled() then finder.Hide(); return end
-        counts = list.ReadBags()
-        attempts = attempts - 1
-        if counts or attempts == 0 then stopRetry() end
-        if counts then finder.Refresh(scanning) end
-    end, attempts)
+        counts, timer = updated, nil
+        finder.Refresh(scanning)
+    end)
 end
 
 local function needsPrice(row)

@@ -13,6 +13,8 @@ lua tests/check-auction-workflow.lua
 lua tests/check-auction-workflow.lua enUS
 lua tests/check-shopping-list.lua
 lua tests/check-shopping-list.lua enUS
+lua tests/check-shopping-tracker.lua
+lua tests/check-shopping-tracker.lua enUS
 lua tests/check-bag-valuation.lua
 lua tests/check-bag-valuation.lua enUS
 lua tests/check-crafting-plan.lua
@@ -40,6 +42,14 @@ The manual refresh cases in the same replay check missing quantities, both craft
 
 The Shopping List replay covers per-character storage, mixed plans, shared stock, price limits, pending pickups, links, drag and drop, delayed item names and unreadable bags. It checks removal of manual entries and individual plans, stale menus and selection after the last row on a page disappears. The Bag Valuation replay covers eligibility, bound and locked copies, reservation order across interleaved variants, price sources, incomplete snapshots, the reserve editor and timer cleanup.
 
+The portable list and merchant replay checks a tailoring plan, pending pickups, purchases across pages, Buyback, duplicate offers, pack prices, limited stock, extra costs, unreadable values, combat and cleanup. It also checks that a missing offer detail suppresses the aggregate estimate and that an open list recovers when the character becomes readable. To run Blizzard's merchant page and tab updates, pass the locale and the Mainline file from a Forever checkout listed under [Backpack and bank](#backpack-and-bank).
+
+```sh
+lua tests/check-shopping-tracker.lua zhCN "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/MerchantFrame.lua"
+```
+
+In Forever, open **View List** before adding a recipe. Verify that the new plan appears without reopening the list. Drag the window, toggle **Missing only** and close it with Escape. Visit a merchant selling one ingredient. Check the green quantity, native purchase controls, page changes, Buyback, a partial purchase and the final purchase. Confirm that an unrelated shop stays clear and no blocked actions or taint appear after a combat transition.
+
 The crafting replay checks native result and reagent tooltip sources, learned recipes, search filters, profession changes, Shift details, fixed and variable yields, required slots, quantity overrides and fractional prices. It also checks delayed names for competing recipes with older name-keyed quotes, synchronous loads, cancellation and failed callbacks. Bag and chat tooltips keep their normal rows with the crafting window open.
 
 To run the same cases with Blizzard's slot rules, pass the locale and the path to `ProfessionsUtil.lua` from the [Forever 1.60.1.71427 checkout](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f).
@@ -56,7 +66,7 @@ The plan replay takes the AddOns directory so it can run the pinned recipe selec
 
 These checks reproduce the first-open and selection issues seen on 1.60.1.71542. They require no purchase, bid, posting or crafting.
 
-1. After `/reload`, open the auction house, then open Tailoring without changing the Shopping List setting. Check that **Add to List** appears on the first visit and leaves the bag slots accessible.
+1. After `/reload`, open the auction house, then open Tailoring without changing the Shopping List setting. Check that **Add to List** and **View List** appear on the first visit and leave **Track Recipe** and the bag slots accessible.
 2. Hover over Bolt of Linen Cloth as both a result and a required reagent. The green Shift hint should follow the inventory rows. Hold Shift for two pieces of Linen Cloth and release it to restore the hint.
 3. Add a test plan and return to **Shopping List**. With **Missing only** active and no cloth or bolts in your bags, switch between **Craft** and **Buy**. On returning to **Items**, the highlighted row, ID field and tier details should agree on 2589 for cloth or 2996 for bolts. For 12 crafts, expect 24 cloth or 12 bolts.
 4. Compare tier quantities with the native listings. Choose a target just above the cheapest tier in the plan editor. Check that only the excess uses the next price. Check that a reload keeps the plan and historical quote but leaves the cost unknown until a fresh scan or complete detail search.

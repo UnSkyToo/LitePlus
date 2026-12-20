@@ -14,7 +14,8 @@
 | 浏览、搜索、手动刷新 | `AuctionRefresh` 调度手动请求和翻页。`AuctionSearch` 读取浏览结果及商品、物品详情，汇总发生变化的物品 ID。 |
 | 写入和读取报价 | `AuctionQuotes` 匹配装备变体，按市场和观察顺序写入最低价。延迟加载的名称沿用原批次的时间和顺序。 |
 | 计算可购数量和估值 | `AuctionMarket` 维护本次登录、当前市场的价格档位和失效记录。物品提示可以用历史参考价，背包估值使用 `GetCurrentPrice`。 |
-| 购物和制造 | `ShoppingList` 保存角色目标、计算预留与缺口，`ShoppingFinder` 展示清单。`CraftingCosts` 读取配方并计算成本，`CraftingPlan` 将配方加入计划。 |
+| 购物和制造 | `ShoppingList` 保存角色目标、计算预留与缺口，`ShoppingFinder` 管理拍卖助手中的编辑和估价。`CraftingCosts` 读取配方并计算成本，`CraftingPlan` 提供「加入清单」和「查看清单」按钮。 |
+| 随身购物清单和商人提醒 | `ShoppingTracker` 管理 `/lpshop` 窗口、商人侧栏和商品标记。两个窗口共用一次背包读取，通过 `ShoppingList.Quantities` 计算缺口。 |
 | 背包估值 | `BagValuationData` 读取可拍卖物品，按槽位顺序分配预留量并计算剩余价值。`BagValuation` 管理筛选、编辑和页面刷新。 |
 | 装备查找 | `AuctionGear` 评估候选装备，`GearFinder` 管理列表和跨页复用。`AuctionHelper` 管理页面切换及跳转到购买页。 |
 

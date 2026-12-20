@@ -36,6 +36,7 @@ methods.IsVisible = methods.IsShown
 function PanelTemplates_SelectTab(tab) tab.selected = true end
 function PanelTemplates_DeselectTab(tab) tab.selected = false end
 PanelTemplates_TabResize = noop
+UIParent, UISpecialFrames, SlashCmdList = CreateFrame("Frame"), {}, {}
 GameTooltip = CreateFrame("GameTooltip")
 GameTooltip:Hide()
 local native = CreateFrame()
@@ -126,7 +127,7 @@ for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "Minimap
     "QuestPins", "QuestDots" }) do ns[name] = { Initialize = noop } end
 ns.RegisterSettings = noop
 loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
-    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "CraftingCosts",
+    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "ShoppingTracker", "CraftingCosts",
     "CraftingPlan", "ShoppingFinder", "BagValuationData", "BagValuation")
 LitePlusDB = { auctionPrices = { vendorFinder = true, craftingCosts = false } }
 fire("ADDON_LOADED", "LitePlus")
@@ -157,9 +158,15 @@ function form:GetTransaction()
 end
 function quantity:GetValue() return 12 end
 fire("ADDON_LOADED", "Blizzard_Professions")
+click(find("SharedButtonSmallTemplate", L.CRAFT_PLAN_VIEW))
+assert(LitePlusShoppingWindow:IsShown() and LitePlusShoppingWindow.empty:IsShown())
 click(find("SharedButtonSmallTemplate", L.CRAFT_PLAN_ADD))
+assert(LitePlusShoppingWindow.items.rows[1].cells[5].text == "16")
 assert(list.GetReserved(cloth) == 24 and list.SetKeep(cloth, 4))
 assert(list.GetReserved(cloth) == 28 and list.GetReserved(bolt) == 0)
+assert(LitePlusShoppingWindow.items.rows[1].cells[5].text == "20" and calls == 0)
+SlashCmdList.LITEPLUSSHOP()
+assert(not LitePlusShoppingWindow:IsShown())
 fire("TRADE_SKILL_CLOSE")
 native:Show()
 fire("AUCTION_HOUSE_SHOW")

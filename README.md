@@ -173,6 +173,16 @@ The list belongs to the current character. It combines all demand for an item ID
 
 **Pending** is a manual count of purchased items still waiting for pickup. **Clear it when you collect them** to avoid counting them twice. LitePlus does not read your mail to update this field. Click an item to search Blizzard's Buy tab, check the actual variant and price, then buy manually. Return to Auction Helper to continue.
 
+### Checking the list away from the auction house
+
+Type `/lpshop` or click **View List** beside **Add to List** in your profession window. Drag the title to move the window. **Missing only** starts checked. Clear it to see items you already have. Your crafting plans appear below the items. Use the mouse wheel or page buttons for longer lists. Press Escape or use the same command to close the window.
+
+At a merchant, **Shopping List · Sold here** appears beside the shop when it sells something you still need. It checks all pages under the current merchant filter. The page number tells you where to find each item. A green number on its shop icon shows how many you still need. Buy through the usual shop controls. The reminder updates as items reach your bags and disappears when you have enough.
+
+For example, if a plan needs three bolts and one thread, a merchant who sells only the thread shows just that one purchase. After you buy it, the bolts stay on your portable list.
+
+The estimate uses the displayed merchant prices and rounds up to whole packs. If the shop cannot confirm availability for a matching item, the reminder still lists confirmed offers and marks the total unknown. Extra costs, insufficient stock or an unreadable price also leave the cost unknown. Sold-out items and the Buyback tab have no reminders. Both views use the same character list, require no auction scan and hide during combat. Edit targets, plans and pending pickups in **Auction Helper**.
+
 ### Adding a crafting plan
 
 In your own profession window, select a learned item recipe and click **Add to List** beside **Track Recipe**. LitePlus reads the craft count from the game. If the game disables the quantity field at zero because you lack materials, the plan starts at one craft. Adding the same recipe and rank again replaces the count and keeps your buying or crafting choice. Plans require fixed output and fixed direct materials. Clear optional reagent selections before adding a plan.
@@ -199,7 +209,7 @@ Click **Refresh value** to check current minimum prices for all auctionable surp
 
 The value uses matching quotes observed in the current market since login or reload. Random equipment variants need a matching name. The total excludes unpriced surplus and waits if bag or reservation data is incomplete. **This is an estimate before fees and deposits.** It does not predict sales or guarantee that a vendor will accept an item. Posting and selling remain manual.
 
-Both pages are enabled by default under **Settings → AddOns → LitePlus → Item tooltips** and require **Show auction prices**. They work with character inventory tracking off. The profession button follows Shopping List independently of **Show profession crafting costs**. Turning off Shopping List keeps its saved targets and reservations for Bag Valuation.
+Both pages are enabled by default under **Settings → AddOns → LitePlus → Item tooltips** and require **Show auction prices**. They work with character inventory tracking off. **Enable auction house Shopping List** controls both profession buttons, the portable list and merchant reminders independently of **Show profession crafting costs**. Turning off Shopping List keeps its saved targets and reservations for Bag Valuation.
 
 ## Auction house Gear Finder
 

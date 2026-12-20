@@ -111,6 +111,7 @@ local function updateShopping()
     local enabled = db.enabled and db.shoppingList
     if not enabled then shoppingListings = nil end
     marketData.SyncTracked()
+    if ns.ShoppingTracker then ns.ShoppingTracker.SetEnabled(enabled) end
     if ns.CraftingPlan then ns.CraftingPlan.SetEnabled(enabled) end
 end
 
