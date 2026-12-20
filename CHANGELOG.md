@@ -1,13 +1,23 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.6.1
 
-- Hold **Shift** in profession tooltips to see each material's unit price and multiplier in gray, with the subtotal in white and coin icons for each denomination.
-- Profession tooltips now show **Sale profit** alongside **Crafting savings**. Bag Valuation adds sortable **Net proceeds** and a filtered total. Both use the 5% faction fee by default. Select the 15% neutral fee under **Item tooltips**.
-- Type `/lpshop` or click **View List** in your profession window to check missing materials and crafting plans anywhere outside combat.
-- Merchants now show your missing items, their shop pages and the estimated cost. Green numbers on shop icons show how many you still need. The reminder updates after each purchase.
-- Updated the unified bank and character inventory for Forever 1.60.2. The bank still works with the 1.60.1 layout.
-- Switching auction house tabs keeps your **Gear Finder** page and lets the current comparison finish once. Gear Finder waits for equipped bag capacity before recommending upgrades.
+### Shopping List and merchant reminders
+
+- Type `/lpshop` or click **View List** in your profession window to check missing items and crafting plans anywhere outside combat. Clear **Missing only** to see everything on your list.
+- When a merchant sells something you need, **Shopping List · Sold here** shows the shop page and estimated cost. Green numbers on item icons show how many you still need and update as purchases reach your bags. Both views work without an auction scan.
+- With the portable list closed, visiting a merchant who sells none of your target items now skips the bag scan.
+
+### Crafting and auction fees
+
+- Profession tooltips now separate crafting costs from vendor and auction prices. **Crafting savings** compares making an item for yourself with buying it. **Sale profit** estimates what you would earn after material costs and the auction fee.
+- Hold **Shift** to see material prices and subtotals. For materials used more than once, the tooltip shows the unit price and quantity beside the subtotal.
+- **Bag Valuation** adds a sortable **Net proceeds** column and a total for the filtered results. Both net proceeds and sale profit use a 5% fee by default. For neutral auctions, enable **Use the neutral auction house fee (15%)** under **Settings → AddOns → LitePlus → Item tooltips**.
+
+### Bank and Gear Finder
+
+- Updated the unified bank and character inventory for Forever 1.60.2, with continued support for the 1.60.1 bank layout.
+- **Gear Finder** keeps your page and finishes comparisons while you browse other auction house tabs. It waits for equipped bag sizes before recommending upgrades and rechecks missing item stats when you return.
 
 ## 0.6.0
 
