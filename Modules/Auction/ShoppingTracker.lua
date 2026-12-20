@@ -286,13 +286,25 @@ local function getOffer(index, quantities)
     return entry
 end
 
-local function showMerchant(quantities)
+-- Without the portable window, only count bags if the shop sells a target.
+-- Skip the same unrelated offers when drawing the reminder.
+local function firstMerchantTarget(items)
+    local count = GetMerchantNumItems()
+    if not quotes.IsNumber(count) then return end
+    for index = 1, count do
+        local id = GetMerchantItemID(index)
+        local item = quotes.IsNumber(id) and items[id]
+        if item and item.reserved > item.pending then return index end
+    end
+end
+
+local function showMerchant(quantities, first)
     local count = GetMerchantNumItems()
     if not quotes.IsNumber(count) then hideMerchant(); return end
     local offers, seen, units, total = {}, {}, 0, 0
     local incomplete
     for _, mark in pairs(marks) do mark:Hide() end
-    for index = 1, count do
+    for index = first, count do
         local entry, info = getOffer(index, quantities)
         if entry and not info then
             incomplete = true
@@ -341,10 +353,17 @@ function tracker.Refresh(counts)
     -- refresh it. A known empty list can sleep until the next edit.
     if active and not state then events:RegisterEvent("PLAYER_ENTERING_WORLD")
     else events:UnregisterEvent("PLAYER_ENTERING_WORLD") end
+    local first = 1
     if active and (not state or next(state.tracked)) then
         events:RegisterEvent("BAG_UPDATE_DELAYED")
         events:RegisterEvent("BAG_CONTAINER_UPDATE")
-        if state and not counts then counts, retry = list.ReadBagsWithRetry(tracker.Refresh) end
+        if state and not counts then
+            if not (window and window:IsShown()) then
+                first = firstMerchantTarget(state.items)
+                if not first then hideMerchant(); return end
+            end
+            counts, retry = list.ReadBagsWithRetry(tracker.Refresh)
+        end
     else
         events:UnregisterEvent("BAG_UPDATE_DELAYED")
         events:UnregisterEvent("BAG_CONTAINER_UPDATE")
@@ -352,7 +371,7 @@ function tracker.Refresh(counts)
     if not active then hideMerchant(); return end
     local quantities = state and list.Quantities(state, counts) or {}
     if window and window:IsShown() then showList(state, quantities) end
-    if counts and next(quantities) and atMerchant() then showMerchant(quantities)
+    if counts and next(quantities) and atMerchant() then showMerchant(quantities, first)
     else hideMerchant() end
 end
 

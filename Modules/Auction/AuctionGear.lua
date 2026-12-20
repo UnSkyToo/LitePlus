@@ -326,6 +326,16 @@ end
 function gear.Refresh()
     if not job then return end
     if job.refreshBags or job.incomplete or next(job.waiting) then collectBags() end
+    -- Bag stats can arrive after the last recheck without a second event.
+    -- Check the exact link before recomputing any weapon combinations.
+    if next(job.waiting) then
+        for link, row in pairs(job.result.owned) do
+            local group = row.pending and row.usable and not row.stats and job.waiting[row.id]
+            if group and not group.due and not group.failed and readable(C_Item.GetItemStats(link)) then
+                queueItem(row.id, group)
+            end
+        end
+    end
     if job.updatingBags then job.schedule(); return true end
     for id, group in pairs(job.waiting) do
         if group.failed and not group.retried then

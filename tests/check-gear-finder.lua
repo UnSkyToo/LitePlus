@@ -712,6 +712,27 @@ do
 end
 
 do
+    local spare = offer(11406,0,20,20)
+    snapshot = {rows={offer(11407,100,25,25)},time=60}
+    bag, cold[spare.id] = {spare.link}, true
+    ui.Show(embedded)
+    drain()
+    local stats = items[spare.id].stats
+    cold[spare.id], items[spare.id].stats = nil, nil
+    mock.fire("ITEM_DATA_LOAD_RESULT",spare.id,true)
+    ui.Hide()
+    drain()
+    items[spare.id].stats = stats -- no second event
+    before = reads
+    ui.Show(embedded)
+    drain()
+    assert(panel.rows[1].offer.gain==5 and panel.rows[1].offer.alternative==spare.name)
+    assert(reads==before+3 and loads[spare.id]==1, "probe the bag link and score only that alternative")
+    ui.Hide()
+    bag = {}
+end
+
+do
     local item = offer(11404,100,30,30)
     local request = C_Item.RequestLoadItemDataByID
     cold[item.id] = true
@@ -773,7 +794,7 @@ do
     ui.Hide()
     ui.Show(embedded)
     drain()
-    assert(reads==before and #timers==0, "no additional weapon comparisons on return")
+    assert(reads==before+1 and #timers==0, "probe only the shield without rescoring the 1,000 weapons")
     items[partner.id].stats = stats
     mock.fire("ITEM_DATA_LOAD_RESULT",partner.id,true)
     drain()

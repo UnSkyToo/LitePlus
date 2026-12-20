@@ -163,10 +163,17 @@ local function redraw()
 end
 for i = 1, 10 do stock[i] = offer(8000 + i, 5) end
 stock[1].name = names[thread]
+before = scans
 MerchantFrame:Show()
 fire("MERCHANT_SHOW")
 redraw()
 assert(not LitePlusMerchantShopping, "same name with another ID is not a match")
+fire("BAG_UPDATE_DELAYED")
+clock.advance()
+assert(scans == before, "an unrelated shop must not scan bags")
+toggle()
+assert(scans == before + 1 and first.id == thread, "the portable list still needs live bag counts")
+toggle()
 stock[11] = offer(thread, 10)
 redraw()
 local shop = assert(LitePlusMerchantShopping)
