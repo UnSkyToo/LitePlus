@@ -35,6 +35,7 @@ end
 
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local frames, Methods, fire = mock.frames, mock.methods, mock.fire
 Enum.BankType = { Character = 0, Account = 1 }
 Enum.ForbiddenAspect = { EventRegistrations = 16, ChangeParent = 1024 }
@@ -528,13 +529,11 @@ loadRange("local function OpenBag_Combined(id, force)", "function UpdateNewItemL
 loadRange("local function OpenAllBagsInternal()", "function ContainerFrameUtil_GetItemButtonAndContainer")
 
 local function loadBackpack(ns)
-    assert(loadfile("Modules/BackpackLayout.lua"))("LitePlus", ns)
-    assert(loadfile("Modules/BagGrid.lua"))("LitePlus", ns)
-    assert(loadfile("Modules/Backpack.lua"))("LitePlus", ns)
+    loadAddon(ns, "BackpackLayout", "BagGrid", "Backpack")
 end
 
 local ns = {}
-assert(loadfile("Core.lua"))("LitePlus",ns)
+loadAddon(ns, "Core")
 do
     local unit, regional = UnitName, RegionalUniqueNamesEnabled
     assert(ns.GetPlayerName() == "Test Surname")
@@ -548,7 +547,7 @@ do
     assert(ns.GetPlayerName() == "Test")
     RegionalUniqueNamesEnabled = regional
 end
-assert(loadfile("Locales.lua"))("LitePlus", ns)
+loadAddon(ns, "Locales")
 loadBackpack(ns)
 do
     local layout = ns.BackpackLayout
@@ -563,12 +562,12 @@ do
     assert(previous[0].count == 16 and layout.Read(previous) == previous)
 end
 local disabled = { L = ns.L }
-assert(loadfile("Core.lua"))("LitePlus", disabled)
+loadAddon(disabled, "Core")
 loadBackpack(disabled)
 local savedPosition = { x = -75, y = 120 }
 local savedDisabled = { backpackPreview = { enabled = false, position = savedPosition, collapsed = { keyring = false } } }
 disabled.Backpack.Initialize(savedDisabled)
-assert(loadfile("Modules/Bank.lua"))("LitePlus", disabled)
+loadAddon(disabled, "Bank")
 savedDisabled.bank = { enabled = false, collapsed = { [6] = true } }
 disabled.Bank.Initialize(savedDisabled)
 assert(not disabled.Bank.IsEnabled() and savedDisabled.bank.collapsed[6], "preserve disabled bank and folded sections")
@@ -578,25 +577,15 @@ local db = { inventory = { keep = true } }
 ns.Backpack.Initialize(db)
 local function toggle(target) (target or ns).Backpack.Toggle(); tick() end
 assert(ns.Backpack.IsEnabled() and not LitePlusBackpack)
-local settings, actions = {}, {}
-Settings = {
-    VarType = { Boolean = "boolean" },
-    RegisterVerticalLayoutCategory = function() return { GetID = function() return 1 end }, { AddInitializer = noop } end,
-    RegisterProxySetting = function(_, key, _, _, default, get, set)
-        settings[key] = { default = default, get = get, set = set }; return settings[key]
-    end,
-    CreateCheckbox = noop, RegisterAddOnCategory = noop, CreateElementInitializer = function() return {} end,
-}
-function CreateSettingsListSectionHeaderInitializer() return {} end
-function CreateSettingsCheckboxWithButtonInitializer(_, caption, callback) actions[caption] = callback; return {} end
+local settings, actions = dofile("tests/support/settings.lua")
 StaticPopupDialogs, DELETE, CANCEL = {}, "Delete", "Cancel"
-assert(loadfile("Modules/Bank.lua"))("LitePlus", ns)
+loadAddon(ns, "Bank")
 for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips", "MinimapButton", "LevelingWindow", "QuestPins", "QuestDots" }) do
     ns[name] = { defaultEnabled = true, IsEnabled = noop, SetEnabled = noop, ResetPositions = noop, Refresh = noop,
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
 ns.AuctionPrices.HasVendorFinder = function() return false end
-assert(loadfile("Settings.lua"))("LitePlus", ns)
+loadAddon(ns, "Settings")
 ns.RegisterSettings()
 assert(settings.LitePlus_GearFinder and settings.LitePlus_ShowAuctionScanButton and not settings.LitePlus_VendorFinder)
 assert(settings.LitePlus_ShoppingList and settings.LitePlus_BagValuation)
@@ -1157,8 +1146,7 @@ for _, expanded in ipairs({ false, true }) do
     ns.Backpack.SetEnabled(false)
     db.backpackPreview.enabled = true
     local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
-    assert(loadfile("Core.lua"))("LitePlus",restored)
-    assert(loadfile("Locales.lua"))("LitePlus", restored)
+    loadAddon(restored, "Core", "Locales")
     loadBackpack(restored)
     restored.Backpack.Initialize(db);tick();toggle(restored)
     local newer = LitePlusBackpack
@@ -1221,8 +1209,7 @@ for _, reagents in ipairs({ false, true }) do
     for _, keys in ipairs({ false, true }) do
         local saved = { backpackPreview = { enabled = true, showReagents = reagents, showKeyring = keys } }
         local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
-        assert(loadfile("Core.lua"))("LitePlus",restored)
-        assert(loadfile("Locales.lua"))("LitePlus", restored)
+        loadAddon(restored, "Core", "Locales")
         loadBackpack(restored)
         restored.Backpack.Initialize(saved);tick();toggle(restored)
         local newer = LitePlusBackpack
@@ -1471,8 +1458,7 @@ menu.rows[2].callback();assert(expandedHeader[1] == 1 and expandedHeader[2] == f
 assert(#characterPanels == 0, "currency menu must not enter the tainted CharacterFrame show path")
 ns.Backpack.SetEnabled(false)
 local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
-assert(loadfile("Core.lua"))("LitePlus",restored)
-assert(loadfile("Locales.lua"))("LitePlus", restored)
+loadAddon(restored, "Core", "Locales")
 loadBackpack(restored)
 restored.Backpack.Initialize(db);restored.Backpack.SetEnabled(true);tick();toggle(restored)
 assert(LitePlusBackpack.point[4] == -400 and LitePlusBackpack.point[5] == 140)
@@ -1496,12 +1482,12 @@ RAID_CLASS_COLORS, WHITE_FONT_COLOR = { WARRIOR = color() }, color()
 GameTooltip.IsForbidden, GameTooltip.IsShown = function() return false end, function() return false end
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
 local goldNS = { L = ns.L, ItemTips = { RefreshTooltips = noop } }
-assert(loadfile("Core.lua"))("LitePlus",goldNS)
+loadAddon(goldNS, "Core")
 local goldSaved = { inventory = { enabled = true, characters = {
     Player = { name = "Test", realm = "PvE", classFile = "WARRIOR", money = 100, bags = {} },
     Alt = { name = "Alt", realm = "PvE", classFile = "WARRIOR", money = 200, bags = {} },
 } } }
-assert(loadfile("Modules/Inventory.lua"))("LitePlus", goldNS)
+loadAddon(goldNS, "Inventory")
 goldNS.Inventory.Initialize(goldSaved)
 ns.Inventory = goldNS.Inventory
 ns.Backpack.SetEnabled(true);tick();toggle()
@@ -1528,8 +1514,7 @@ for _, kind in ipairs({ 2, 0 }) do
     bagTypes[bagItems[5]].subclass = kind
     migration.backpackPreview.enabled = true
     local reopened = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
-    assert(loadfile("Core.lua"))("LitePlus",reopened)
-    assert(loadfile("Locales.lua"))("LitePlus", reopened)
+    loadAddon(reopened, "Core", "Locales")
     loadBackpack(reopened)
     reopened.Backpack.Initialize(migration);tick()
     assert(migration.backpackPreview.collapsed[kind == 0 and "reagentBag" or kind] == true)
@@ -1592,7 +1577,7 @@ function UpdateContainerFrameAnchors() end
 BankFrame = CreateFrame("Frame", "BankFrame", UIParent)
 if not paginated then BankFrame.RefreshPageTabs = noop end
 BankFrame:Hide()
-assert(loadfile("Modules/MovableBags.lua"))("LitePlus",ns)
+loadAddon(ns, "MovableBags")
 ns.MovableBags.Initialize(db)
 if paginated then assert(not BankFrame.RefreshPageTabs, "no hook for the removed 1.60.1 method") end
 local function dragHandle()

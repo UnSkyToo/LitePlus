@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local timers, tick, drain = clock.pending, clock.tick, clock.advance
 local ns = {}
 local combat, throttled, active = false, false, true
@@ -99,10 +100,8 @@ ns.GearWeights = {WARRIOR = {
     {name="fury", [4]={agi=1}, [5]={str=2}, [6]={agi=1}, [7]={str=2}},
     {name="protection", [4]={str=1,agi=1}, [5]={str=1}, [6]={str=1}, [7]={str=1}},
 }}
-for _, path in ipairs({"Core", "Locales", "Data/VendorRejections", "Modules/AuctionPrices", "Modules/AuctionHelper",
-    "Modules/GearScore", "Modules/AuctionGear", "Modules/GearFinder"}) do
-    assert(loadfile(path .. ".lua"))("LitePlus", ns)
-end
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionQuotes", "AuctionSearch", "AuctionPrices",
+    "AuctionHelper", "GearScore", "AuctionGear", "GearFinder")
 ns.AuctionPrices.IsEnabled = function() return true end
 ns.AuctionPrices.GetGearFinder = function() return active end
 ns.AuctionPrices.GetGearSnapshot = function() return snapshot end
@@ -1311,7 +1310,7 @@ panel.scripts.OnEvent(panel,"PLAYER_REGEN_DISABLED")
 drain()
 assert(not shell.shown and not panel.shown and not next(panel.events))
 locale = "enUS"
-assert(loadfile("Locales.lua"))("LitePlus", ns)
+loadAddon(ns, "Locales")
 assert(ns.L.FINDER_MORE=="More filters" and ns.L.FINDER_LESS=="Fewer filters")
 for _, key in ipairs(gear.stats) do assert(ns.L.FINDER_STATS[key] and L.FINDER_STATS[key]) end
 for _, slot in ipairs(gear.slots) do assert(ns.L.FINDER_SLOTS[slot] and L.FINDER_SLOTS[slot]) end

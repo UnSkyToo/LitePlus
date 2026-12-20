@@ -1,6 +1,7 @@
 -- Run from the repository root with Lua 5.1. No game connection or saved data.
 local secret = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local ns = {}
 local wallet, combat, locale, snapshot, search = 0, false, "zhCN"
 function GetLocale() return locale end
@@ -36,13 +37,12 @@ function GameTooltip:AddDoubleLine(label, value)
 end
 
 ns.AuctionPrices = {GetVendorSnapshot=function() return snapshot end}
-assert(loadfile("Locales.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+loadAddon(ns, "Locales", "AuctionHelper")
 ns.AuctionHelper.Search = function(name, hint)
     assert(hint == LitePlusVendorFinder.hint)
     search = name
 end
-assert(loadfile("Modules/VendorFinder.lua"))("LitePlus", ns)
+assert(loadfile("Modules/Auction/VendorFinder.lua"))("LitePlus", ns)
 local finder, parent, L = ns.VendorFinder, CreateFrame(), ns.L
 local function item(id, name, vendor, lots)
     local row = {id=id, name=name, vendor=vendor, count=0, cost=0, profit=0, tiers={}}
@@ -190,7 +190,7 @@ combat = true
 finder.Show(parent)
 assert(not ui.shown)
 locale = "enUS"
-assert(loadfile("Locales.lua"))("LitePlus", ns)
+loadAddon(ns, "Locales")
 for key in pairs(L) do
     if key:match("^VENDOR_") then assert(ns.L[key] and ns.L[key] ~= L[key], key) end
 end

@@ -1,6 +1,7 @@
 -- Lua 5.1, repository root. Exercise Inventory's real login and money tooltip callbacks.
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local frames, methods, fire = mock.frames, mock.methods, mock.fire
 mock.initiallyShown = false
 local locale, player, faction, ruleset, amount, shift, loggedIn
@@ -48,9 +49,7 @@ do
     locale, player, faction, amount, loggedIn = "enUS", "Current", "Alliance", 0, true
     ContainerFrame1, ContainerFrameCombinedBags = bag(), bag()
     local ns = { ItemTips = { RefreshTooltips = noop } }
-    assert(loadfile("Core.lua"))("LitePlus", ns)
-    assert(loadfile("Locales.lua"))("LitePlus", ns)
-    assert(loadfile("Modules/Inventory.lua"))("LitePlus", ns)
+    loadAddon(ns, "Core", "Locales", "Inventory")
     local missingName = record(nil, nil, nil, 50)
     local records = {Current = missingName, Bad = false, [8] = {}, Good = record("Alt", "PvE", "Alliance", 0),
         Other = {name="Alt", realm=5, money="bad", classFile={}, bankTabs={ [6]=false, [7]={[123]="x"} }}}
@@ -91,10 +90,9 @@ for _, client in ipairs({ "zhCN", "enUS" }) do
     }
     local saved = { inventory = { enabled = true, characters = records } }
     local ns = { ItemTips = { RefreshTooltips = noop } }
-    assert(loadfile("Core.lua"))("LitePlus", ns)
-    assert(loadfile("Locales.lua"))("LitePlus", ns)
+    loadAddon(ns, "Core", "Locales")
     local frameIndex = #frames + 1
-    assert(loadfile("Modules/Inventory.lua"))("LitePlus", ns)
+    loadAddon(ns, "Inventory")
     local events = frames[frameIndex]
     ns.Inventory.Initialize(saved)
     assert(records.Current.faction == "Alliance" and records.Legacy.faction == nil, "login updates only the current character")
@@ -250,17 +248,14 @@ function C_Timer.NewTicker(delay, callback, count)
 end
 local ns={AuctionPrices={IsEnabled=function() return false end}}
 local rec=record("Current","PvE",nil,100)
-assert(loadfile("Core.lua"))("LitePlus",ns)
-assert(loadfile("Locales.lua"))("LitePlus",ns)
-assert(loadfile("Modules/Inventory.lua"))("LitePlus",ns)
+loadAddon(ns, "Core", "Locales", "Inventory")
 local events=frames[#frames]
 local data={id=123,type=Enum.TooltipDataType.Item}
 local source={getterName="GetHyperlink",getterArgs={"item:123"},tooltipData=data}
 local render
 TooltipDataProcessor={AddLinePostCall=noop,AddLinePreCall=noop,AddTooltipPostCall=function(_,fn) render=fn end}
 C_Item.GetItemInfoInstant=function(link) return tonumber(link:match("item:(%d+)")) end
-assert(loadfile("Modules/GearScore.lua"))("LitePlus",ns)
-assert(loadfile("Modules/ItemTips.lua"))("LitePlus",ns)
+loadAddon(ns, "GearScore", "ItemTips")
 local last, refreshes, pending = nil,0,false
 ItemRefTooltip={
     IsForbidden=function() return false end, IsShown=function() return true end,

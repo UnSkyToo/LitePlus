@@ -3,6 +3,8 @@
 Run each script from the repository root in a separate Lua 5.1 process. The scripts simulate the game client. They do not read or write your WoW saved variables.
 
 ```sh
+lua tests/check-load.lua
+lua tests/check-load.lua enUS
 lua tests/check-leveling-zones.lua
 lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
@@ -22,7 +24,11 @@ lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
+The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It checks that the real initializers register one settings category and all 15 toggles exactly once. It runs with fresh defaults and again with all toggles off, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
+
 The leveling replay uses synthetic quests for eligibility, mixed faction masks, weights, chain cutoffs and score limits. It checks low-level steps after local hand-ins, alternating quest levels and shared follow-ups reached through separate branches. It then loads the bundled quests and runs the actual window with a simulated character, including Darkshore's #3524 hand-in, the current-zone badge, next-level preview, delayed names and rewards, and a collapsed log. Run both languages after changing window text.
+
+Played time checks cover the first request, invalid replies, time spent with the window closed, the five-minute threshold, zero or restricted XP, level previews, leveling up and reaching the cap.
 
 The same replay loads a quest level while the pointer stays over a map pin. It checks that pins and zone previews use native tooltip lines while measurements are restricted. Once measurements are readable again, aligned rows return and the scrollable list can reopen with one click or on the next refresh.
 
@@ -84,10 +90,13 @@ Load [common.lua](support/common.lua) first for shared globals, enums and the se
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 ```
 
 - [frames.lua](support/frames.lua) provides `CreateFrame`, widget methods and `mock.fire(event, ...)`. Inspect `mock.menu.rows` after a call to `MenuUtil.CreateContextMenu`. Extend `mock.methods` or call `mock.create(...)` inside the replay's `CreateFrame` wrapper for template-specific behavior.
 - [timers.lua](support/timers.lua) provides `GetTime`, `C_Timer.NewTimer` and `C_Timer.NewTicker`. Use `clock.tick()` for one queued entry, `clock.advance(seconds)` for a time window or `clock.advance()` to drain a finite queue.
+- [load.lua](support/load.lua) reads Lua paths from the TOC. After preparing the mocks, call `loadAddon(ns, "Locales", "LevelingZones", "QuestRows")` to load selected files in TOC order, or `loadAddon(ns)` for all Lua files. Use direct paths for suspended modules outside the TOC.
+- [settings.lua](support/settings.lua) records proxy settings by key, button actions by caption and registered categories in order. Load it before calling `ns.RegisterSettings()` or firing LitePlus's `ADDON_LOADED` event.
 
 Keep scenario data and checks such as whole-copper prices and bank retry limits in the replay that uses them. `GearWeightSource/check-tooltips.lua` stays self-contained so it also runs from source archives that omit `tests/`.
 

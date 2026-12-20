@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local fire, methods = mock.fire, mock.methods
 clock.now = 10000
 local locale, combat, guid, faction = arg[1] or "zhCN", false, "crafter", "Alliance"
@@ -124,17 +125,9 @@ ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop 
 for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
     "QuestPins", "QuestDots" }) do ns[name] = { Initialize = noop } end
 ns.RegisterSettings = noop
-local include = { Core = true, Locales = true, AuctionScanner = true, AuctionPrices = true, AuctionMarket = true, AuctionRefresh = true,
-    ShoppingList = true, ShoppingFinder = true, AuctionHelper = true, CraftingPlan = true, CraftingCosts = true,
-    BagValuation = true, VendorRejections = true }
-for path in io.lines("LitePlus.toc") do
-    local module = path:match("(%w+)%.lua$")
-    if include[module] then
-        assert(loadfile((path:gsub("\\", "/"))))("LitePlus", ns)
-        include[module] = nil
-    end
-end
-assert(not next(include), next(include))
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
+    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "CraftingCosts",
+    "CraftingPlan", "ShoppingFinder", "BagValuationData", "BagValuation")
 LitePlusDB = { auctionPrices = { vendorFinder = true, craftingCosts = false } }
 fire("ADDON_LOADED", "LitePlus")
 local list, prices, market, L = ns.ShoppingList, ns.AuctionPrices, ns.AuctionMarket, ns.L

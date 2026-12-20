@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local locale = arg[1] or "zhCN"
 local guid, enabled, shopping, combat, scanning = nil, true, true, false, false
 local cursor, cursorID, scans, searches, refreshes = nil, nil, 0, 0, 0
@@ -66,10 +67,8 @@ function GameTooltip:SetItemByID(id) self.id = id end
 function GameTooltip:Hide() self.owner = nil end
 
 local ns = { Inventory = { IsEnabled = function() return false end } }
-for _, path in ipairs({ "Core", "Locales", "Modules/AuctionMarket", "Modules/AuctionRefresh", "Modules/AuctionPrices",
-    "Modules/AuctionHelper", "Modules/ShoppingList", "Modules/ShoppingFinder" }) do
-    assert(loadfile(path .. ".lua"))("LitePlus", ns)
-end
+loadAddon(ns, "Core", "Locales", "AuctionMarket", "AuctionRefresh", "AuctionQuotes", "AuctionSearch",
+    "AuctionPrices", "AuctionHelper", "ShoppingList", "ShoppingFinder")
 local list, finder, market, L = ns.ShoppingList, ns.ShoppingFinder, ns.AuctionMarket, ns.L
 local quotes, serial = { [10] = { price = 7, updated = 42 } }, 0
 ns.AuctionPrices.GetShoppingList = function() return shopping end

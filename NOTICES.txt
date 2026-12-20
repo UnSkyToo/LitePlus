@@ -31,18 +31,18 @@ source root to verify Data/GearWeights.lua and Data/GearSets.lua offline.
 World of Warcraft and related names are trademarks of Blizzard Entertainment.
 LitePlus is an independent addon.
 
-The map overlay and quest tooltip in Modules/QuestPins.lua are adapted from
+The map overlay and quest tooltip in Modules/Leveling/QuestPins.lua are adapted from
 MapPins.lua and Eligibility.lua in Forever Quest Pins by Tyler Akins
 (GPL-3.0-or-later).
 Source: https://github.com/TylerAkins/forever-quest-pins
 UnSkyToo adapted it on 2026-12-10 to draw regional pickup points from the
 LitePlus database and show available quests with their suggested levels and
-difficulty colors. Modules/QuestRows.lua shares the tooltip row layout
+difficulty colors. Modules/Leveling/QuestRows.lua shares the tooltip row layout
 with the leveling window. See LICENSE for GPLv3.
 
 On 2026-12-14 UnSkyToo adapted the objective checks and icon placement
 from the same project's NPCTooltips.lua and Nameplates.lua for
-Modules/QuestDots.lua. The nameplate marker uses Blizzard's quest bullet
+Modules/Leveling/QuestDots.lua. The nameplate marker uses Blizzard's quest bullet
 and appears for unfinished objectives.
 
 1. Original LitePlus code

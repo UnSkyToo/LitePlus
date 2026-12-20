@@ -1,6 +1,6 @@
 local addonName, ns = ...
 local L, model, quests = ns.L, ns.LevelingZones, ns.QuestDB
-local questRows = ns.QuestRows
+local questRows, progress = ns.QuestRows, ns.LevelingProgress
 local module = { defaultEnabled = true }
 ns.LevelingWindow = module
 
@@ -8,7 +8,6 @@ local events = CreateFrame("Frame")
 local options, button, panel, player, current, preview, hereCount
 local tipContents
 local selected, pinned, previewing, refreshTimer, textTimer, progressTicker
-local played = {}
 local requestedNames = {}
 local requestedRewards = {}
 local width, rowHeight, maxZones = 438, 25, 4
@@ -235,20 +234,6 @@ local function duration(minutes)
     return string.format(L.ZONE_HOURS_MINUTES, math.floor(minutes / 60), minutes % 60)
 end
 
-local function levelPace(level, elapsed)
-    if level >= GetMaxPlayerLevel() then return L.ZONE_MAX_LEVEL, "" end
-    local xp, maxXP = UnitXP("player"), UnitXPMax("player")
-    if not canaccessallvalues(xp, maxXP) or not xp or not maxXP or xp < 0 or xp >= maxXP then
-        return "", ""
-    end
-    if elapsed < 5 * 60 then return L.ZONE_ESTIMATING, L.ZONE_RATE_PENDING end
-    local perHour = math.floor(xp * 3600 / elapsed + 0.5)
-    local rate = string.format(L.ZONE_XP_RATE, BreakUpLargeNumbers(perHour))
-    if xp == 0 then return L.ZONE_ESTIMATING, rate end
-    local minutes = math.ceil((maxXP - xp) * elapsed / (xp * 60))
-    return string.format(L.ZONE_TIME_LEFT, favorableColor:WrapTextInColorCode(duration(minutes))), rate
-end
-
 local function positionProgressRow(left, right, y)
     left:SetPoint("TOPLEFT", 15, -y)
     if left:GetUnboundedStringWidth() + right:GetUnboundedStringWidth() + 6 > width - 30 then
@@ -260,17 +245,20 @@ end
 
 local function updateProgress()
     if not panel or not panel:IsShown() then return end
-    local now = GetTime()
-    local level = UnitLevel("player")
+    local stats = progress.Read()
     local levelTime, remaining, rate, total = L.ZONE_TIME_PENDING, "", "", ""
-    if played.totalStart then
-        total = string.format(L.ZONE_TOTAL_TIME, duration(math.floor((now - played.totalStart) / 60)))
+    if stats.totalMinutes then total = string.format(L.ZONE_TOTAL_TIME, duration(stats.totalMinutes)) end
+    if stats.level then
+        levelTime = string.format(L.ZONE_LEVEL_TIME, stats.level, xpColor:WrapTextInColorCode(duration(stats.levelMinutes)))
     end
-    if played.levelStart and not issecretvalue(level) and level == played.level then
-        local elapsed = math.max(0, math.floor(now - played.levelStart))
-        local spent = duration(math.floor(elapsed / 60))
-        levelTime = string.format(L.ZONE_LEVEL_TIME, level, xpColor:WrapTextInColorCode(spent))
-        remaining, rate = levelPace(level, elapsed)
+    if stats.atMaxLevel then
+        remaining = L.ZONE_MAX_LEVEL
+    elseif stats.ratePending then
+        remaining, rate = L.ZONE_ESTIMATING, L.ZONE_RATE_PENDING
+    elseif stats.xpPerHour then
+        rate = string.format(L.ZONE_XP_RATE, BreakUpLargeNumbers(stats.xpPerHour))
+        remaining = stats.minutesLeft and string.format(L.ZONE_TIME_LEFT,
+            favorableColor:WrapTextInColorCode(duration(stats.minutesLeft))) or L.ZONE_ESTIMATING
     end
     panel.levelTime:SetText(levelTime)
     panel.remaining:SetText(remaining)
@@ -494,11 +482,7 @@ local function createPanel()
     panel.rate = label(panel, "GameFontHighlightSmall", 15, 0, width - 30)
     panel.totalTime = label(panel, "GameFontHighlightSmall", 15, 0, width - 30, "RIGHT")
     panel:SetScript("OnShow", function()
-        -- The default chat frame prints every reply, including requests from addons.
-        if not played.totalStart and not played.requested then
-            played.requested = true
-            RequestTimePlayed()
-        end
+        progress.RequestPlayed()
         progressTicker = C_Timer.NewTicker(10, updateProgress)
     end)
     panel:SetScript("OnHide", function()
@@ -617,16 +601,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "TIME_PLAYED_MSG" then
-        local total, thisLevel = ...
-        local level = UnitLevel("player")
-        if not canaccessallvalues(total, thisLevel, level) or type(total) ~= "number"
-            or type(thisLevel) ~= "number" or thisLevel < 0 or total < thisLevel or not level or level < 1 then
-            return
-        end
-        -- Subtract server durations once so time also advances while the panel is closed.
-        local now = GetTime()
-        played.totalStart, played.levelStart, played.level = now - total, now - thisLevel, level
-        updateProgress()
+        if progress.SetPlayed(...) then updateProgress() end
     elseif event == "QUEST_DATA_LOAD_RESULT" then
         local id, success = ...
         if not issecretvalue(id) and not textTimer and (requestedNames[id]
@@ -644,8 +619,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
     else
         if event == "PLAYER_LEVEL_UP" then
-            local level = ...
-            if not issecretvalue(level) and level then played.levelStart, played.level = GetTime(), level end
+            progress.LevelUp(...)
         elseif event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" or event == "QUEST_TURNED_IN"
             or event == "PLAYER_ENTERING_WORLD" then
             model.InvalidateLog()

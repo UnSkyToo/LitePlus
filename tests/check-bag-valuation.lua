@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local locale = arg[1] or "zhCN"
 local ns = {}
 local enabled, shopping, valuation, combat, scanning = true, true, true, false, false
@@ -116,10 +117,8 @@ C_AuctionHouse = {
     end,
 }
 
-for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionMarket", "Modules/AuctionRefresh",
-    "Modules/AuctionPrices", "Modules/AuctionHelper", "Modules/ShoppingList", "Modules/BagValuation" }) do
-    assert(loadfile(path .. ".lua"))("LitePlus", ns)
-end
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionMarket", "AuctionRefresh", "AuctionQuotes",
+    "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "BagValuationData", "BagValuation")
 local prices, market, list, view, L = ns.AuctionPrices, ns.AuctionMarket, ns.ShoppingList, ns.BagValuation, ns.L
 local parent = CreateFrame()
 prices.IsEnabled = function() return enabled end

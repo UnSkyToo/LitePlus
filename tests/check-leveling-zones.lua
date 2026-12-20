@@ -2,10 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
-
-local function load(ns, name)
-    assert(loadfile(name .. ".lua"))("LitePlus", ns)
-end
+local loadAddon = dofile("tests/support/load.lua")
 
 local function character(map)
     return { map = map, level = 16, raceBit = 1, classBit = 1,
@@ -23,7 +20,7 @@ end
 
 local function modelFor(quests, pickups)
     local ns = { QuestDB = quests, QuestPickups = pickups or {} }
-    load(ns, "Modules/LevelingZones")
+    loadAddon(ns, "LevelingZones")
     return ns.LevelingZones
 end
 
@@ -294,10 +291,12 @@ local done, active, ready = {}, {}, {}
 function UnitLevel() return level end
 function UnitClass() return "Warrior", "WARRIOR", 1 end
 function UnitRace() return "Human", "Human", 1 end
-function UnitXP() return 9800 end
+local xp, playedRequests = 9800, 0
+function UnitXP() return xp end
 function UnitXPMax() return 10000 end
 function GetMaxPlayerLevel() return 60 end
-RequestTimePlayed = noop
+function RequestTimePlayed() playedRequests = playedRequests + 1 end
+BreakUpLargeNumbers = tostring
 C_SkillInfo = { GetSkillLineInfoByID = noop }
 C_Reputation = { GetFactionDataByID = function() return { currentStanding = 0 } end }
 C_SpellBook = { IsSpellKnown = function() return false end }
@@ -324,9 +323,7 @@ function GetQuestLogRewardXP(id) return rewards[id] or 0 end
 function HaveQuestRewardData(id) return rewards[id] ~= nil end
 
 local ns = {}
-for _, file in ipairs({ "Locales", "Data/Quests", "Modules/LevelingZones", "Modules/QuestRows", "Modules/LevelingWindow" }) do
-    load(ns, file)
-end
+loadAddon(ns, "Locales", "Quests", "LevelingZones", "QuestRows", "LevelingProgress", "LevelingWindow")
 local function emit(event, ...)
     mock.fire(event, ...)
     clock.advance(0.2)
@@ -349,8 +346,34 @@ assert(compares == 0 and tonumber(actual) > 0)
 button.scripts.OnEnter()
 assert(compares == 1)
 button.scripts.OnLeave(button)
+assert(playedRequests == 0)
 click(button)
 local panel = findFrame("heading")
+do
+    local L = ns.L
+    assert(playedRequests == 1 and panel.levelTime.text == L.ZONE_TIME_PENDING)
+    mock.fire("TIME_PLAYED_MSG", secret, 240)
+    mock.fire("TIME_PLAYED_MSG", 100, 240)
+    assert(panel.levelTime.text == L.ZONE_TIME_PENDING)
+    mock.fire("TIME_PLAYED_MSG", 3600, 240)
+    assert(panel.remaining.text == L.ZONE_ESTIMATING and panel.rate.text == L.ZONE_RATE_PENDING)
+    click(button)
+    clock.advance(60)
+    click(button)
+    assert(playedRequests == 1 and panel.totalTime.text == L.ZONE_TOTAL_TIME:format(L.ZONE_HOURS_MINUTES:format(1, 1)))
+    assert(panel.levelTime.text == L.ZONE_LEVEL_TIME:format(16, L.ZONE_MINUTES:format(5)))
+    assert(panel.rate.text == L.ZONE_XP_RATE:format("117600"))
+    assert(panel.remaining.text == L.ZONE_TIME_LEFT:format(L.ZONE_MINUTES:format(1)))
+    xp = 0
+    mock.fire("PLAYER_XP_UPDATE")
+    assert(panel.rate.text == L.ZONE_XP_RATE:format("0") and panel.remaining.text == L.ZONE_ESTIMATING)
+    xp = secret
+    mock.fire("PLAYER_XP_UPDATE")
+    assert(panel.rate.text == "" and panel.remaining.text == "")
+    xp = 9800
+    mock.fire("TIME_PLAYED_MSG", 7200, 600)
+    assert(panel.rate.text == L.ZONE_XP_RATE:format("58800"))
+end
 local function row(id)
     for _, r in ipairs(panel.rows) do
         if r.zone and r.zone.map == id and r:IsShown() then return r end
@@ -375,6 +398,7 @@ click(dark)
 assert(details("Quest97894") and details("Map1453"))
 click(panel.switch)
 assert(compares == 2 and panel.bandHeaders[3].text == "18–19" and button.badge.text == actual)
+assert(panel.levelTime.text == ns.L.ZONE_LEVEL_TIME:format(16, ns.L.ZONE_MINUTES:format(10)))
 assert(details("Quest3524") and row(1439).zone.extra > 0)
 click(panel.switch)
 local loch = row(1432)
@@ -437,12 +461,14 @@ assert(details("Quest109  " .. ns.L.ZONE_AVAILABLE))
 level = 1
 emit("PLAYER_LEVEL_UP", 1)
 assert(panel.bandHeaders[1].text == "–" and panel.bandHeaders[2].text == "1")
+assert(panel.rate.text == ns.L.ZONE_RATE_PENDING)
 level = secret
 emit("QUEST_LOG_UPDATE")
 assert(button.badge.text == "–")
 level = 60
 emit("PLAYER_LEVEL_UP", 60)
 assert(not panel.switch:IsShown())
+assert(panel.remaining.text == ns.L.ZONE_MAX_LEVEL and panel.rate.text == "")
 ns.LevelingWindow.SetEnabled(false)
 local before = compares
 emit("QUEST_LOG_UPDATE")
@@ -462,7 +488,7 @@ local loadedLevel, requested
 function C_QuestLog.GetQuestDifficultyLevel() return loadedLevel end
 function C_QuestLog.RequestLoadQuestByID(id) requested = id end
 function GetQuestDifficultyColor() return { r = 0.2, g = 1, b = 0.3 } end
-load(ns, "Modules/QuestPins")
+loadAddon(ns, "QuestPins")
 ns.QuestPins.Initialize({})
 clock.advance(0)
 local pin = findFrame("quests")

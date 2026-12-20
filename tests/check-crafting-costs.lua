@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local ns = { Inventory = { IsEnabled = function() return false end, AddItemTooltip = noop },
     AuctionHelper = { Refresh = noop, GetGearTarget = noop } }
 local locale = arg[1] or "zhCN"
@@ -94,11 +95,8 @@ local function check(label, text, expectedColor)
         assert(line[6] == r and line[7] == g and line[8] == b, "wrong color for " .. label)
     end
 end
-for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/AuctionScanner",
-    "Modules/AuctionMarket", "Modules/AuctionRefresh", "Modules/AuctionPrices", "Modules/CraftingCosts", "Modules/GearScore",
-    "Modules/ItemTips" }) do
-    assert(loadfile(path .. ".lua"))("LitePlus", ns)
-end
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
+    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "CraftingCosts", "GearScore", "ItemTips")
 local L, auction = ns.L, ns.AuctionPrices
 local function checkPriceRows(...)
     for index = 1, select("#", ...) do

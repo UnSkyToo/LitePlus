@@ -3,6 +3,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 local locale, ui = arg[1] or "zhCN", arg[2]
 local combat, guid = false, "Player-1"
 function GetLocale() return locale end
@@ -17,10 +18,8 @@ local function prohibited() error("unexpected crafting, auction request or price
 C_AuctionHouse = { ReplicateItems = prohibited, SendSearchQuery = prohibited, StartCommoditiesPurchase = prohibited }
 Enum.TradeskillRecipeType = { Item = 1, Salvage = 2, Enchant = 3, Gathering = 4 }
 local ns = { AuctionHelper = { Refresh = noop, RefreshPage = noop }, ItemTips = { RefreshPrices = noop, RefreshTooltips = noop } }
-for _, path in ipairs({ "Core", "Locales", "Modules/AuctionScanner", "Modules/AuctionMarket", "Modules/AuctionRefresh",
-    "Modules/AuctionPrices", "Modules/ShoppingList", "Modules/CraftingCosts", "Modules/CraftingPlan" }) do
-    assert(loadfile(path .. ".lua"))("LitePlus", ns)
-end
+loadAddon(ns, "Core", "Locales", "AuctionScanner", "AuctionMarket", "AuctionRefresh", "AuctionQuotes",
+    "AuctionSearch", "AuctionPrices", "ShoppingList", "CraftingCosts", "CraftingPlan")
 local L, auction, list = ns.L, ns.AuctionPrices, ns.ShoppingList
 local loader = mock.frames[#mock.frames] -- CraftingPlan is the last module loaded.
 local saved = { auctionPrices = { craftingCosts = false } }

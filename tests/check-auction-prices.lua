@@ -2,6 +2,7 @@
 local secret, noop = dofile("tests/support/common.lua")
 local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
+local loadAddon = dofile("tests/support/load.lua")
 mock.initiallyShown = false
 clock.now, clock.maxCalls = 10000, 20000
 local advance = clock.advance
@@ -106,16 +107,10 @@ GameTooltip = {
 }
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
 ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end }
-assert(loadfile("Core.lua"))("LitePlus", ns)
-assert(loadfile("Locales.lua"))("LitePlus", ns)
-assert(loadfile("Data/VendorRejections.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionScanner.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionMarket.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionRefresh.lua"))("LitePlus", ns)
-assert(loadfile("Modules/AuctionPrices.lua"))("LitePlus", ns)
-assert(loadfile("Modules/CraftingCosts.lua"))("LitePlus", ns)
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
+    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "CraftingCosts")
 -- Start with a selected helper tab; exercise the full tab lifecycle below.
-assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+loadAddon(ns, "AuctionHelper")
 ns.AuctionHelper.IsShown = function() return AuctionHouseFrame:IsShown() end
 ns.AuctionHelper.Refresh = ns.AuctionHelper.RefreshScanButton
 ns.AuctionHelper.CreateScanButton(AuctionHouseFrame)
@@ -754,8 +749,7 @@ Item = { CreateFromItemLink = function() return { ContinueOnItemLoad = function(
 metadata["item:1"] = { name = "Ore", vendor = 5 }
 metadata["item:2:bear"] = { name = "Sword of the Bear", vendor = 10, binding = 2 }
 metadata["item:3"] = { name = "Soulbound", vendor = 5, binding = 1 }
-assert(loadfile("Modules/GearScore.lua"))("LitePlus", ns)
-assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
+loadAddon(ns, "GearScore", "ItemTips")
 saved.showGearScore = false
 ns.ItemTips.Initialize(saved)
 local replayedLevel
@@ -919,7 +913,7 @@ do
 end
 do
     -- The following vendor checks explicitly load dormant code outside the TOC.
-    assert(loadfile("Modules/AuctionVendor.lua"))("LitePlus", ns)
+    assert(loadfile("Modules/Auction/AuctionVendor.lua"))("LitePlus", ns)
     local vendor, book, calls = ns.AuctionVendor, {}, 0
     local original = C_TooltipInfo.GetHyperlink
     local function sell(price, maxPrice)
@@ -981,7 +975,7 @@ RAID_CLASS_COLORS = { WARRIOR = color(0.78, 0.61, 0.43) }
 saved.inventory = { enabled = true, characters = { Test = {
     name = "Test", realm = "PvE", classFile = "WARRIOR", bags = { [0] = { [2] = 1 } }, bankTabs = {},
 } } }
-assert(loadfile("Modules/Inventory.lua"))("LitePlus", ns)
+loadAddon(ns, "Inventory")
 ns.Inventory.Initialize(saved)
 function UnitLevel() return 60 end
 ITEM_LEVEL = "Item Level %d"
@@ -1086,8 +1080,7 @@ ns.ItemTips.SetEnabled(false)
 show("item:2:bear")
 assert(#rows == 4 and rows[2][1] == " " and rows[3][1] == "Character inventory", "inventory works on its own")
 -- Also cover a fresh login where both optional ItemTips features start disabled.
-assert(loadfile("Modules/GearScore.lua"))("LitePlus", ns)
-assert(loadfile("Modules/ItemTips.lua"))("LitePlus", ns)
+loadAddon(ns, "GearScore", "ItemTips")
 ns.ItemTips.Initialize(saved)
 show("item:2:bear")
 assert(#rows == 4 and rows[3][1] == "Character inventory", "inventory-only initialization still registers the shared renderer")
@@ -2096,7 +2089,7 @@ do
     AuctionatorAHTabsContainer = {Tabs={CreateFrame(),CreateFrame()}}
     native:SetDisplayMode(modes.Buy)
     do
-        assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
+        loadAddon(ns, "AuctionHelper")
         prices.Initialize({auctionPrices={vendorFinder=true}})
         open()
         local tab, button, panel = LitePlusAuctionHelperTab, LitePlusAuctionScanButton, native.LitePlusAuctionHelper
@@ -2195,8 +2188,8 @@ do
         realPrint("PASS: single Gear Finder heading, in-page scan button, timestamp and independent settings")
     end
 
-    assert(loadfile("Modules/AuctionHelper.lua"))("LitePlus", ns)
-    assert(loadfile("Modules/VendorFinder.lua"))("LitePlus", ns)
+    loadAddon(ns, "AuctionHelper")
+    assert(loadfile("Modules/Auction/VendorFinder.lua"))("LitePlus", ns)
     local data = {auctionPrices={gearFinder=false}}
     prices.Initialize(data)
     local settings = data.auctionPrices

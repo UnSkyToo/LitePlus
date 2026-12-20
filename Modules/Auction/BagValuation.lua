@@ -1,6 +1,8 @@
 local _, ns = ...
 local L, prices, helper = ns.L, ns.AuctionPrices, ns.AuctionHelper
 local label, button = helper.Label, helper.Button
+local data, quotes = ns.BagValuationData, ns.AuctionQuotes
+local number = quotes.IsNumber
 local valuation = {}
 ns.BagValuation = valuation
 
@@ -13,203 +15,16 @@ local function enabled()
     return prices.IsEnabled() and prices.GetBagValuation() and not InCombatLockdown()
 end
 
-local function number(value)
-    return not issecretvalue(value) and type(value) == "number" and value >= 0 and value < math.huge
-end
-
-local function text(value)
-    return not issecretvalue(value) and type(value) == "string" and value ~= "" and value ~= RETRIEVING_ITEM_INFO
-end
-
-local function readable(value)
-    return not issecretvalue(value) and type(value) == "table" and canaccesstable(value)
-end
-
-local function bagSize(bag)
-    local size = ns.GetBagSize(bag)
-    if not number(size) then return end
-    if size > 0 then return size end
-    if bag == Enum.BagIndex.Backpack then return end
-    -- Zero slots can also mean the equipped bag is still loading.
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if not number(slot) then return end
-    local equipped = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
-    if not issecretvalue(equipped) and equipped == false then return 0 end
-end
-
-local function gearName(id, link, name, slotName, location)
-    local base = C_Item.GetItemNameByID(id)
-    if not text(base) or issecretvalue(slotName) then return end
-    name = prices.GearLinkName(base, link, name)
-    if not text(name) then return end
-    if text(slotName) and slotName ~= base then
-        if name ~= base and name ~= slotName then return end
-        name = slotName
-    end
-    -- A cached base name alone cannot identify a random suffix.
-    local key = C_AuctionHouse.GetItemKeyFromItem(location)
-    if not readable(key) or not canaccessallvalues(key.itemID, key.itemSuffix) or key.itemID ~= id
-        or (key.itemSuffix ~= 0 and name == base) then return end
-    return name, key
-end
-
-local function record(grouped, id, name, count)
-    local key = id .. ":" .. name
-    local row = grouped[key]
-    if not row then
-        row = { id = id, name = name, held = 0, eligible = 0 }
-        grouped[key] = row
-    end
-    row.held = row.held + count
-    return row
-end
-
--- Count an identifiable copy towards Held, but never wait for a link or
--- resolve a random suffix just to exclude an unauctionable item.
-local function excluded(grouped, info)
-    if not number(info.itemID) or not number(info.stackCount) then return true end
-    local name = info.itemName
-    if issecretvalue(name) then return true end
-    if not text(name) and text(info.hyperlink) then name = C_Item.GetItemNameByID(info.hyperlink) end
-    if text(name) then record(grouped, info.itemID, name, info.stackCount) end
-    return true
-end
-
-local function addStack(grouped, location, info, id)
-    local valid = C_AuctionHouse.IsSellItemValid(location, false)
-    if issecretvalue(valid) or type(valid) ~= "boolean" then return end
-    if not valid then return excluded(grouped, info) end
-    local count, link = info.stackCount, info.hyperlink
-    if not number(count) or count < 1 or not text(link) or not canaccessallvalues(info.isBound, info.isLocked)
-        or info.isBound ~= false or info.isLocked ~= false then return end
-    local linked = C_Item.GetItemInfoInstant(link)
-    if issecretvalue(linked) or linked ~= id then return end
-    local name, _, quality, _, _, itemType, _, _, _, icon, sell, class = C_Item.GetItemInfo(link)
-    if not text(name) or not text(itemType) or not number(class) then return end
-    if class == Enum.ItemClass.Key then return true end
-    local key
-    if class == Enum.ItemClass.Armor or class == Enum.ItemClass.Weapon then
-        name, key = gearName(id, link, name, info.itemName, location)
-        if not name then return end
-    end
-    local row = record(grouped, id, name, count)
-    local rejected = prices.IsVendorRejected(id) or (not issecretvalue(info.hasNoValue) and info.hasNoValue == true)
-    local vendor
-    if not rejected and not issecretvalue(info.hasNoValue) and info.hasNoValue == false
-        and number(sell) and sell > 0 then vendor = sell end
-    if row.eligible == 0 then
-        row.kind, row.link, row.vendor, row.rejected = itemType, link, vendor, rejected
-        row.key = key
-        if number(icon) then row.icon = icon end
-        if number(quality) then row.quality = quality end
-        items[#items + 1] = row
-    elseif row.vendor ~= vendor or row.rejected ~= rejected then
-        -- Mixed vendor flags cannot establish one price for the whole surplus.
-        row.vendor, row.rejected = nil, false
-    end
-    row.eligible = row.eligible + count
-    -- A suffix can recur after another variant. Keep row/count pairs in
-    -- actual slot order without retaining locations or the container records.
-    local index = #stacks
-    stacks[index + 1], stacks[index + 2] = row, count
-    return true
-end
-
-local function readSlot(grouped, pending, bag, slot)
-    local info = C_Container.GetContainerItemInfo(bag, slot)
-    if issecretvalue(info) then return end
-    if not info then
-        local occupied = C_Container.HasContainerItem(bag, slot)
-        if issecretvalue(occupied) or occupied == nil then return end
-        if not occupied then return true end
-    end
-    local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
-    if not readable(location) then return end
-    local valid = location:IsValid()
-    if issecretvalue(valid) or valid ~= true then return end
-    local id
-    if info then
-        if not readable(info) then return end
-        if (not issecretvalue(info.isBound) and info.isBound) or (not issecretvalue(info.isLocked) and info.isLocked) then
-            return excluded(grouped, info)
-        end
-        id = info.itemID
-    else
-        id = C_Item.GetItemID(location)
-    end
-    if not number(id) or id <= 0 then return end
-    local cached = C_Item.IsItemDataCachedByID(id)
-    if issecretvalue(cached) then return end
-    if cached and info and addStack(grouped, location, info, id) then return true end
-    if not pending[id] then
-        pending[id] = true
-        if cached == false and not waiting[id] then
-            window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-            C_Item.RequestLoadItemDataByID(id)
-        end
-    end
+local function requestItem(id)
+    window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+    C_Item.RequestLoadItemDataByID(id)
 end
 
 local function scanBags()
-    local grouped, pending = {}, {}
-    items, incomplete = {}, false
-    wipe(stacks)
-    for _, bag in ipairs(ns.CarriedBagIDs) do
-        if bag ~= Enum.BagIndex.Keyring then
-            local size = bagSize(bag)
-            if not size then incomplete = true end
-            for slot = 1, size or 0 do
-                if not readSlot(grouped, pending, bag, slot) then incomplete = true end
-            end
-        end
-    end
-    waiting = pending
+    items, incomplete, waiting = data.Scan(waiting, stacks, requestItem)
     if next(waiting) then window:RegisterEvent("ITEM_DATA_LOAD_RESULT")
     else window:UnregisterEvent("ITEM_DATA_LOAD_RESULT") end
     window.kind:GenerateMenu()
-end
-
-local function allocate()
-    local remaining, missing = {}, false
-    for _, row in ipairs(items) do
-        local id = row.id
-        if remaining[id] == nil then
-            local need = ns.ShoppingList.GetReserved(id)
-            remaining[id] = number(need) and need or false
-        end
-        if remaining[id] then row.reserved = 0
-        else row.reserved, missing = nil, true end
-    end
-    for i = 1, #stacks, 2 do
-        local row, count = stacks[i], stacks[i + 1]
-        local need = remaining[row.id]
-        if need and need > 0 then
-            local take = math.min(need, count)
-            row.reserved = row.reserved + take
-            remaining[row.id] = need - take
-        end
-    end
-    return missing
-end
-
-local function estimate(changed)
-    local missing = allocate()
-    local surplus = false
-    for _, row in ipairs(items) do
-        local id = row.id
-        row.surplus = row.reserved and row.eligible - row.reserved
-        if row.surplus and row.surplus > 0 then surplus = true end
-        if not changed or changed[tostring(id)] then
-            local quote = ns.AuctionMarket.GetCurrentPrice(id, row.name, row.link)
-            row.price, row.updated = nil, nil
-            if readable(quote) and number(quote.price) and quote.price > 0 and number(quote.updated) then
-                row.price, row.updated = quote.price, quote.updated
-            end
-        end
-        row.value = row.surplus and row.price and prices.NormalizeCopper(row.price * row.surplus)
-    end
-    window.refresh:SetEnabled(not scanning and (ns.AuctionRefresh.IsActive() or (surplus and not missing and not incomplete)))
-    return missing
 end
 
 local function refreshTargets()
@@ -219,20 +34,8 @@ local function refreshTargets()
     items = nil
     valuation.Refresh(scanning)
     if incomplete or window.needsReservations then return end
-    local targets, seen = {}, {}
-    for _, row in ipairs(items) do
-        if row.surplus > 0 then
-            local token, key = prices.BrowseKey(row.key or C_AuctionHouse.MakeItemKey(row.id, 0, 0))
-            if not token or (seen[token] and seen[token] ~= row.name) then
-                window.hint:SetText(L.REFRESH_FAILED)
-                return
-            end
-            if not seen[token] then
-                seen[token] = row.name
-                targets[#targets + 1] = { token = token, key = key, name = row.key and row.name }
-            end
-        end
-    end
+    local targets = data.RefreshTargets(items)
+    if not targets then window.hint:SetText(L.REFRESH_FAILED) end
     return targets
 end
 
@@ -364,7 +167,7 @@ local function saveKeep()
     local editor = window.editor
     if not editor.id or not enabled() or not prices.GetShoppingList() then return end
     local input = editor.input:GetText()
-    if text(input) and input:match("^%d+$") and ns.ShoppingList.SetKeep(editor.id, tonumber(input)) then
+    if quotes.IsText(input) and input:match("^%d+$") and ns.ShoppingList.SetKeep(editor.id, tonumber(input)) then
         closeEditor()
     else
         window.hint:SetText(L.VALUATION_FAILED)
@@ -374,8 +177,7 @@ end
 local function click(row, mouse)
     local item = row.item
     if not item or not enabled() then return end
-    local base = C_Item.GetItemNameByID(item.id)
-    local name = text(base) and base or item.name
+    local name = quotes.ItemName(C_Item.GetItemNameByID(item.id)) or item.name
     if mouse ~= "RightButton" then
         if not scanning then helper.Search(name, window.hint) end
         return
@@ -631,7 +433,9 @@ function valuation.Refresh(isScanning, changed)
     scanning = isScanning
     if not changed and not ns.AuctionRefresh.IsActive() then window.refreshMessage = nil end
     window.shopping = prices.GetShoppingList()
-    window.needsReservations = estimate(changed)
+    local missing, surplus = data.Estimate(items, stacks, changed)
+    window.needsReservations = missing
+    window.refresh:SetEnabled(not scanning and (ns.AuctionRefresh.IsActive() or (surplus and not missing and not incomplete)))
     if window.editor.id and (not window.shopping or window.needsReservations) then closeEditor() end
     window.hint:SetText(hint())
     filter(true)
