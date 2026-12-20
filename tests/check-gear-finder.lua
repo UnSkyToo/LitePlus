@@ -51,7 +51,7 @@ local bag, equipment, linkNames = {}, {}, {}
 local bagItemID
 C_Container = {
     ContainerIDToInventoryID = function(b) return 19+b end,
-    GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end,
+    GetContainerNumSlots = function(b) return b == 0 and math.max(1, #bag) or 0 end,
     GetContainerItemLink = function(_, slot) return bag[slot] end,
     GetContainerItemID = function() return bagItemID end,
 }
@@ -72,7 +72,7 @@ C_Item = {
     GetItemLink = function(slot) return equipment[slot] end,
     GetItemID = function(slot) return equipment[slot] and items[equipment[slot]].id end,
     GetItemNameByID = function(ref) return linkNames[ref] or items[ref].name end,
-    DoesItemExist = function(slot) return slot ~= 1 end,
+    DoesItemExist = function(slot) return slot ~= 1 and slot <= 19 end,
     GetItemInfo = function(ref)
         local i = items[ref]
         return i.name, i.link, i.quality, 40, i.level
@@ -543,9 +543,11 @@ throttled = true
 target.scripts.OnClick(target)
 assert(searches==0 and panel.shown and panel.hint.text==L.FINDER_BUSY)
 throttled = false
+before = reads
 target.scripts.OnClick(target)
 assert(searches==1 and query==expected and not panel.shown)
 ui.Show(embedded)
+assert(panel.rows[1].offer.name==expected and #timers==0, "the same scan is immediately usable after Buy")
 drain()
 panel.next.scripts.OnClick()
 local last = panel.rows[1]
@@ -554,8 +556,233 @@ last.scripts.OnClick(last)
 assert(searches==2 and query==lastName and not panel.shown)
 ui.Show(embedded)
 drain()
-assert(panel.prev.enabled and panel.rows[1].offer.name==lastName, "returning from Buy keeps the same scan page")
+assert(reads==before and panel.prev.enabled and panel.rows[1].offer.name==lastName,
+    "returning from Buy keeps the same scan page without scoring it again")
 ui.Hide()
+
+do
+    -- A complete auction visit owns one batch. Switching tabs only defers its list update.
+    local list, late = {}, offer(11000,100,30,30)
+    for i=1,205 do list[i]=offer(11000+i,100,20,i) end
+    list[#list+1], cold[late.id] = late, true
+    snapshot = {rows=list,time=60}
+    local original, passes = gear.Filter, 0
+    gear.Filter = function(...) passes=passes+1; return original(...) end
+    before = reads
+    ui.Show(embedded)
+    tick()
+    assert(reads>before and reads<before+2*#list)
+    ui.Hide()
+    drain()
+    assert(reads==before+2*(#list-1) and loads[late.id]==1 and passes==0)
+    cold[late.id] = nil
+    mock.fire("ITEM_DATA_LOAD_RESULT",late.id,true)
+    drain()
+    assert(reads==before+2*#list and passes==0, "finish once without filtering the hidden list")
+    ui.Show(embedded)
+    assert(passes==1 and not panel.status.text:find(L.FINDER_PENDING,1,true))
+    panel.next.scripts.OnClick()
+    local same = panel.rows[1].offer
+    before = reads
+    ui.Hide()
+    ui.Show(embedded)
+    assert(panel.rows[1].offer==same and passes==1 and reads==before and #timers==0)
+    mock.fire("BAG_UPDATE_DELAYED")
+    ui.Hide()
+    ui.Show(embedded)
+    drain()
+    assert(passes==1 and panel.rows[1].offer==same, "ignore bag notifications without changes")
+    panel.name:SetText(late.name)
+    ui.Hide()
+    drain()
+    assert(passes==1, "do not filter a hidden list")
+    ui.Show(embedded)
+    assert(passes==2 and not panel.prev.enabled and panel.rows[1].offer.id==late.id and reads==before)
+    gear.Filter = original
+    panel.reset.scripts.OnClick()
+    ui.Hide()
+end
+
+do
+    local current, spare = offer(11401,500,25,25), offer(11402,0,20,20)
+    local first = panel.rows[1]
+    local function show()
+        ui.Show(embedded)
+        drain()
+    end
+    snapshot = {rows={current},time=60}
+    show()
+    assert(first.offer.gain==15)
+    before = reads
+    ui.Hide()
+    bag = {spare.link}
+    mock.fire("BAG_UPDATE_DELAYED")
+    drain()
+    assert(reads==before and #timers==0)
+    ui.Show(embedded)
+    assert(not first.offer or first.offer.gain==5, "keep the obsolete comparison off screen")
+    drain()
+    assert(reads==before+2 and first.offer.gain==5, "score only the new bag alternative")
+    panel.affordable:SetChecked(true)
+    ui.Hide()
+    money = 0
+    mock.fire("PLAYER_MONEY")
+    show()
+    assert(panel.empty.shown and reads==before+2, "budget changes only refilter")
+    panel.reset.scripts.OnClick()
+    money, bag = 100000, {}
+    ui.Hide()
+    mock.fire("PLAYER_EQUIPMENT_CHANGED",5)
+    assert(not next(panel.events))
+    show()
+    assert(reads==before+4 and first.offer.gain==15)
+    ui.Hide()
+    level = 25
+    mock.fire("UNIT_LEVEL","player")
+    show()
+    assert(first.offer.future and not first.offer.gain)
+    level = 35
+    mock.fire("UNIT_LEVEL","player")
+    drain()
+    tooltipLines[current.link] = tooltipLines["item:8"]
+    mock.fire("SKILL_LINES_CHANGED")
+    ui.Hide()
+    show()
+    assert(first.offer.usable==false, "recheck skills on reopening")
+    ui.Hide()
+    tooltipLines[current.link] = nil
+    mock.fire("SKILL_LINES_CHANGED")
+    show()
+    assert(first.offer.gain==15)
+    ui.Hide()
+    before = reads
+    ui.Refresh(false,false)
+    assert(not next(panel.events))
+    ui.Refresh(true,false)
+    show()
+    assert(reads==before+2, "a new auction visit must compare even the same snapshot afresh")
+    ui.Hide()
+    ui.Refresh(true,true)
+    show()
+    assert(reads==before+2 and panel.status.text:find(L.FINDER_SCANNING,1,true))
+    ui.Hide()
+    snapshot = {rows={spare},time=60}
+    ui.Refresh(true,false)
+    show()
+    assert(first.offer.id==spare.id and reads==before+4, "a new snapshot can have the same timestamp")
+    ui.Hide()
+    combat = true
+    mock.fire("PLAYER_REGEN_DISABLED")
+    assert(not next(panel.events))
+    combat = false
+    show()
+    ui.Hide()
+    active = false
+    ui.Refresh(true,false)
+    assert(not next(panel.events))
+    active = true
+    print("PASS: one comparison per visit, late items, bag changes, budget, skills and visit boundaries")
+end
+
+do
+    -- Bag 1 is empty. Bag 2 is equipped but initially reports no slots.
+    local slots, exists, link = C_Container.GetContainerNumSlots, C_Item.DoesItemExist, C_Container.GetContainerItemLink
+    local carried, size = offer(11403,0,40,40), 0
+    C_Container.GetContainerNumSlots = function(b) return b==2 and size or slots(b) end
+    C_Item.DoesItemExist = function(slot) return slot==21 or exists(slot) end
+    C_Container.GetContainerItemLink = function(b, s)
+        if b==2 and s==1 then return carried.link end
+        return link(b,s)
+    end
+    snapshot = {rows={offer(11400,100,30,30)},time=60}
+    ui.Show(embedded)
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    drain()
+    assert(not panel.rows[1].offer and panel.status.text:find(L.FINDER_PENDING,1,true),
+        "an unreadable equipped bag can contain a better upgrade even with another socket empty")
+    before = reads
+    ui.Hide()
+    size = 8
+    ui.Show(embedded)
+    drain()
+    assert(not panel.rows[1].offer and not panel.status.text:find(L.FINDER_PENDING,1,true) and reads==before+2)
+    panel.menus[1].options[L.FINDER_MODES.all]()
+    assert(panel.rows[1].offer.alternative==carried.name and panel.rows[1].offer.gain==-10)
+    ui.Hide()
+    C_Container.GetContainerNumSlots, C_Item.DoesItemExist, C_Container.GetContainerItemLink = slots, exists, link
+end
+
+do
+    local item = offer(11404,100,30,30)
+    local request = C_Item.RequestLoadItemDataByID
+    cold[item.id] = true
+    snapshot = {rows={item,item},time=60}
+    ui.Show(embedded)
+    drain()
+    ui.Hide()
+    mock.fire("ITEM_DATA_LOAD_RESULT",item.id,false)
+    drain()
+    assert(loads[item.id]==1 and #timers==0, "do not retry a failed request behind another tab")
+    C_Item.RequestLoadItemDataByID = function(ref)
+        request(ref)
+        cold[ref] = nil
+        mock.fire("ITEM_DATA_LOAD_RESULT",ref,true)
+    end
+    ui.Show(embedded)
+    drain()
+    assert(loads[item.id]==2 and panel.rows[2].offer.gain==20, "retry one failed ID once for the whole group")
+    C_Item.RequestLoadItemDataByID = request
+    ui.Hide()
+
+    cold[item.id] = true
+    snapshot = {rows={item},time=60}
+    ui.Show(embedded)
+    drain()
+    for i=1,3 do
+        mock.fire("ITEM_DATA_LOAD_RESULT",item.id,false)
+        ui.Hide()
+        ui.Show(embedded)
+        drain()
+    end
+    assert(loads[item.id]==4, "repeated failures must not start a request on every tab switch")
+    cold[item.id] = nil
+    mock.fire("ITEM_DATA_LOAD_RESULT",item.id,true)
+    drain()
+    assert(panel.rows[1].offer.gain==20, "a late success still resolves a failed retry")
+    ui.Hide()
+end
+
+do
+    -- A bag weapon can load its name before its stats. Returning to the
+    -- tab must not requeue all hand combinations while that link is pending.
+    local partner = offer(11405,0,10,10,20,2,"INVTYPE_SHIELD")
+    bag, cold[partner.id] = {partner.link}, true
+    snapshot = {rows={},time=60}
+    for i=1,1000 do
+        local item = offer(12000+i,100,30,30,20,2,"INVTYPE_WEAPONMAINHAND")
+        items[item.id].class = Enum.ItemClass.Weapon
+        items[item.id].stats.ITEM_MOD_DAMAGE_PER_SECOND_SHORT = 20
+        snapshot.rows[i] = item
+    end
+    ui.Show(embedded)
+    drain()
+    local stats = items[partner.id].stats
+    cold[partner.id], items[partner.id].stats = nil, nil
+    mock.fire("ITEM_DATA_LOAD_RESULT",partner.id,true)
+    drain()
+    before = reads
+    ui.Hide()
+    ui.Show(embedded)
+    drain()
+    assert(reads==before and #timers==0, "no additional weapon comparisons on return")
+    items[partner.id].stats = stats
+    mock.fire("ITEM_DATA_LOAD_RESULT",partner.id,true)
+    drain()
+    assert(not panel.status.text:find(L.FINDER_PENDING,1,true))
+    ui.Hide()
+    bag = {}
+    print("PASS: delayed bag capacity, bounded load retries and pending weapons across tabs")
+end
 
 do
     -- Keep the exact roll on the row even when the search uses the base item.
@@ -648,6 +875,13 @@ do
     panel.menus[1].options[L.FINDER_MODES.upgrades]()
     assert(second.offer.id==medium.id and second.offer.gain==4 and not panel.rows[4].offer)
     checkHints(second, L.FINDER_BAG_REPLACE:format(8), L.FINDER_BAG_COST:format("1036"))
+    families[1] = nil
+    mock.fire("BAG_CONTAINER_UPDATE"); drain()
+    assert(not first.offer, "wait for the smallest bag's type before quoting a gain")
+    ui.Hide()
+    families[1] = 0
+    ui.Show(embedded); drain()
+    assert(second.offer.id==medium.id and second.offer.gain==4)
     panel.name:SetText("绿色"); drain()
     assert(first.offer.id==same.id and first.pick.text==L.FINDER_BOTH, "filter before choosing one bag per size")
     panel.name:SetText(""); panel.gold:SetText("0.42"); drain()
@@ -675,7 +909,7 @@ do
 end
 
 do
-    -- Browse stats are fetched in a second pass when returning from Buy.
+    -- Browse stats already fetched for a filter survive the trip to Buy.
     local later = {}
     for i=1,24 do later[i]=offer(8000+i,i*100,10,0,45) end
     snapshot = {rows=later, time=62}
@@ -686,11 +920,13 @@ do
     panel.next.scripts.OnClick()
     local first = panel.rows[1]
     local name = first.offer.name
+    before = reads
     first.scripts.OnClick(first)
     assert(query==name and not panel.shown)
     ui.Show(embedded)
     drain()
-    assert(panel.prev.enabled and panel.rows[1].offer.name==name, "loading stats must not overwrite page two")
+    assert(panel.prev.enabled and panel.rows[1].offer.name==name and reads==before,
+        "return to page two without fetching the same stats again")
     panel.minimum:SetText("11"); drain()
     assert(panel.empty.shown)
     panel.reset.scripts.OnClick()
@@ -708,7 +944,9 @@ do
     panel.menus[2].options[L.GEAR_SPECS.arms]()
     panel.menus[1].options[L.FINDER_MODES.picks]()
     drain()
-    assert(reads==before+2 and not panel.events.SKILL_LINES_CHANGED)
+    mock.fire("SKILL_LINES_CHANGED")
+    drain()
+    assert(reads==before+2, "skill changes must not restart scoring in the open finder")
     panel.minGain:SetText("1000"); drain()
     panel.menus[1].options[L.FINDER_MODES.future]()
     assert(not panel.minGain.shown and panel.rows[1].offer.link==upcoming.link and reads==before+2)
@@ -899,9 +1137,11 @@ do
     local retry = assert(timers[1], "a newly added bag item can need a late link check")
     panel.menus[1].options[L.FINDER_MODES.all]()
     ui.Toggle()
+    ui.Refresh(false, false)
     bag, bagItemID = {}, nil
     drain()
-    assert(retry.cancelled, "closing the finder cancels the late link check")
+    assert(retry.cancelled, "closing the auction house cancels the late link check")
+    ui.Refresh(true, false)
     items[old.id].stats = savedStats
     print("PASS: bag upgrades, spec changes, browsing, budget, type and minimum gain filters")
 end
@@ -1020,12 +1260,12 @@ do
     event("ITEM_DATA_LOAD_RESULT", 41, true)
     before = reads
     ui.Toggle()
+    ui.Refresh(false, false)
     drain()
-    assert(reads==before and not next(panel.events), "closing cancels both the event batch and fallback")
+    assert(reads==before and #timers==0, "leaving the auction house cancels the event batch and fallback")
 end
 
--- Scope work to the visible panel, including outstanding item loads.
-ui.Refresh(false, false)
+assert(not next(panel.events), "closing the auction house releases the comparison")
 snapshot = nil
 SlashCmdList.LITEPLUSGEAR()
 local shell = LitePlusGearFinderWindow

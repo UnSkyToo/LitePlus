@@ -11,6 +11,7 @@ local pageSize = ROWS
 -- Going to Buy closes this view. Remember its page without retaining an old scan.
 local pageByScan = setmetatable({}, { __mode = "k" })
 local opened, scanning, resetting, pending, inputPending
+local skillsChanged, refilter
 local filters = { mode = "picks", spec = 1 }
 local modes = { "picks", "cheapest", "upgrades", "usable", "future", "all" }
 
@@ -189,19 +190,34 @@ end
 local function stop()
     gear.Cancel()
     if changeTimer then changeTimer:Cancel(); changeTimer = nil end
-    inputPending = nil
+    inputPending, skillsChanged, refilter = nil, nil, nil
+end
+
+local function canReuse()
+    return opened and snapshot and window:GetParent() ~= standalone and not skillsChanged
+        and not InCombatLockdown() and enabled() and snapshot == prices.GetGearSnapshot()
+end
+
+local function release()
+    window:UnregisterAllEvents()
+    stop()
+    snapshot, results, rows = nil, nil, nil
+end
+
+local function clearList()
+    rows, results = nil, {}
+    displayPage(1)
+    window.status:SetText("")
+    window.empty:Show()
 end
 
 local function rebuild()
     stop()
-    rows, results = nil, {}
-    displayPage(1)
+    clearList()
     snapshot = prices.GetGearSnapshot()
     if standalone and window:GetParent() == standalone then
         standalone:SetTitle(snapshot and L.FINDER_TITLE .. "  ·  " .. date("%m-%d %H:%M", snapshot.time) or L.FINDER_TITLE)
     end
-    window.status:SetText("")
-    window.empty:Show()
     if not snapshot then
         window.empty:SetText(scanning and L.FINDER_SCANNING or L.FINDER_FIRST)
         return
@@ -210,6 +226,7 @@ local function rebuild()
     level = UnitLevel("player")
     if issecretvalue(class) or not ns.GearWeights[class] or issecretvalue(level)
         or type(level) ~= "number" or level < 1 or level > 60 then
+        snapshot = nil
         window.empty:SetText(L.FINDER_UNRATED)
         return
     end
@@ -236,7 +253,9 @@ local function rebuild()
         end
         -- Show the first and final results immediately. Merge intermediate
         -- item loads so a burst only needs one pass through the full list.
-        if updating and waiting then scheduleFilter(true) else filter(true) end
+        if not window:IsShown() then refilter = true
+        elseif updating and waiting then scheduleFilter(true)
+        else filter(true) end
     end)
 end
 
@@ -379,28 +398,41 @@ local function build(parent, profiles)
     buildFilters(profiles)
     buildList()
     window:SetScript("OnShow", function(self)
-        self:RegisterEvent("PLAYER_REGEN_DISABLED")
-        self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
-        self:RegisterEvent("BAG_UPDATE_DELAYED")
-        self:RegisterEvent("PLAYER_MONEY")
-        self:RegisterEvent("ITEM_DATA_LOAD_RESULT")
-        self:RegisterUnitEvent("UNIT_LEVEL", "player")
         self.hint:SetText(opened and L.FINDER_SEARCH or L.FINDER_AWAY)
-        rebuild()
+        if not canReuse() then
+            self:RegisterEvent("PLAYER_REGEN_DISABLED")
+            self:RegisterEvent("PLAYER_EQUIPMENT_CHANGED")
+            self:RegisterEvent("BAG_UPDATE_DELAYED")
+            self:RegisterEvent("BAG_CONTAINER_UPDATE")
+            self:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+            self:RegisterEvent("PLAYER_MONEY")
+            if opened then self:RegisterEvent("SKILL_LINES_CHANGED") end
+            self:RegisterUnitEvent("UNIT_LEVEL", "player")
+            rebuild()
+        elseif gear.Refresh() then
+            clearList()
+            self.empty:SetText(L.FINDER_PENDING)
+        elseif refilter then filter(true)
+        elseif rows then displayPage(pageByScan[snapshot] or page) end
+        refilter = nil
     end)
     window:SetScript("OnEvent", function(self, event, id, success)
-        if event == "PLAYER_REGEN_DISABLED" then finder.Hide()
-        elseif event == "BAG_UPDATE_DELAYED" then gear.BagsChanged()
-        elseif event == "PLAYER_MONEY" then
-            if self.affordable:GetChecked() then filter(true) end
+        if event == "BAG_UPDATE_DELAYED" or event == "BAG_CONTAINER_UPDATE" then
+            gear.BagsChanged(not self:IsShown())
         elseif event == "ITEM_DATA_LOAD_RESULT" then gear.ItemLoaded(id, success)
+        elseif event == "PLAYER_MONEY" then
+            if not self.affordable:GetChecked() then return end
+            if self:IsShown() then filter(true) else refilter = true end
+        elseif not self:IsShown() then release()
+        elseif event == "PLAYER_REGEN_DISABLED" then finder.Hide()
+        elseif event == "SKILL_LINES_CHANGED" then skillsChanged = true
         else rebuild() end
     end)
     window:SetScript("OnHide", function(self)
-        self:UnregisterAllEvents()
-        stop()
         for _, row in ipairs(self.rows) do row.offer = nil end
-        snapshot, results, rows = nil, nil, nil
+        -- A tab switch only hides the list. Let the current comparison finish once.
+        if not canReuse() then release(); return end
+        if changeTimer then changeTimer:Cancel(); changeTimer, refilter = nil, true end
     end)
 end
 
@@ -465,8 +497,14 @@ end
 
 function finder.Refresh(isOpen, isScanning)
     local changed = opened ~= isOpen
+    local scanChanged = scanning ~= isScanning
     opened, scanning = isOpen, isScanning
-    if not window or not window:IsShown() then return end
+    if not window then return end
+    if not window:IsShown() then
+        if snapshot and not canReuse() then release()
+        elseif scanChanged then refilter = true end
+        return
+    end
     if changed or not enabled() then finder.Hide(); return end
     window.hint:SetText(opened and L.FINDER_SEARCH or L.FINDER_AWAY)
     if not snapshot or snapshot ~= prices.GetGearSnapshot() then rebuild()

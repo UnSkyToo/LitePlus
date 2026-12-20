@@ -230,7 +230,11 @@ Choose **All upgrades**, **Wearable now** or **All gear** to broaden the list. T
 
 The list shows the lowest single-item buyout observed per localized gear variant at the displayed scan time. Gear Finder skips listings it can identify as your current character's. Tooltip prices still include those listings. Offers with unknown sellers and listings from other characters on your account can still appear.
 
-Click a row at the auction house to search Blizzard's Buy tab by the item's base name. If the base name is unavailable, Gear Finder uses the full name shown in the list. The search clears the selected category and keeps Blizzard's saved filters. Several variants can appear, so check the suffix, stats and current buyout before buying. Purchases are manual. Returning to the same scan restores your page.
+Click a row at the auction house to search Blizzard's Buy tab by the item's base name. If the base name is unavailable, Gear Finder uses the full name shown in the list. The search clears the selected category and keeps Blizzard's saved filters. Several variants can appear, so check the suffix, stats and current buyout before buying. Purchases are manual.
+
+Switching tabs keeps the current comparison running until it finishes. During the same auction house visit, returning to the same scan restores your page without starting over. Gear Finder updates changed bag items and checks your budget if **Affordable only** is selected. A new scan, equipment change or level change starts a fresh comparison when you view the page.
+
+While the capacity of an equipped bag is unknown, Gear Finder holds upgrade recommendations because that bag could contain better gear. You can still browse **All gear**.
 
 In the Buy tab, hover over a result or listing to check for the green **Gear Finder target · Scan price** line. It appears only when LitePlus can match both the item ID and the full name you clicked. The line keeps the original scan price even if the **Auction** quote changes. It identifies the variant, so check the actual listing's attributes and buyout. Starting another search or scan, leaving Buy, closing the auction house or disabling Gear Finder clears the target.
 

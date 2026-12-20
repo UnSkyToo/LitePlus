@@ -180,8 +180,7 @@ local function refreshVendor(statusOnly)
     ns.VendorFinder.Refresh(scanning, statusOnly)
 end
 
--- Keep the selected page when a native search hides the helper. Only the
--- displayed page owns controls and event subscriptions.
+-- Keep the selected page when a native search hides the helper.
 local function initPages()
     pages = {}
     local function add(view, title, enabled)

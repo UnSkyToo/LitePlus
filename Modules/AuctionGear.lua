@@ -206,12 +206,8 @@ local function bagItem(bag, slot)
     if not issecretvalue(loc) then return id, loc end
 end
 
-local function canReplaceBag(bag, size)
-    if size > 0 then
-        local _, family = C_Container.GetContainerNumFreeSlots(bag)
-        return not issecretvalue(family) and family == 0
-    end
-    -- Zero slots can also mean an equipped bag is still loading.
+local function emptyBagSlot(bag)
+    if bag == Enum.BagIndex.Backpack then return false end
     local slot = C_Container.ContainerIDToInventoryID(bag)
     if not number(slot) then return false end
     local exists = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
@@ -220,14 +216,20 @@ end
 
 -- Full links retain random attributes. Only carried items can be verified
 -- here; the inventory module's bank counts do not identify individual rolls.
-local function bagGear()
-    local items, hands, incomplete, smallest = {}, {}, false, nil
+local function bagGear(result)
+    local items, hands, incomplete, missingBag, smallest = {}, {}, false, false, nil
     for bag = Enum.BagIndex.Backpack, Enum.BagIndex.Bag_4 do
         local size = ns.GetBagSize(bag)
-        if not number(size) then
-            incomplete, size = true, 0
-        elseif bag ~= Enum.BagIndex.Backpack and (not smallest or size < smallest) and canReplaceBag(bag, size) then
-            smallest = size
+        -- Check every socket, even after finding an empty one. A bag whose
+        -- capacity is still loading could contain an upgrade for any slot.
+        if not number(size) or (size == 0 and not emptyBagSlot(bag)) then
+            missingBag, size = true, 0
+        elseif size == 0 then
+            smallest = 0
+        elseif bag ~= Enum.BagIndex.Backpack and (not smallest or size < smallest) then
+            local _, family = C_Container.GetContainerNumFreeSlots(bag)
+            if not number(family) then incomplete = true
+            elseif family == 0 then smallest = size end
         end
         for slot = 1, size do
             local id, loc, link = bagItem(bag, slot)
@@ -243,7 +245,9 @@ local function bagGear()
         end
     end
     table.sort(hands)
-    return items, table.concat(hands, "\n"), incomplete, smallest
+    result.bagsPending = missingBag
+    result.bagSize = not missingBag and not incomplete and smallest or nil
+    return items, table.concat(hands, "\n"), incomplete or missingBag
 end
 
 -- Changes are merged by index before the next batch. Bag links and numeric
@@ -255,25 +259,30 @@ local function enqueue(index)
     end
 end
 
-function gear.BagsChanged()
+function gear.BagsChanged(defer)
     if not job then return end
     job.refreshBags = true
-    job.schedule()
+    if not defer then job.schedule() end
 end
 
 local function collectBags()
-    local bags, partners, incomplete, smallest = bagGear()
-    local changed = incomplete ~= job.incomplete or smallest ~= job.result.bagSize
-    job.result.bagSize = smallest
+    job.refreshBags = nil
+    local size, pending = job.result.bagSize, job.result.bagsPending
+    local bags, partners, incomplete = bagGear(job.result)
+    local changed = incomplete ~= job.incomplete or size ~= job.result.bagSize or pending ~= job.result.bagsPending
     for link in pairs(job.bags) do
-        if not bags[link] then enqueue(link) end
+        if not bags[link] then enqueue(link); changed = true end
     end
     for link in pairs(bags) do
-        if not job.bags[link] then enqueue(link) end
+        if not job.bags[link] then enqueue(link); changed = true end
     end
-    if partners ~= job.partners then job.refreshHands = true end
+    if partners ~= job.partners then job.refreshHands, changed = true, true end
     job.bags, job.partners, job.incomplete = bags, partners, incomplete
-    return changed
+    if changed then
+        job.updatingBags = true
+        -- Give newly unreadable bags a full second, even if an older item check is about to fire.
+        if incomplete and job.retry then job.retry:Cancel(); job.retry = nil end
+    end
 end
 
 -- Only an explicit stat search needs the attributes of unwearable listings.
@@ -289,22 +298,41 @@ end
 
 local function queueItem(id, group, retry)
     if job.bags["pending:" .. id] then job.refreshBags = true end
-    if group.partner then
-        local ready = not retry or C_Item.IsItemDataCachedByID(id)
-        if not issecretvalue(ready) and ready then job.refreshHands = true end
+    if retry then
+        local ready = C_Item.IsItemDataCachedByID(id)
+        if issecretvalue(ready) or not ready then return end
     end
+    if group.partner then job.refreshHands = true end
     for index in pairs(group.rows) do enqueue(index) end
     job.schedule()
 end
 
 function gear.ItemLoaded(id, success)
-    if not job or not number(id) or issecretvalue(success) or success ~= true then return end
+    if not job or not number(id) or issecretvalue(success) then return end
     local group = job.waiting[id]
+    if success ~= true then
+        if group and success == false then group.failed = true end
+        return
+    end
     if group then
         -- The event can precede the link or stats. Move only this item's check.
-        group.due = GetTime() + 1
+        group.failed, group.due = nil, GetTime() + 1
         queueItem(id, group)
     elseif job.incomplete or job.bags["pending:" .. id] then gear.BagsChanged() end
+end
+
+-- The same job lives for the auction visit. Only compare changed bag links
+-- and give explicitly failed loads one more request when the page returns.
+function gear.Refresh()
+    if not job then return end
+    if job.refreshBags or job.incomplete or next(job.waiting) then collectBags() end
+    if job.updatingBags then job.schedule(); return true end
+    for id, group in pairs(job.waiting) do
+        if group.failed and not group.retried then
+            group.retried = true
+            C_Item.RequestLoadItemDataByID(id)
+        end
+    end
 end
 
 function gear.Cancel()
@@ -384,10 +412,11 @@ end
 function gear.Evaluate(snapshot, class, level, onProgress, onDone)
     gear.Cancel()
     gearScore.InvalidateEquipment()
-    local bags, partners, incomplete, smallest = bagGear()
+    local result = { owned = {}, kinds = {} }
+    local bags, partners, incomplete = bagGear(result)
     local state = {
         source = snapshot.rows, class = class, level = level, positions = {},
-        result = { owned = {}, kinds = {}, bagSize = smallest },
+        result = result,
         bags = bags, partners = partners, incomplete = incomplete, hands = {},
         queue = {}, queued = {}, missing = {}, waiting = {},
     }
@@ -396,13 +425,10 @@ function gear.Evaluate(snapshot, class, level, onProgress, onDone)
     local cursor, initial = 1, true
     local function step()
         if job ~= state then return end
-        if state.refreshBags then
-            state.refreshBags = nil
-            local changed = collectBags()
-            if not changed and not initial and not state.refreshHands and #state.queue == 0 then
-                state.timer = nil
-                return
-            end
+        if state.refreshBags then collectBags() end
+        if not state.updatingBags and not initial and not state.refreshHands and #state.queue == 0 then
+            state.timer = nil
+            return
         end
         if state.refreshHands then
             state.refreshHands = nil
@@ -427,10 +453,11 @@ function gear.Evaluate(snapshot, class, level, onProgress, onDone)
             return
         end
         state.timer = nil
-        if not state.retry and (next(state.waiting) or (initial and state.incomplete)) then
+        if not state.retry and (next(state.waiting) or (state.incomplete and (initial or state.updatingBags))) then
             state.retry = C_Timer.NewTimer(1, state.recheck)
         end
         initial = false
+        state.updatingBags = nil
         onDone(state.result, state.incomplete or next(state.waiting) ~= nil)
     end
     function state.schedule()
@@ -578,7 +605,7 @@ function gear.Filter(rows, filters)
         else
             if row.gains then
                 local slot = row.bothHands and "hands" or row.slot
-                compareOwned(row, spec, alternatives[slot], pending[slot])
+                compareOwned(row, spec, alternatives[slot], rows.bagsPending or pending[slot])
                 row.best, row.value = nil, nil
             end
             local upgrade = row.usable and row.gain and row.gain > 0

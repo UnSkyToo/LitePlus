@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Switching auction house tabs keeps your **Gear Finder** page and lets the current comparison finish once. Gear Finder waits for equipped bag capacity before recommending upgrades.
+
 ## 0.6.0
 
 ### Unified bank
