@@ -6,7 +6,7 @@ local number = quotes.IsNumber
 local valuation = {}
 ns.BagValuation = valuation
 
-local PAGE_SIZE = 11
+local PAGE_SIZE, ROW_HEIGHT = 11, 28
 local window, items, incomplete, scanning, timer, retries
 local waiting, results, stacks = {}, {}, {}
 local page, sortKey, ascending, kind = 1, "value", false
@@ -60,7 +60,10 @@ local function showTip(row)
     local need = ns.ShoppingList.GetReserved(item.id)
     detail(L.VALUATION_NEED, number(need) and tostring(need) or L.AUCTION_UNKNOWN)
     if number(need) and need > 0 then GameTooltip:AddLine(L.VALUATION_ALLOCATION, 0.8, 0.8, 0.8, true) end
+    if row.price:IsTruncated() then detail(L.VALUATION_PRICE, prices.Money(item.price)) end
+    if row.vendor:IsTruncated() then detail(L.VALUATION_VENDOR, vendorText(item, 1)) end
     detail(L.VALUATION_VALUE, prices.Money(item.value))
+    detail(L.VALUATION_NET:format(prices.GetCutPercent()), prices.Money(item.proceeds))
     detail(L.VALUATION_SELL, vendorText(item, item.surplus))
     if item.value and item.vendor then
         local delta = item.value - item.vendor * item.surplus
@@ -95,6 +98,7 @@ local function displayPage(target)
             row.price:SetText(prices.Money(item.price))
             row.vendor:SetText(vendorText(item, 1))
             row.value:SetText(prices.Money(item.value))
+            row.proceeds:SetText(prices.Money(item.proceeds))
             if row:IsMouseOver() then showTip(row) end
         end
     end
@@ -117,7 +121,7 @@ local function filter(keepPage)
     local input = window.minimum:GetText()
     local minimum = not issecretvalue(input) and (input == "" and 0 or tonumber(input))
     local surplus, priced, above = window.surplus:GetChecked(), window.priced:GetChecked(), window.above:GetChecked()
-    local total, missing, types, known = 0, 0, 0, 0
+    local total, proceeds, missing, types, known = 0, 0, 0, 0, 0
     local pending = incomplete or window.needsReservations
     wipe(results)
     if number(minimum) then
@@ -131,6 +135,7 @@ local function filter(keepPage)
                     results[#results + 1] = row
                     if row.value then
                         total = total + row.value
+                        proceeds = proceeds + row.proceeds
                         known = known + row.surplus
                     end
                 end
@@ -142,8 +147,11 @@ local function filter(keepPage)
     window.empty:SetText(message or L.VALUATION_EMPTY)
     window.empty:SetShown(#results == 0)
     window.status:SetText(message and #results > 0 and message or "")
-    local amount = (known > 0 or missing == 0) and total or nil
-    window.total:SetText(not message and #results > 0 and L.VALUATION_TOTAL:format(prices.Money(amount)) or "")
+    local showTotals = not message and #results > 0
+    if known == 0 and missing > 0 then total, proceeds = nil, nil end
+    window.total:SetText(showTotals and L.VALUATION_TOTAL:format(prices.Money(total)) or "")
+    window.proceeds:SetText(showTotals and L.VALUATION_NET:format(prices.GetCutPercent())
+        .. "  " .. prices.Money(proceeds) or "")
     window.missing:SetText(not message and L.VALUATION_MISSING:format(types, missing) or "")
     displayPage(keepPage and page or 1)
 end
@@ -277,10 +285,10 @@ local function buildFilters()
 end
 
 local columns = {
-    { "name", L.VALUATION_NAME, 36, 170 }, { "held", L.VALUATION_HELD, 210, 51 },
-    { "reserved", L.VALUATION_RESERVED, 265, 72 }, { "surplus", L.VALUATION_SURPLUS, 341, 72 },
-    { "price", L.VALUATION_PRICE, 417, 110 }, { "vendor", L.VALUATION_VENDOR, 531, 108 },
-    { "value", L.VALUATION_VALUE, 643, 123 },
+    { "name", L.VALUATION_NAME, 36, 134 }, { "held", L.VALUATION_HELD, 174, 46 },
+    { "reserved", L.VALUATION_RESERVED, 224, 70 }, { "surplus", L.VALUATION_SURPLUS, 298, 63 },
+    { "price", L.VALUATION_PRICE, 365, 96 }, { "vendor", L.VALUATION_VENDOR, 465, 96 },
+    { "value", L.VALUATION_VALUE, 565, 98 }, { "proceeds", L.VALUATION_PROCEEDS, 667, 99 },
 }
 
 local function header(key, title, x, width)
@@ -307,8 +315,8 @@ end
 
 local function buildRow(index)
     local row = CreateFrame("Button", nil, window)
-    row:SetSize(772, 30)
-    row:SetPoint("TOPLEFT", 0, -66 - (index - 1) * 30)
+    row:SetSize(772, ROW_HEIGHT)
+    row:SetPoint("TOPLEFT", 0, -66 - (index - 1) * ROW_HEIGHT)
     if index % 2 == 1 then
         local bg = row:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints()
@@ -320,7 +328,7 @@ local function buildRow(index)
     row.icon:SetPoint("LEFT", 6, 0)
     for _, column in ipairs(columns) do
         local key, _, x, width = unpack(column)
-        row[key] = label(row, "", x, 9, width, key == "name" and "GameFontHighlight" or "GameFontHighlightSmall",
+        row[key] = label(row, "", x, 8, width, key == "name" and "GameFontHighlight" or "GameFontHighlightSmall",
             key == "name" and "LEFT" or "RIGHT")
     end
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -376,8 +384,9 @@ local function build(parent)
     for _, column in ipairs(columns) do header(unpack(column)) end
     for i = 1, PAGE_SIZE do window.rows[i] = buildRow(i) end
     window.empty = label(window, "", 6, 218, 760, "GameFontHighlight", "CENTER")
-    window.total = label(window, "", 6, 401, 380)
-    window.missing = label(window, "", 390, 401, 376, "GameFontHighlightSmall", "RIGHT")
+    window.total = label(window, "", 6, 380, 380)
+    window.proceeds = label(window, "", 390, 380, 376, nil, "RIGHT")
+    window.missing = label(window, "", 6, 401, 760, "GameFontHighlightSmall", "RIGHT")
     window.status = label(window, "", 6, 401, 760, "GameFontHighlightSmall", "CENTER")
     local paging = CreateFrame("Frame", nil, window)
     window.paging = paging

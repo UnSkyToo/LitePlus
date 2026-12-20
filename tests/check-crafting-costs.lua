@@ -4,7 +4,7 @@ local mock = dofile("tests/support/frames.lua")
 local clock = dofile("tests/support/timers.lua")
 local loadAddon = dofile("tests/support/load.lua")
 local ns = { Inventory = { IsEnabled = function() return false end, AddItemTooltip = noop },
-    AuctionHelper = { Refresh = noop, GetGearTarget = noop } }
+    AuctionHelper = { Refresh = noop, RefreshPage = noop, GetGearTarget = noop } }
 local locale = arg[1] or "zhCN"
 function GetLocale() return locale end
 function GetCurrentRegion() return 1 end
@@ -17,6 +17,17 @@ function GetMoneyString(amount)
     assert(amount >= 0 and amount % 1 == 0)
     return amount .. "c"
 end
+local gold, silver, copper = "|Tgold|t", "|Tsilver|t", "|TInterface\\MoneyFrame\\UI-CopperIcon:0|t"
+local coinCalls = 0
+C_CurrencyInfo = { GetCoinTextureString = function(amount)
+    assert(amount >= 0 and amount % 1 == 0)
+    coinCalls = coinCalls + 1
+    local coins = {}
+    if amount >= 10000 then coins[#coins + 1] = math.floor(amount / 10000) .. gold end
+    if amount % 10000 >= 100 then coins[#coins + 1] = math.floor(amount / 100) % 100 .. silver end
+    if amount % 100 > 0 or amount == 0 then coins[#coins + 1] = amount % 100 .. copper end
+    return table.concat(coins, " ")
+end }
 local function color(r, g, b) return { GetRGB = function() return r, g, b end } end
 GREEN_FONT_COLOR, RED_FONT_COLOR, LIGHTGRAY_FONT_COLOR = color(0, 1, 0), color(1, 0, 0), color(0.75, 0.75, 0.75)
 Enum.ItemBind = { None = 0, OnPickup = 1, OnEquip = 2, OnUse = 3 }
@@ -98,6 +109,13 @@ end
 loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
     "AuctionQuotes", "AuctionSearch", "AuctionPrices", "CraftingCosts", "GearScore", "ItemTips")
 local L, auction = ns.L, ns.AuctionPrices
+local profit, neutralProfit = L.CRAFT_PROFIT:format(5), L.CRAFT_PROFIT:format(15)
+local function checkMaterial(label, unit, quantity, subtotal, operator)
+    local line = assert(row(label), "missing " .. label)
+    local calculation = unit .. " × " .. quantity .. " " .. (operator or "=")
+    check(label, "|cffbfbfbf" .. calculation .. "|r " .. subtotal)
+    assert(line[6] == 1 and line[7] == 1 and line[8] == 1, "subtotal must return to white")
+end
 local function checkPriceRows(...)
     for index = 1, select("#", ...) do
         local line = GameTooltip.lines[index]
@@ -113,6 +131,8 @@ end
 auction.Initialize(saved)
 ns.ItemTips.Initialize(saved)
 assert(auction.GetCraftingCosts() and not ns.ItemTips.IsEnabled())
+assert(not auction.GetNeutralCut() and auction.GetCutPercent() == 5)
+assert(auction.SaleProceeds(198) == 189 and auction.SaleProceeds(20 - 1e-12) == 19)
 
 -- Blizzard_Professions is load-on-demand. Recipe IDs and item IDs are distinct.
 local function slot(id, count)
@@ -185,12 +205,28 @@ assert(GameTooltip.pending)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "40c")
 check(L.CRAFT_DIFFERENCE, "+10c", GREEN_FONT_COLOR)
-checkPriceRows(" ", L.AUCTION_PRICE, " ", L.CRAFT_COST, L.CRAFT_DIFFERENCE)
+check(profit, "+8c", GREEN_FONT_COLOR)
+checkPriceRows(" ", L.AUCTION_PRICE, " ", L.CRAFT_COST, L.CRAFT_DIFFERENCE, profit)
 assert(not row(cloth))
 checkShiftHint()
 local before = reads
 for i = 1, 50 do show(result, 2996, 2963) end
 assert(reads == before, "output OnUpdate must not reread the schematic")
+
+-- Saving three silver on a personal craft can still mean a loss on a sale.
+price(2589, 4850); price(2996, 10000)
+GameTooltip:RebuildFromTooltipInfo()
+check(L.CRAFT_DIFFERENCE, "+300c", GREEN_FONT_COLOR)
+check(profit, "-200c", RED_FONT_COLOR)
+auction.SetNeutralCut(true)
+assert(saved.auctionPrices.neutralCut and not row(profit))
+check(L.CRAFT_DIFFERENCE, "+300c", GREEN_FONT_COLOR)
+check(neutralProfit, "-1200c", RED_FONT_COLOR)
+auction.SetNeutralCut(false)
+price(2589, 4750)
+GameTooltip:RebuildFromTooltipInfo()
+check(profit, "0c", LIGHTGRAY_FONT_COLOR)
+price(2589, 20); price(2996, 50)
 ids = { 101 }
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 show(reagent, 2996, 101, 1)
@@ -198,8 +234,12 @@ check(L.CRAFT_COST, "40c")
 checkShiftHint()
 shift = true
 mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
-check(cloth, "40c")
-checkPriceRows(" ", L.AUCTION_PRICE, L.AUCTION_PRICE_TIME:format("10:00"), " ", L.CRAFT_COST, cloth, L.CRAFT_DIFFERENCE)
+checkMaterial(cloth, "20" .. copper, 2, "40" .. copper)
+local calls = coinCalls
+GameTooltip:RebuildFromTooltipInfo()
+assert(coinCalls == calls, "unchanged material prices should reuse the formatted amounts")
+checkPriceRows(" ", L.AUCTION_PRICE, L.AUCTION_PRICE_TIME:format("10:00"), " ", L.CRAFT_COST, cloth,
+    L.CRAFT_DIFFERENCE, profit)
 assert(not row(L.CRAFT_SHIFT_HINT))
 shift = false
 mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
@@ -211,6 +251,7 @@ price(2589, 30)
 assert(GameTooltip.pending, "a material-only quote must update the open recipe")
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_DIFFERENCE, "-10c", RED_FONT_COLOR)
+checkMaterial(cloth, "30" .. copper, 2, "60" .. copper)
 price(2589, 25)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_DIFFERENCE, "0c", LIGHTGRAY_FONT_COLOR)
@@ -218,28 +259,51 @@ price(2589, 20)
 show(result, 11, 101)
 check(L.CRAFT_COST, L.AUCTION_UNKNOWN)
 check(L.CRAFT_MATERIAL:format("Thread", 1), L.AUCTION_UNKNOWN)
-assert(not row(L.CRAFT_DIFFERENCE))
+assert(not row(L.CRAFT_DIFFERENCE) and not row(profit))
 price(10, 5)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "155c") -- three bought bolts, never six cloth
+local bolts = L.CRAFT_MATERIAL:format("Bolt", 3)
+checkMaterial(bolts, "50" .. copper, 3, "1" .. silver .. " 50" .. copper)
+check(L.CRAFT_MATERIAL:format("Thread", 1), "5" .. copper)
 check(L.CRAFT_DIFFERENCE, "+45c", GREEN_FONT_COLOR)
 assert(not row(cloth))
 price(11, nil)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "155c")
-assert(not row(L.CRAFT_DIFFERENCE))
+assert(not row(L.CRAFT_DIFFERENCE) and not row(profit))
 -- A divided buyout can leave the sum one floating-point step below 27 copper.
 price(2996, 71 / 10); price(10, 57 / 10); price(11, 27)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "27c")
 check(L.CRAFT_DIFFERENCE, "0c", LIGHTGRAY_FONT_COLOR)
+checkMaterial(bolts, "7.1" .. copper, 3, "21.3" .. copper)
+price(2996, 10)
+GameTooltip:RebuildFromTooltipInfo()
+checkMaterial(bolts, "10" .. copper, 3, "30" .. copper)
+price(2996, 1 / 3)
+GameTooltip:RebuildFromTooltipInfo()
+checkMaterial(bolts, "0.33" .. copper, 3, "1" .. copper, "≈")
+price(2996, 1 / 1000)
+GameTooltip:RebuildFromTooltipInfo()
+checkMaterial(bolts, "<0.01" .. copper, 3, "<0.01" .. copper, "≈")
+price(2996, 10203)
+GameTooltip:RebuildFromTooltipInfo()
+checkMaterial(bolts, "1" .. gold .. " 2" .. silver .. " 3" .. copper, 3,
+    "3" .. gold .. " 6" .. silver .. " 9" .. copper)
+price(2996, 120.5)
+GameTooltip:RebuildFromTooltipInfo()
+checkMaterial(bolts, "1" .. silver .. " 20.5" .. copper, 3, "3" .. silver .. " 61.5" .. copper)
+price(2996, nil)
+GameTooltip:RebuildFromTooltipInfo()
+check(bolts, L.AUCTION_UNKNOWN)
 price(2996, 50)
 
 for _, entry in ipairs({ { "GetBagItem", 0, 1 }, { "GetHyperlink", "item:2996" }, { "GetItemKey", 2996 },
     { "GetInventoryItem", "player", 1 }, { "GetRecipeResultItemForOrder", 2963 } }) do
     shift = entry[1] == "GetBagItem"
     show(entry[1], 2996, entry[2], entry[3])
-    assert(not row(L.CRAFT_COST) and not row(L.CRAFT_DIFFERENCE) and not row(L.CRAFT_SHIFT_HINT))
+    assert(not row(L.CRAFT_COST) and not row(L.CRAFT_DIFFERENCE) and not row(profit) and not row(L.CRAFT_SHIFT_HINT))
     if shift then check(L.AUCTION_STACK:format(L.AUCTION_PRICE, 20), "1000c") end
 end
 visible = false
@@ -274,15 +338,17 @@ price(13, 30); price(12, 20)
 show(result, 12, 102)
 check(L.CRAFT_COST, "15c")
 check(L.CRAFT_DIFFERENCE, "+5c")
+check(profit, "+4c", GREEN_FONT_COLOR)
 shift = true
 mock.fire("MODIFIER_STATE_CHANGED", "RSHIFT")
 check(L.AUCTION_STACK:format(L.AUCTION_PRICE, 4), "80c")
 check(L.AUCTION_STACK:format(L.CRAFT_COST, 4), "60c")
 check(L.AUCTION_STACK:format(L.CRAFT_DIFFERENCE, 4), "+20c")
-check(L.CRAFT_MATERIAL:format("Ore", 2), "60c")
+check(L.AUCTION_STACK:format(profit, 4), "+16c", GREEN_FONT_COLOR)
+checkMaterial(L.CRAFT_MATERIAL:format("Ore", 2), "30" .. copper, 2, "60" .. copper)
 show(result, 14, 103)
 check(L.CRAFT_VARIABLE_COST:format(1, 2), "30c")
-assert(not row(L.CRAFT_DIFFERENCE))
+assert(not row(L.CRAFT_DIFFERENCE) and not row(profit))
 shift = false
 mock.fire("MODIFIER_STATE_CHANGED", "RSHIFT")
 checkShiftHint()
@@ -292,7 +358,7 @@ assert(not row(L.CRAFT_SHIFT_HINT))
 show(result, 15, 104)
 check(L.CRAFT_COST, "50c")
 checkPriceRows(" ", L.CRAFT_COST)
-assert(not row(L.AUCTION_PRICE) and not row(L.CRAFT_DIFFERENCE))
+assert(not row(L.AUCTION_PRICE) and not row(L.CRAFT_DIFFERENCE) and not row(profit))
 show(reagent, 2996, 104, 1)
 check(L.CRAFT_COST, "30c")
 price(10, 6)
@@ -308,12 +374,12 @@ check(L.CRAFT_COST, "40c") -- explicit recipe always wins for an output
 names[2589] = nil
 mock.fire("TRADE_SKILL_LIST_UPDATE")
 show(result, 2996, 2963)
-check(L.CRAFT_MATERIAL:format("#2589", 2), "40c")
+checkMaterial(L.CRAFT_MATERIAL:format("#2589", 2), "20" .. copper, 2, "40" .. copper)
 names[2589] = "Linen"
 loaded[2589](2589, true)
 assert(GameTooltip.pending)
 GameTooltip:RebuildFromTooltipInfo()
-check(cloth, "40c")
+checkMaterial(cloth, "20" .. copper, 2, "40" .. copper)
 show(result, 2996, secret)
 assert(not row(L.CRAFT_COST))
 book[2963].reagentSlotSchematics[1].quantityRequired = secret
@@ -506,6 +572,7 @@ show(result, 8067, 3920)
 check(L.AUCTION_STACK:format(L.AUCTION_PRICE, 200), "201c")
 check(L.AUCTION_STACK:format(L.CRAFT_COST, 200), "201c")
 check(L.AUCTION_STACK:format(L.CRAFT_DIFFERENCE, 200), "0c", LIGHTGRAY_FONT_COLOR)
+check(L.AUCTION_STACK:format(profit, 200), "-10c", RED_FONT_COLOR)
 price(8067, 50 / 200); price(2840, 30); price(4357, 20)
 shift = false
 show(result, 8067, 3920)
@@ -515,6 +582,7 @@ check(L.CRAFT_DIFFERENCE, "0c", LIGHTGRAY_FONT_COLOR)
 price(8067, 49 / 200)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_DIFFERENCE, "-<1c", RED_FONT_COLOR)
+check(profit, "-<1c", RED_FONT_COLOR)
 price(8067, 50 / 200)
 show("GetBagItem", 8067, 0, 1)
 check(L.AUCTION_PRICE, "<1c")
@@ -532,7 +600,7 @@ book[107] = recipe(107, 11, 1, 1, primary, optional)
 learned[107] = true
 show(result, 11, 107)
 check(L.CRAFT_COST, "60c")
-check(L.CRAFT_MATERIAL:format(names[2840], 2), "60c")
+checkMaterial(L.CRAFT_MATERIAL:format(names[2840], 2), "30" .. copper, 2, "60" .. copper)
 assert(not row(L.CRAFT_MATERIAL:format(names[4357], 3)))
 primary.variableQuantities[1].reagent.itemID = 4357
 mock.fire("TRADE_SKILL_LIST_UPDATE")

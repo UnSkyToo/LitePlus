@@ -383,6 +383,12 @@ do
     assert(not refresh.IsActive() and market.GetCurrentPrice(cloth).price == 25 and market.Cost(cloth, 24) == 336)
     assert(market.GetCurrentPrice(gear, variants[1]).price == 150 and market.GetCurrentPrice(gear, variants[2]).price == 400)
     assert(valuation.total:GetText() == L.VALUATION_TOTAL:format("700c"))
+    assert(valuation.proceeds:GetText() == L.VALUATION_NET:format(5) .. "  666c")
+    prices.SetNeutralCut(true)
+    assert(valuation.total:GetText() == L.VALUATION_TOTAL:format("700c"))
+    assert(valuation.proceeds:GetText() == L.VALUATION_NET:format(15) .. "  596c")
+    prices.SetNeutralCut(false)
+    assert(valuation.proceeds:GetText() == L.VALUATION_NET:format(5) .. "  666c" and #batches == 1)
     local previous = prices.GetPrice(cloth)
     start(valuation.refresh)
     browse = { summary(keys[1], secret), summary(keys[2], 160), summary(keys[3], 401) }
@@ -403,6 +409,7 @@ do
     assert(not market.GetCurrentPrice(gear, variants[1]) and market.GetCurrentPrice(gear, variants[2]).price == 410)
     assert(not market.GetCurrentPrice(cloth) and prices.GetPrice(cloth) == previous and market.Cost(cloth, 24) == 336)
     assert(valuation.total:GetText() == L.VALUATION_TOTAL:format("410c"))
+    assert(valuation.proceeds:GetText() == L.VALUATION_NET:format(5) .. "  390c")
     valuation.priced:SetChecked(false)
     for i = 2, 7 do bag[i] = nil end
     fire("BAG_UPDATE_DELAYED"); clock.advance(0.1)

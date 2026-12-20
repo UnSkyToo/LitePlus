@@ -1,6 +1,6 @@
 local _, ns = ...
 local L = ns.L
-local module = { defaultEnabled = true, defaultShowScanButton = true, defaultCraftingCosts = true,
+local module = { defaultEnabled = true, defaultShowScanButton = true, defaultCraftingCosts = true, defaultNeutralCut = false,
     defaultGearFinder = true, defaultVendorFinder = true, defaultShoppingList = true, defaultBagValuation = true }
 ns.AuctionPrices = module
 
@@ -77,6 +77,27 @@ function module.Money(amount)
     amount = module.NormalizeCopper(amount)
     if amount > 0 and amount < 1 then return "<" .. GetMoneyString(1, true) end
     return GetMoneyString(math.floor(amount), true)
+end
+
+function module.GetNeutralCut()
+    return db.neutralCut
+end
+
+function module.SetNeutralCut(enabled)
+    db.neutralCut = enabled
+    ns.ItemTips.RefreshTooltips()
+    ns.AuctionHelper.RefreshPage()
+end
+
+function module.GetCutPercent()
+    return module.GetNeutralCut() and 15 or 5
+end
+
+-- One sale per displayed quantity. Round down the fee, keeping fractional
+-- quotes intact until the batch has been priced.
+function module.SaleProceeds(gross)
+    gross = module.NormalizeCopper(gross)
+    return gross - math.floor(gross * module.GetCutPercent() / 100)
 end
 
 function module.GetCraftingCosts()
@@ -486,6 +507,7 @@ function module.Initialize(saved)
     db = saved.auctionPrices
     if type(db.enabled) ~= "boolean" then db.enabled = module.defaultEnabled end
     if type(db.craftingCosts) ~= "boolean" then db.craftingCosts = module.defaultCraftingCosts end
+    if type(db.neutralCut) ~= "boolean" then db.neutralCut = module.defaultNeutralCut end
     if type(db.showScanButton) ~= "boolean" then db.showScanButton = module.defaultShowScanButton end
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
     if type(db.shoppingList) ~= "boolean" then db.shoppingList = module.defaultShoppingList end

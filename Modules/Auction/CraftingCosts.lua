@@ -315,6 +315,40 @@ function module.RefreshPrices(changed)
     end
 end
 
+local function addDifference(tooltip, title, amount, count)
+    local difference = ns.AuctionPrices.NormalizeCopper(amount)
+    local prefix, color = "", LIGHTGRAY_FONT_COLOR
+    if difference > 0 then prefix, color = "+", GREEN_FONT_COLOR
+    elseif difference < 0 then prefix, color = "-", RED_FONT_COLOR end
+    if count > 1 then title = L.AUCTION_STACK:format(title, count) end
+    local text = prefix .. ns.AuctionPrices.Money(math.abs(difference))
+    tooltip:AddDoubleLine(title, text, 1, 0.82, 0, color:GetRGB())
+end
+
+-- Dividing a stack buyout can leave a fraction of a copper. Keep the
+-- original quote for multiplication and round only the displayed amounts.
+local copperIcon = "|TInterface\\MoneyFrame\\UI-CopperIcon:0|t"
+local function materialMoney(amount)
+    local shown = math.floor(amount * 100 + 0.5) / 100
+    local approximate = math.abs(shown - amount) >= 1e-7
+    if shown == 0 and amount > 0 then return "<0.01" .. copperIcon, true end
+    if shown % 1 == 0 then return C_CurrencyInfo.GetCoinTextureString(shown), approximate end
+    local whole = math.floor(shown / 100) * 100
+    local prefix = whole > 0 and C_CurrencyInfo.GetCoinTextureString(whole) .. " " or ""
+    local copper = ("%.2f"):format(shown - whole):gsub("0$", "")
+    return prefix .. copper .. copperIcon, approximate
+end
+
+local function materialCost(price, quantity)
+    if not price then return L.AUCTION_UNKNOWN end
+    local unit, rounded = materialMoney(price)
+    if quantity == 1 then return unit end
+    local subtotal, subtotalRounded = materialMoney(price * quantity)
+    local operator = (rounded or subtotalRounded) and "≈" or "="
+    local calculation = L.CRAFT_MATERIAL_PRICE:format(unit, quantity, operator)
+    return "|cffbfbfbf" .. calculation .. "|r " .. subtotal
+end
+
 function module.AddLines(tooltip, recipe, item)
     local money = ns.AuctionPrices.Money
     local cost, label = recipe.total, L.CRAFT_COST
@@ -330,18 +364,15 @@ function module.AddLines(tooltip, recipe, item)
     if item.shift then
         for _, material in ipairs(recipe) do
             local text = L.CRAFT_MATERIAL:format(material.name or "#" .. material.id, material.quantity)
-            local subtotal = material.price and material.price * material.quantity
-            tooltip:AddDoubleLine(text, money(subtotal), 0.75, 0.75, 0.75, 1, 1, 1)
+            material.detail = material.detail or materialCost(material.price, material.quantity)
+            tooltip:AddDoubleLine(text, material.detail, 0.75, 0.75, 0.75, 1, 1, 1)
         end
     end
     if not fixed or not cost or not item.auction then return end
-    local difference = ns.AuctionPrices.NormalizeCopper(item.auction.price * item.count - cost)
-    local prefix, color = "", LIGHTGRAY_FONT_COLOR
-    if difference > 0 then prefix, color = "+", GREEN_FONT_COLOR
-    elseif difference < 0 then prefix, color = "-", RED_FONT_COLOR end
-    local text = prefix .. money(math.abs(difference))
-    local title = item.count > 1 and L.AUCTION_STACK:format(L.CRAFT_DIFFERENCE, item.count) or L.CRAFT_DIFFERENCE
-    tooltip:AddDoubleLine(title, text, 1, 0.82, 0, color:GetRGB())
+    local gross = item.auction.price * item.count
+    addDifference(tooltip, L.CRAFT_DIFFERENCE, gross - cost, item.count)
+    local title = L.CRAFT_PROFIT:format(ns.AuctionPrices.GetCutPercent())
+    addDifference(tooltip, title, ns.AuctionPrices.SaleProceeds(gross) - cost, item.count)
 end
 
 events:SetScript("OnEvent", function(_, event, recipeID)

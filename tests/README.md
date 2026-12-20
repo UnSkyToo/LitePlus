@@ -26,7 +26,7 @@ lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
-The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It checks that the real initializers register one settings category and all 15 toggles exactly once. It runs with fresh defaults and again with all toggles off, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
+The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It checks that the real initializers register one settings category and all 16 toggles exactly once. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
 
 The leveling replay uses synthetic quests for eligibility, mixed faction masks, weights, chain cutoffs and score limits. It checks low-level steps after local hand-ins, alternating quest levels and shared follow-ups reached through separate branches. It then loads the bundled quests and runs the actual window with a simulated character, including Darkshore's #3524 hand-in, the current-zone badge, next-level preview, delayed names and rewards, and a collapsed log. Run both languages after changing window text.
 
@@ -52,6 +52,8 @@ In Forever, open **View List** before adding a recipe. Verify that the new plan 
 
 The crafting replay checks native result and reagent tooltip sources, learned recipes, search filters, profession changes, Shift details, fixed and variable yields, required slots, quantity overrides and fractional prices. It also checks delayed names for competing recipes with older name-keyed quotes, synchronous loads, cancellation and failed callbacks. Bag and chat tooltips keep their normal rows with the crafting window open.
 
+The crafting and valuation replays check fee rounding on single items, batches and separate surplus rows. They cover positive savings with negative sale profit, unknown prices, filtered totals and switching the fee on an open page without requesting new prices.
+
 To run the same cases with Blizzard's slot rules, pass the locale and the path to `ProfessionsUtil.lua` from the [Forever 1.60.1.71427 checkout](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f).
 
 ```sh
@@ -67,7 +69,7 @@ The plan replay takes the AddOns directory so it can run the pinned recipe selec
 These checks reproduce the first-open and selection issues seen on 1.60.1.71542. They require no purchase, bid, posting or crafting.
 
 1. After `/reload`, open the auction house, then open Tailoring without changing the Shopping List setting. Check that **Add to List** and **View List** appear on the first visit and leave **Track Recipe** and the bag slots accessible.
-2. Hover over Bolt of Linen Cloth as both a result and a required reagent. The green Shift hint should follow the inventory rows. Hold Shift for two pieces of Linen Cloth and release it to restore the hint.
+2. Hover over Bolt of Linen Cloth as both a result and a required reagent. The green Shift hint should follow the inventory rows. Hold Shift and check the gray unit price and multiplier for two pieces of Linen Cloth, the white subtotal and the coin icons. Check a single-unit material and a missing quote, then release Shift to restore the hint.
 3. Add a test plan and return to **Shopping List**. With **Missing only** active and no cloth or bolts in your bags, switch between **Craft** and **Buy**. On returning to **Items**, the highlighted row, ID field and tier details should agree on 2589 for cloth or 2996 for bolts. For 12 crafts, expect 24 cloth or 12 bolts.
 4. Compare tier quantities with the native listings. Choose a target just above the cheapest tier in the plan editor. Check that only the excess uses the next price. Check that a reload keeps the plan and historical quote but leaves the cost unknown until a fresh scan or complete detail search.
 5. In **Bag Valuation**, verify the minimum value label and the surplus header with the sort arrow visible. Check the reserved quantity and confirm that the known total changes by the value of the reserved items. Restore any test targets afterward.
@@ -76,6 +78,7 @@ These checks reproduce the first-open and selection issues seen on 1.60.1.71542.
 8. In **Bag Valuation**, reserve a stack, hide unpriced rows and click **Refresh value**. Verify that only surplus is queried, including filtered items. Check two suffixes of the same item, a missing listing, quantity changes and the quote time. Confirm that refreshing prices leaves shopping tiers, the Gear Finder list and the full scan cooldown intact.
 9. Stop a long refresh by clicking again, switching to **Buy**, closing the auction house or entering combat. Check for further requests and blocked actions with script errors enabled. Repeat with Auctionator enabled and verify that a new search takes precedence.
 10. On page two of **Gear Finder**, switch to **Shopping List** and back, then search in **Buy** and return. With the same gear and scan, the page should return immediately. Switch tabs during scoring and check that the comparison finishes without restarting. Change equipment on another tab and confirm the updated gains on return.
+11. In a profession tooltip, compare **Crafting savings** and **Sale profit** with and without Shift. Under **Item tooltips**, toggle **Use the neutral auction house fee (15%)**. Verify the rate and profit change while savings stay fixed. In **Bag Valuation**, sort by **Net proceeds** and check a filtered total against the sum of rows. Check header and coin spacing in both languages and restore the original fee setting.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh. Tab switches cover an equipped bag reporting zero capacity, a failed load followed by a single retry, and 1,000 weapon offers with a shield still loading in a bag.
 

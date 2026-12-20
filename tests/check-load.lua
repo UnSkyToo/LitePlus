@@ -18,7 +18,7 @@ TooltipDataProcessor = { AddLinePostCall = noop, AddLinePreCall = noop, AddToolt
 local toggles = {
     "ShowMinimapButton", "LevelingZones", "QuestPins", "QuestDots",
     "BackpackPreview", "UnifiedBank", "MovableBags", "ItemTips", "AuctionPrices",
-    "CraftingCosts", "ShowAuctionScanButton", "GearFinder", "ShoppingList", "BagValuation", "Inventory",
+    "CraftingCosts", "NeutralCut", "ShowAuctionScanButton", "GearFinder", "ShoppingList", "BagValuation", "Inventory",
 }
 
 local function replay(saved)
@@ -49,15 +49,17 @@ local function replay(saved)
     assert(#categories == 1 and category.name == "LitePlus", "expected one LitePlus settings category")
     assert(category.count == #toggles, "unexpected number of settings")
     assert(not settings.LitePlus_VendorFinder and not ns.AuctionPrices.GetVendorFinder(), "Vendor Deals is suspended")
-    local expectedEnabled = saved == nil
     for _, name in ipairs(toggles) do
         local key = "LitePlus_" .. name
         local setting = assert(settings[key], key)
         assert(setting.category == category and setting.kind == Settings.VarType.Boolean, key)
         assert(type(setting.label) == "string" and setting.label ~= "", key)
         assert(type(setting.get) == "function" and type(setting.set) == "function", key)
-        assert(setting.default == true, key .. " default")
-        assert(setting.get() == expectedEnabled, key .. " initial value")
+        local default = name ~= "NeutralCut"
+        assert(setting.default == default, key .. " default")
+        local expected = default
+        if saved then expected = not default end
+        assert(setting.get() == expected, key .. " initial value")
     end
     assert(ns.ShoppingList.GetKeep(2589) == (saved and 3 or 0), "shopping target changed on load")
 
@@ -78,7 +80,7 @@ local saved = {
     inventory = { enabled = false, characters = { Alt = { name = "Alt", money = 0 } } },
     shoppingList = { ["Player-1"] = { items = { [2589] = { keep = 3 } } } },
     auctionPrices = {
-        enabled = false, craftingCosts = false, showScanButton = false, gearFinder = false,
+        enabled = false, craftingCosts = false, neutralCut = true, showScanButton = false, gearFinder = false,
         shoppingList = false, bagValuation = false, vendorFinder = true, nextScanAt = 5050,
         markets = { [market] = { prices = { ["2589"] = { price = 321, updated = 4500 } } } },
     },

@@ -42,6 +42,7 @@ local L = {
     VALUATION_SURPLUS_ONLY = "仅有余量", VALUATION_ABOVE = "仅高于商人价", VALUATION_PRICED = "隐藏无价",
     VALUATION_NAME = "物品名称", VALUATION_HELD = "持有", VALUATION_RESERVED = "留用", VALUATION_SURPLUS = "余量",
     VALUATION_PRICE = "拍卖单价", VALUATION_VENDOR = "商人单价", VALUATION_VALUE = "余量估值",
+    VALUATION_PROCEEDS = "预计到手", VALUATION_NET = "预计到手（扣%d%%）",
     VALUATION_TOTAL = "筛选后已知估值（未扣费用）  %s", VALUATION_MISSING = "未定价余量  %d 种 · %d 件（含价格筛选隐藏项）",
     VALUATION_PENDING = "背包或留用数据尚未就绪，仅显示已核实的物品，暂不合计。",
     VALUATION_EMPTY = "没有符合条件的可拍卖物品。", VALUATION_INVALID = "请输入非负的最低估值。",
@@ -68,7 +69,9 @@ local L = {
     AUCTION_PRICES = "显示拍卖行价格",
     AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。未标注「不收购」的物品也可能被商人拒收。",
     CRAFTING_COSTS = "显示专业制作成本",
-    CRAFTING_COSTS_HINT = "需要开启拍卖行价格。仅在专业制作界面显示已学配方的材料成本和制作差价。绿色表示自制更省，红色表示直接购买更省。按住 Shift 查看材料用量和价格。",
+    CRAFTING_COSTS_HINT = "需要开启拍卖行价格。制作差价表示自制比直接购买能省多少，出售利润还会扣除成交手续费。绿色为正，红色为负。按住 Shift 查看材料明细和整批金额。",
+    NEUTRAL_CUT = "按中立拍卖行手续费估算（15%）",
+    NEUTRAL_CUT_HINT = "默认按阵营拍卖行的 5% 估算。开启后，专业提示中的出售利润和背包估值中的预计到手金额都按 15% 计算。报价来源保持不变。",
     CRAFT_PLAN_ADD = "加入清单",
     CRAFT_PLAN_VIEW = "查看清单",
     CRAFT_PLAN_HINT = "将%s的计划设为 %d 次。配方和等级相同时，只更新次数，保留自制或买入选择。",
@@ -83,7 +86,9 @@ local L = {
     CRAFT_PLAN_FAILED = "无法更新购物清单。",
     CRAFT_COST = "制作成本",
     CRAFT_DIFFERENCE = "制作差价",
+    CRAFT_PROFIT = "出售利润（扣%d%%）",
     CRAFT_MATERIAL = "  %s × %d",
+    CRAFT_MATERIAL_PRICE = "%s × %d %s",
     CRAFT_SHIFT_HINT = "<按住 Shift 显示材料明细>",
     CRAFT_VARIABLE_COST = "制作成本（产出 %d–%d）",
     SHOW_AUCTION_SCAN_BUTTON = "显示拍卖行扫描按钮",
@@ -92,7 +97,7 @@ local L = {
     AUCTION_SHOPPING = "启用拍卖行购物清单",
     AUCTION_SHOPPING_HINT = "需要开启拍卖行价格。在专业界面添加制作计划，输入 /lpshop 随时查看清单。商人出售缺少的物品时会显示提醒。关闭时保留清单及留用数量。",
     AUCTION_VALUATION = "启用拍卖行背包估值",
-    AUCTION_VALUATION_HINT = "需要开启拍卖行价格。按留用后的可拍卖余量估算价值。不含手续费和保证金，实际成交价可能不同。",
+    AUCTION_VALUATION_HINT = "需要开启拍卖行价格。按留用后的可拍卖余量估值。预计到手按每行一次成交扣除手续费，未计流拍损失。实际成交价可能不同。",
     AUCTION_SNAPSHOT = "上次扫描 %s",
     AUCTION_SCAN_ONLY = "点击右上角的「扫描价格」更新报价。可在设置中开启拍卖助手的各个页面。",
     AUCTION_COMBAT = "战斗结束后可查看拍卖助手。",
@@ -333,8 +338,9 @@ if locale == "enUS" or locale == "enGB" then
     L.VALUATION_KIND, L.VALUATION_MIN = "Item type", "Min. value (gold)"
     L.VALUATION_SURPLUS_ONLY, L.VALUATION_ABOVE, L.VALUATION_PRICED = "Surplus only", "Above vendor only", "Hide unpriced"
     L.VALUATION_NAME, L.VALUATION_HELD, L.VALUATION_RESERVED, L.VALUATION_SURPLUS = "Item", "Held", "Reserved", "Surplus"
-    L.VALUATION_PRICE, L.VALUATION_VENDOR, L.VALUATION_VALUE = "Auction each", "Vendor each", "Surplus value"
-    L.VALUATION_TOTAL = "Filtered value at known prices (before fees)  %s"
+    L.VALUATION_PRICE, L.VALUATION_VENDOR, L.VALUATION_VALUE = "Auction each", "Vendor each", "Gross value"
+    L.VALUATION_PROCEEDS, L.VALUATION_NET = "Net proceeds", "Est. proceeds after %d%% fee"
+    L.VALUATION_TOTAL = "Filtered gross value at known prices  %s"
     L.VALUATION_MISSING = "Unpriced  %d types · %d items (includes hidden surplus)"
     L.VALUATION_PENDING = "Bag or reservation data is incomplete. Only verified items are shown. Total unavailable."
     L.VALUATION_EMPTY, L.VALUATION_INVALID = "No matching auctionable items.", "Enter a nonnegative minimum value."
@@ -361,7 +367,9 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_PRICES = "Show auction prices"
     L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records. Vendors can still refuse items that lack the \"Not accepted\" warning."
     L.CRAFTING_COSTS = "Show profession crafting costs"
-    L.CRAFTING_COSTS_HINT = "Requires auction prices. Show material costs and savings for learned recipes in the crafting window. Green means crafting costs less. Red means buying costs less. Hold Shift for material quantities and prices."
+    L.CRAFTING_COSTS_HINT = "Requires auction prices. Crafting savings compare making an item with buying it. Sale profit also deducts the auction fee. Green means a gain and red means a loss. Hold Shift for materials and batch totals."
+    L.NEUTRAL_CUT = "Use the neutral auction house fee (15%)"
+    L.NEUTRAL_CUT_HINT = "Use 15% instead of the default 5% faction fee for crafting sale profit and bag proceeds. This changes only the fee, leaving price sources unchanged."
     L.CRAFT_PLAN_ADD = "Add to List"
     L.CRAFT_PLAN_VIEW = "View List"
     L.CRAFT_PLAN_HINT = "Set the planned batch count for %s to %d. Adding the same recipe at the same level again keeps your Craft or Buy choice."
@@ -376,7 +384,9 @@ if locale == "enUS" or locale == "enGB" then
     L.CRAFT_PLAN_FAILED = "Could not update the shopping list."
     L.CRAFT_COST = "Crafting cost"
     L.CRAFT_DIFFERENCE = "Crafting savings"
+    L.CRAFT_PROFIT = "Sale profit after %d%% fee"
     L.CRAFT_MATERIAL = "  %s × %d"
+    L.CRAFT_MATERIAL_PRICE = "%s × %d %s"
     L.CRAFT_SHIFT_HINT = "<Hold Shift to show material details>"
     L.CRAFT_VARIABLE_COST = "Cost to craft %d–%d"
     L.SHOW_AUCTION_SCAN_BUTTON = "Show auction house scan button"
@@ -385,7 +395,7 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SHOPPING = "Enable auction house Shopping List"
     L.AUCTION_SHOPPING_HINT = "Requires auction prices. Add plans in your profession window and type /lpshop to view the list. Merchants show reminders for missing items they sell. Turning this off keeps your list and reserves."
     L.AUCTION_VALUATION = "Enable auction house Bag Valuation"
-    L.AUCTION_VALUATION_HINT = "Requires auction prices. Estimate the value of auctionable items left after reserves. Estimates exclude fees and deposits. Actual sale prices may differ."
+    L.AUCTION_VALUATION_HINT = "Requires auction prices. Estimate the value of auctionable surplus after reserves. Net proceeds assume one sale per row and exclude deposits lost on failed listings. Actual prices may differ."
     L.AUCTION_SNAPSHOT = "Last scan %s"
     L.AUCTION_SCAN_ONLY = "Click Scan prices at the top right to update quotes. Enable Auction Helper pages in settings."
     L.AUCTION_COMBAT = "Auction Helper will be available after combat."

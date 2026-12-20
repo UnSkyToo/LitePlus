@@ -124,6 +124,7 @@ local parent = CreateFrame()
 prices.IsEnabled = function() return enabled end
 prices.GetShoppingList = function() return shopping end
 prices.GetBagValuation = function() return valuation end
+prices.GetNeutralCut = function() return false end
 prices.GetPrice = function() error("no historical or fallback price for a bag valuation") end
 prices.GetObservedPrice = function(id, name, link)
     reads = reads + 1
@@ -191,19 +192,21 @@ local function find(name)
         if row.item and row.name.text == name then return row end
     end
 end
+local net = L.VALUATION_NET:format(5)
 local function total(value, count, types)
     assert(ui.total.text == L.VALUATION_TOTAL:format(value), ui.total.text)
     assert(ui.missing.text == L.VALUATION_MISSING:format(types or count, count), ui.missing.text)
+    if value == L.AUCTION_UNKNOWN then assert(ui.proceeds.text == net .. "  " .. L.AUCTION_UNKNOWN) end
 end
 local function pending()
-    assert(ui.total.text == "" and ui.missing.text == "")
+    assert(ui.total.text == "" and ui.proceeds.text == "" and ui.missing.text == "")
     assert(ui.status.text == L.VALUATION_PENDING or ui.empty.shown and ui.empty.text == L.VALUATION_PENDING)
 end
 assert(ui.parent == parent and ui.events.BAG_UPDATE_DELAYED and not ui.events.ITEM_DATA_LOAD_RESULT)
 assert(ui.hint.x + 14 > 167 and ui.hint.x + ui.hint.width <= 772 and ui.hint.y == -452 and ui.hint.align == "RIGHT",
     "the bottom hint must leave room for the native auction house money frame")
--- Estimate the two labels clipped on 71542 using their actual font-string
--- widths. Allow 16 units per Chinese character and 7 per Latin letter.
+-- Allow 16 units per Chinese character and 7 per Latin letter, leaving
+-- room for the sort arrows and avoiding the clipping seen on 71542.
 local function checkLabel(parent, title)
     for _, frame in ipairs(mock.frames) do
         if frame.parent == parent and frame.text == title then
@@ -218,6 +221,16 @@ local function checkLabel(parent, title)
 end
 local minimum = checkLabel(ui, L.VALUATION_MIN)
 local surplus = checkLabel(ui.headers.surplus, L.VALUATION_SURPLUS)
+checkLabel(ui.headers.held, L.VALUATION_HELD)
+checkLabel(ui.headers.reserved, L.VALUATION_RESERVED)
+checkLabel(ui.headers.proceeds, L.VALUATION_PROCEEDS)
+checkLabel(ui.headers.price, L.VALUATION_PRICE)
+checkLabel(ui.headers.vendor, L.VALUATION_VENDOR)
+checkLabel(ui.headers.value, L.VALUATION_VALUE)
+assert(ui.total.x + ui.total.width <= ui.proceeds.x and ui.proceeds.x + ui.proceeds.width <= 772)
+local lastRow = ui.rows[#ui.rows]
+assert(-lastRow.y + lastRow.height < -ui.total.y and ui.total.y == ui.proceeds.y
+    and -ui.proceeds.y + 16 < -ui.missing.y and -ui.missing.y + 16 < -ui.paging.y)
 assert(minimum.x + minimum.width <= ui.surplus.x and surplus.width + 14 <= ui.headers.surplus.width,
     "labels must leave room for the adjacent filter and sort arrow")
 assert(snapshots == 1 and checks == 13 and reads == 8 and #searches == 0 and not loads[8])
@@ -226,24 +239,34 @@ assert(not find("Soulbound") and not find("Not eligible") and not find("Key"))
 local row = find("Ore")
 assert(row == ui.rows[1] and row.held.text == "20" and row.reserved.text == "7" and row.surplus.text == "4")
 assert(row.price.text == "250c" and row.vendor.text == "200c" and row.value.text == "1000c")
+assert(row.proceeds.text == "950c" and detail(row, net) == "950c")
+assert(not detail(row, L.VALUATION_PRICE) and not detail(row, L.VALUATION_VENDOR))
+row.price.truncated, row.vendor.truncated = true, true
+assert(detail(row, L.VALUATION_PRICE) == "250c" and detail(row, L.VALUATION_VENDOR) == "200c")
+row.price.truncated, row.vendor.truncated = false, false
 assert(detail(row, L.VALUATION_ELIGIBLE) == "11" and detail(row, L.VALUATION_NEED) == "7")
 assert(detail(row, L.VALUATION_SELL) == "800c" and detail(row, L.VALUATION_DIFF) == "+200c")
 assert(detail(row, L.AUCTION_PRICE_TIME:format("stamp 99")))
 assert(find(roll.name).reserved.text == "1" and find(roll.name).value.text == "300c")
 assert(detail(find(roll.name), L.VALUATION_DIFF) == "-200c")
 assert(find(stale.name).reserved.text == "0" and find(stale.name).value.text == L.AUCTION_UNKNOWN)
+assert(find(stale.name).proceeds.text == L.AUCTION_UNKNOWN and detail(find(stale.name), net) == L.AUCTION_UNKNOWN)
 assert(detail(find(stale.name), L.VALUATION_ALLOCATION))
 assert(find("Powder").vendor.text == L.AUCTION_REJECTED and find("Marked").vendor.text == L.AUCTION_REJECTED)
 assert(find("Unknown").vendor.text == L.AUCTION_UNKNOWN and find("Zero").vendor.text == L.AUCTION_UNKNOWN)
 assert(not detail(find("Marked"), L.VALUATION_DIFF) and not detail(find("Unknown"), L.VALUATION_DIFF))
 assert(find("Dust").value.text == "201c")
+assert(find("Dust").proceeds.text == "191c")
 total("1701c", 1)
+-- Two distinct 10c sales incur no fee. Rounding on the combined total would lose another copper.
+assert(ui.proceeds.text == net .. "  1617c", ui.proceeds.text)
 
 -- Filters and changes of sort order never allocate a second reservation.
 ui.headers.value:click()
 assert(ui.rows[1].value.text == "10c" and ui.rows[8].item.name == stale.name)
 ui.kind.options.Armor()
 total("300c", 1)
+assert(ui.proceeds.text == net .. "  285c")
 assert(find(roll.name).surplus.text == "1")
 ui.priced:toggle()
 assert(not find(stale.name))
@@ -252,14 +275,15 @@ ui.reset:click()
 ui.above:toggle()
 assert(ui.page.text == L.FINDER_PAGE:format(1, 1, 2) and find("Dust") and find("Ore"))
 total("1201c", 1)
+assert(ui.proceeds.text == net .. "  1141c")
 ui.minimum:SetText("0.0201")
 total("1201c", 1)
 ui.minimum:SetText("0.1")
 total("1000c", 1)
 ui.minimum:SetText("10")
-assert(ui.empty.shown and ui.missing.text == L.VALUATION_MISSING:format(1, 1))
+assert(ui.empty.shown and ui.proceeds.text == "" and ui.missing.text == L.VALUATION_MISSING:format(1, 1))
 ui.minimum:SetText("-1")
-assert(ui.empty.shown and ui.empty.text == L.VALUATION_INVALID and ui.total.text == "")
+assert(ui.empty.shown and ui.empty.text == L.VALUATION_INVALID and ui.total.text == "" and ui.proceeds.text == "")
 ui.reset:click()
 assert(snapshots == 1 and reads == 8 and not GameTooltip.owner)
 ui.headers.name:click()
@@ -310,6 +334,7 @@ editor.input.scripts.OnEnterPressed()
 assert(not editor.shown and ui.paging.shown and list.GetKeep(1) == 7 and find("Ore").surplus.text == "0")
 assert(find("Ore").reserved.text == "11" and snapshots == 1)
 total("701c", 1)
+assert(find("Ore").proceeds.text == "0c" and ui.proceeds.text == net .. "  667c")
 ui.surplus:toggle()
 assert(not find("Ore"))
 ui.reset:click()
@@ -539,6 +564,8 @@ find(stale.name):click("RightButton")
 editor.input:SetText("1")
 editor.save:click()
 total("1100c", 0)
+ui.headers.proceeds:click()
+assert(ui.rows[1].name.text == stale.name and ui.rows[1].proceeds.text == "950c")
 ui.headers.price:click()
 assert(ui.rows[1].name.text == stale.name and ui.rows[1].reserved.text == "0")
 ui.surplus:toggle()

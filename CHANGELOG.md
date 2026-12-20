@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hold **Shift** in profession tooltips to see each material's unit price and multiplier in gray, with the subtotal in white and coin icons for each denomination.
+- Profession tooltips now show **Sale profit** alongside **Crafting savings**. Bag Valuation adds sortable **Net proceeds** and a filtered total. Both use the 5% faction fee by default. Select the 15% neutral fee under **Item tooltips**.
 - Type `/lpshop` or click **View List** in your profession window to check missing materials and crafting plans anywhere outside combat.
 - Merchants now show your missing items, their shop pages and the estimated cost. Green numbers on shop icons show how many you still need. The reminder updates after each purchase.
 - Updated the unified bank and character inventory for Forever 1.60.2. The bank still works with the 1.60.1 layout.

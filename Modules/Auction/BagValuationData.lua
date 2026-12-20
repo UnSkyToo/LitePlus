@@ -184,6 +184,7 @@ function data.Estimate(items, stacks, changed)
             end
         end
         row.value = row.surplus and row.price and prices.NormalizeCopper(row.price * row.surplus)
+        row.proceeds = row.value and prices.SaleProceeds(row.value)
     end
     return missing, surplus
 end
