@@ -100,6 +100,12 @@ for _, path in ipairs({ "Core", "Locales", "Data/VendorRejections", "Modules/Auc
     assert(loadfile(path .. ".lua"))("LitePlus", ns)
 end
 local L, auction = ns.L, ns.AuctionPrices
+local function checkPriceRows(...)
+    for index = 1, select("#", ...) do
+        local line = GameTooltip.lines[index]
+        assert(line and line[1] == select(index, ...), "unexpected price row " .. index)
+    end
+end
 local function checkShiftHint()
     local lines = GameTooltip.lines
     local hint = assert(row(L.CRAFT_SHIFT_HINT), "missing crafting Shift hint")
@@ -181,6 +187,7 @@ assert(GameTooltip.pending)
 GameTooltip:RebuildFromTooltipInfo()
 check(L.CRAFT_COST, "40c")
 check(L.CRAFT_DIFFERENCE, "+10c", GREEN_FONT_COLOR)
+checkPriceRows(" ", L.AUCTION_PRICE, " ", L.CRAFT_COST, L.CRAFT_DIFFERENCE)
 assert(not row(cloth))
 checkShiftHint()
 local before = reads
@@ -194,6 +201,7 @@ checkShiftHint()
 shift = true
 mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
 check(cloth, "40c")
+checkPriceRows(" ", L.AUCTION_PRICE, L.AUCTION_PRICE_TIME:format("10:00"), " ", L.CRAFT_COST, cloth, L.CRAFT_DIFFERENCE)
 assert(not row(L.CRAFT_SHIFT_HINT))
 shift = false
 mock.fire("MODIFIER_STATE_CHANGED", "LSHIFT")
@@ -285,6 +293,7 @@ mock.fire("MODIFIER_STATE_CHANGED", "RSHIFT")
 assert(not row(L.CRAFT_SHIFT_HINT))
 show(result, 15, 104)
 check(L.CRAFT_COST, "50c")
+checkPriceRows(" ", L.CRAFT_COST)
 assert(not row(L.AUCTION_PRICE) and not row(L.CRAFT_DIFFERENCE))
 show(reagent, 2996, 104, 1)
 check(L.CRAFT_COST, "30c")

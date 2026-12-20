@@ -238,7 +238,10 @@ local function addPrices(tooltip, item)
             tooltip:AddDoubleLine(L.FINDER_TARGET, ns.AuctionPrices.Money(item.targetPrice), 0.25, 1, 0.25, 1, 1, 1)
         end
     end
-    if item.recipe then ns.CraftingCosts.AddLines(tooltip, item.recipe, item) end
+    if item.recipe then
+        if hasVendor or item.canAuction then tooltip:AddLine(" ") end
+        ns.CraftingCosts.AddLines(tooltip, item.recipe, item)
+    end
 end
 
 -- Observe levels Blizzard draws so the fallback can avoid duplicating them.
