@@ -253,7 +253,7 @@ local function attach(window, frame)
         hooksecurefunc("UpdateContainerFrameAnchors", function()
             if options.positions.bags then applyPosition(window) end
         end)
-    elseif window.layoutMethod then
+    elseif window.layoutMethod and frame[window.layoutMethod] then
         hooksecurefunc(frame, window.layoutMethod, queuePosition)
     end
     frame:HookScript("OnShow", queuePosition)

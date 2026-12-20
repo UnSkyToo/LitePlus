@@ -7,6 +7,7 @@ local CHARACTER = Enum.BankType.Character
 local FIRST, LAST = Enum.BagIndex.CharacterBankTab_1, Enum.BagIndex.CharacterBankTab_9
 local events = CreateFrame("Frame")
 local options, bank, window, hiddenParent, searchAnchor
+local paginated, searchParent
 local open, unlocked, ready, rebuild, questsDirty
 local dirty, waiting, visible = {}, {}, {}
 local refresh, updateSlot, closeBank
@@ -106,6 +107,14 @@ end
 local function createSlot(parent, _, slot)
     local button = CreateFrame("ItemButton", nil, parent, "CamelotBankItemButtonTemplate")
     button:SetID(slot)
+    -- The paginated template no longer supplies the bag hover overlay.
+    if not button.BagIndicator then
+        local indicator = button:CreateTexture(nil, "OVERLAY")
+        indicator:SetTexture("Interface\\Store\\store-item-highlight")
+        indicator:SetPoint("CENTER")
+        indicator:Hide()
+        button.BagIndicator = indicator
+    end
     button:HookScript("OnHide", hideSlot)
     return button
 end
@@ -114,7 +123,14 @@ end
 -- sections may receive a background drop before their first display.
 local function initSlot(button)
     if button.isInitialized then return false end
-    button:Init(CHARACTER, button:GetParent():GetID(), button:GetID())
+    local bag, slot = button:GetParent():GetID(), button:GetID()
+    if paginated then
+        -- 1.60.2 assigns the bank type in the grid's entry callback, after Init.
+        button:Init({ containerId = bag, containerSlotId = slot })
+        button:SetBankType(CHARACTER)
+    else
+        button:Init(CHARACTER, bag, slot)
+    end
     return true
 end
 
@@ -222,6 +238,18 @@ local function createPurchaseButton(socket)
     return button
 end
 
+local function socketPurchased(socket)
+    return window.snapshot[socket.id] ~= nil
+end
+
+local function enterSocket(bag)
+    if window.snapshot[bag] then grid.Highlight(window, bag) end
+end
+
+local function leaveSocket(bag)
+    if window.highlightedBag == bag then grid.Highlight(window) end
+end
+
 local function updateSockets()
     -- The first tab provides the built-in space. Only later tabs have sockets.
     local row = window.Sockets
@@ -233,17 +261,33 @@ local function updateSockets()
             socket:SetScale(1)
             socket:SetSize(32, 32)
             socket:SetPoint("LEFT", (i - 2) * 37, 0)
-            socket.bankType, socket.bagSlotID = CHARACTER, i
+            if paginated then
+                -- The hidden native panel does not refresh its list of purchased bags.
+                socket.IsPurchased = socketPurchased
+                socket:Init({
+                    id = bag, containerId = Enum.BagIndex.Characterbanktab, containerSlotId = i,
+                    visualState = "Empty", onEnterCallback = enterSocket, onLeaveCallback = leaveSocket,
+                })
+                socket:SetFlyoutDirection("UP")
+            else
+                socket.bankType, socket.bagSlotID = CHARACTER, i
+            end
             socket:HookScript("OnHide", hideSlot)
             row[i] = socket
         end
-        local owned = window.snapshot[bag] ~= nil
+        local info = window.snapshot[bag]
+        local owned = info ~= nil
         socket:EnableMouse(owned)
-        socket.DisabledOverlay:SetShown(not owned)
+        if owned then socket:SetItemLocation(ns.GetBankBagLocation(bag)) end
+        if paginated then
+            socket:SetVisualState(owned and info.count > 0 and "Expanded" or "Empty")
+            socket:Refresh()
+        else
+            socket.DisabledOverlay:SetShown(not owned)
+        end
         socket.tooltipText = owned and BANK_BAG or L.BANK_BUY_NEXT
         if owned then
             if socket.Purchase then socket.Purchase:Hide() end
-            socket:SetItemLocation(ns.GetBankBagLocation(bag))
             socket:Show()
         else
             socket.Purchase = socket.Purchase or createPurchaseButton(socket)
@@ -267,11 +311,10 @@ local function createWindow()
     window.Sockets = row
     row:SetSize(layout.gridWidth, 34)
     row:SetPoint("BOTTOMLEFT", 15, 34)
-    -- The native socket template delegates highlighting and bag changes to its parent.
+    -- 1.60.1 delegates socket highlights and bag changes to the parent frame.
     row.BankPanel = window
     function window:ToggleButtonGlowForItemsOfBankBag(bag, show)
-        if show and self.snapshot[bag] then grid.Highlight(self, bag)
-        elseif self.highlightedBag == bag then grid.Highlight(self) end
+        if show then enterSocket(bag) else leaveSocket(bag) end
     end
     row.RefreshAll = function() queueLayout() end
 
@@ -417,7 +460,7 @@ end
 local function detach()
     local search = BankItemSearchBox
     search:ClearAllPoints()
-    search:SetParent(bank)
+    search:SetParent(searchParent)
     search:SetSize(searchAnchor.width, searchAnchor.height)
     search:SetPoint(unpack(searchAnchor, 1, 5))
     bank:SetParent(UIParent)
@@ -450,7 +493,7 @@ local function applyState()
     -- Let Blizzard grant a new character's free first tab on the native visit.
     checkFirstTab()
     if not unlocked then events:RegisterEvent("PLAYER_ENTERING_WORLD"); return end
-    if bank:GetParent() == UIParent and BankItemSearchBox:GetParent() == bank then attach() end
+    if bank:GetParent() == UIParent and BankItemSearchBox:GetParent() == searchParent then attach() end
 end
 
 local function onPanelHidden(_, frame)
@@ -540,8 +583,10 @@ end
 function module.Initialize(saved)
     options = grid.GetOptions(saved, "bank", module.defaultEnabled)
     EventUtil.ContinueOnAddOnLoaded("Blizzard_UIPanels_Game", function()
-        if not BankFrame or not BankFrame.BankPanel or not BankItemSearchBox or not C_Bank.ShouldUsePlayerBagsInBank() then return end
+        if not BankFrame or not BankFrame.BankPanel or not BankItemSearchBox or not ns.UsesBankBags() then return end
         bank = BankFrame
+        paginated = bank.BankPanel.PaginatedContainerGrid ~= nil
+        searchParent = paginated and bank.BankPanel or bank
         EventRegistry:RegisterCallback("UIParentPanelManager.HideUIPanel", onPanelHidden, module)
         EventRegistry:RegisterCallback("UIParentPanelManager.ForcePanelHide", onPanelHidden, module)
         applyState()

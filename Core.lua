@@ -12,10 +12,16 @@ function ns.GetBagSize(bag)
     return C_Container.GetContainerNumSlots(bag)
 end
 
+-- Forever 1.60.2 removed the query but kept the same personal bank bag slots.
+function ns.UsesBankBags()
+    local check = C_Bank.ShouldUsePlayerBagsInBank
+    return Enum.BagIndex.Characterbanktab ~= nil and (not check or check())
+end
+
 -- The first personal bank container is built in. The others have bag sockets.
 function ns.GetBankBagLocation(bag)
     local index = bag - Enum.BagIndex.CharacterBankTab_1 + 1
-    if index <= 1 or not C_Bank.ShouldUsePlayerBagsInBank() then return end
+    if index <= 1 or not ns.UsesBankBags() then return end
     return ItemLocation:CreateFromBagAndSlot(Enum.BagIndex.Characterbanktab, index)
 end
 

@@ -93,19 +93,21 @@ Keep scenario data and checks such as whole-copper prices and bank retry limits 
 
 ## Backpack and bank
 
-This replay executes parts of Blizzard's UI code. Use a local checkout of [Forever 1.60.1.71427](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f). Pass the path to the **Mainline** container implementation inside the complete checkout so the script can also read its supporting templates.
+Run the replay separately with [Forever 1.60.1.71542](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) and [Forever 1.60.2.71567](https://github.com/Gethe/wow-ui-source/tree/3b81db7609867165b32032d9bc852a4ef6add27d). The [1.60.1.71427 checkout](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f) also works. Pass the path to the **Mainline** container implementation inside each complete checkout so the script can load the corresponding Camelot bank templates.
 
 ```sh
 lua tests/check-backpack.lua "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"
 ```
 
-For an optional comparison of backpack and personal bank grouping, section order and bank cooldown tint, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875.
+For an optional comparison of backpack and personal bank grouping, section order and bank cooldown tint, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875 and 876.
 
 The backpack replay runs Forever's container events, frame generation and asynchronous item refresh in both combined and individual bag modes. It distinguishes the initial native render on open from later hidden updates. A bank-only batch should leave carried items alone. Checks include partial bag updates, shared item loads, quest markers, repeated opens, closing during a load and restoring native events after combat.
 
 The bank replay runs Forever's bank opening function, page generation, event handlers, item and socket buttons, sort and purchase controls against simulated containers. It checks Blizzard's first free slot, the next visit in the unified window, independent movement, both backpack modes, purchased empty sockets, same-size bag swaps, shared search, transfers, locks, splitting and folded drops. The optional comparison checks every visible slot against Baganator's single-view character bank grouping.
 
-With a 208-slot unified bank, opening and changing bags must generate no native page. Bag updates, searches and locks must skip all 88 native slots. Changing the setting during a visit leaves the current window active. The next visit must use the selected window when parenting is allowed. Other checks cover combat, restricted anchors, panel dismissal, cooldown and quest markers, and restoring Blizzard's search field and three pages.
+With a 208-slot unified bank, opening and changing bags must generate no native page. Bag updates, searches and locks must skip all hidden native slots. Changing the setting during a visit leaves the current window active. The next visit must use the selected window when parenting is allowed. Other checks cover combat, restricted anchors, panel dismissal, cooldown and quest markers, and restoring Blizzard's search field to its original parent.
+
+On 1.60.1 the replay restores three native pages with 88 slots on the first page. On 1.60.2 it runs Blizzard's grid data and button mixins with a simulated native page limited to the built-in container. Check native paging in game, including switching the unified bank off and back on. The separate inventory replay verifies that a purchased empty socket and a bag still loading remain distinguishable with and without the 1.60.1 bank query.
 
 The replay runs the panel manager's doublewide calendar placement at a width of 1280. A forced replacement and a normal dismissal must close the bank only once and preserve manually opened bags, even with a delayed close event. Late price and affordability changes must update the purchase control without redrawing slots. A confirmation showing an outdated price must close.
 

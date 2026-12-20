@@ -13,6 +13,8 @@ local function readSource(path)
 end
 local templates = readSource("Blizzard_UIPanelTemplates/Mainline/UIPanelTemplates.xml")
 local sharedTemplates = readSource("Blizzard_SharedXML/Mainline/SharedUIPanelTemplates.xml")
+local bankXML = readSource("Blizzard_UIPanels_Game/Camelot/BankFrame.xml")
+local paginated = bankXML:find('parentKey="PaginatedContainerGrid"', 1, true) ~= nil
 assert(loadstring(readSource("Blizzard_FrameXMLUtil/Camelot/NameUtil.lua")))()
 do
     local source = readSource("Blizzard_SharedXMLBase/TableUtil.lua")
@@ -245,7 +247,8 @@ loadRange("function ContainerFrameMixin:UpdateCooldowns()", "function ContainerF
 loadRange("function ContainerFrameMixin:UpdateItems()", "function ContainerFrameMixin:UpdateIfShown()")
 loadRange("function ContainerFrameItemButton_OnClick(self, button)", "function ContainerFrameItemButton_CalculateItemTooltipAnchors")
 loadRange("ContainerFrameItemButtonMixin = {};", "-- NOTE: Tutorials hook this")
-loadRange("local function SplitStack(button, split)", "function ContainerFrameItemButtonMixin:UpdateQuestItem")
+loadRange(paginated and "function ContainerFrameItemButtonMixin:SplitStack(split)" or "local function SplitStack(button, split)",
+    "function ContainerFrameItemButtonMixin:UpdateQuestItem")
 loadRange("function ContainerFrameItemButtonMixin:SetHasItem", "function ContainerFrameItemButtonMixin:SetReadable")
 loadRange("function ContainerFrameItemButtonMixin:SetIsExtended", "function ContainerFrameItemButtonMixin:CheckForTutorials")
 local originalRender = ContainerFrameMixin.UpdateItems
@@ -352,6 +355,16 @@ function Methods:SetJustifyV(value) self.justifyV = value end
 for _, key in ipairs({ "RegisterForClicks", "SyncAppearanceWithHasItem", "UpdateQuestItem", "UpdateNewItem",
     "UpdateJunkItem", "UpdateItemContextMatching", "UpdateCooldown", "SetReadable", "CheckUpdateTooltip" }) do Methods[key] = noop end
 function Mixin(frame,methods) for k,v in pairs(methods) do frame[k]=v end;return frame end
+local function setupGridButton(frame, mixin)
+    Mixin(frame,mixin)
+    frame:SetSize(38,38)
+    frame.Highlight=frame:CreateTexture()
+    frame.GetNormalTexture,frame.GetPushedTexture,frame.GetHighlightTexture,frame.GetDisabledTexture=noop,noop,noop,noop
+    frame.LockHighlight,frame.UnlockHighlight=noop,noop
+    function frame:SetItemLocation(loc) self.itemLocation=loc end
+    function frame:GetItem() return data[self.itemLocation.bag][self.itemLocation.slot] end
+    frame:Grid_OnLoad()
+end
 function CreateFrame(kind, name, parent, template)
     assert(not combat, "frame allocated during combat")
     created = created + 1
@@ -373,24 +386,33 @@ function CreateFrame(kind, name, parent, template)
     elseif template == "ContainerFramePortraitButtonRouterTemplate" then
         frame.scripts.OnMouseDown = noop
     elseif template == "BankItemButtonBagTemplate" then
+        if paginated then setupGridButton(frame,PaginatedContainerGridHeaderMixin) end
         for k,fn in pairs(BankItemButtonBagMixin) do frame[k] = fn end
         frame.DisabledOverlay = frame:CreateTexture()
         frame.DisabledOverlay:Hide()
-        frame.SetItemLocation = function(self,loc) self.location = loc end
+        if not paginated then frame.SetItemLocation = function(self,loc) self.location = loc end end
         frame:OnLoad()
         for _,event in ipairs({"OnShow","OnHide","OnEvent","OnClick","OnEnter","OnLeave"}) do
             frame.scripts[event] = frame[event]
+        end
+        if paginated then
+            frame.scripts.OnEnter = function(self) self:Grid_OnEnter();self:OnEnter() end
+            frame.scripts.OnLeave = function(self) self:Grid_OnLeave();self:OnLeave() end
         end
         frame.scripts.OnDragStart,frame.scripts.OnReceiveDrag = frame.Pickup,frame.OnClickInternal
     elseif template == "BankPanelPurchaseButtonScriptTemplate" then
         Mixin(frame,BankPanelPurchaseTabButtonMixin)
         frame.scripts.OnClick = frame.OnClick
     elseif template == "CamelotBankItemButtonTemplate" then
+        if paginated then setupGridButton(frame,PaginatedContainerGridEntryMixin) end
         for k, fn in pairs(BankPanelItemButtonMixin) do frame[k] = fn end
         for k, fn in pairs(CamelotBankPanelItemButtonMixin) do frame[k] = fn end
         frame.Background, frame.IconQuestTexture = frame:CreateTexture(), frame:CreateTexture()
-        frame.BagIndicator, frame.icon = frame:CreateTexture(), frame:CreateTexture()
-        frame.BagIndicator:Hide()
+        frame.icon = frame:CreateTexture()
+        if not paginated then
+            frame.BagIndicator = frame:CreateTexture()
+            frame.BagIndicator:Hide()
+        end
         frame.GetNormalTexture = noop
         frame:OnLoad()
         frame.scripts.OnClick, frame.scripts.OnReceiveDrag = frame.OnClick, frame.OnReceiveDrag
@@ -1568,10 +1590,11 @@ print("PASS: manual/NPC open-state handoff, unrelated NPC ownership, unified bag
 -- Exercise both real modules during the handoff after combat.
 function UpdateContainerFrameAnchors() end
 BankFrame = CreateFrame("Frame", "BankFrame", UIParent)
-BankFrame.RefreshPageTabs = noop
+if not paginated then BankFrame.RefreshPageTabs = noop end
 BankFrame:Hide()
 assert(loadfile("Modules/MovableBags.lua"))("LitePlus",ns)
 ns.MovableBags.Initialize(db)
+if paginated then assert(not BankFrame.RefreshPageTabs, "no hook for the removed 1.60.1 method") end
 local function dragHandle()
     for _, child in ipairs(ContainerFrameCombinedBags.children) do
         if child.template == "ContainerFramePortraitButtonRouterTemplate" and child.scripts.OnDragStart then return child end
@@ -1618,6 +1641,58 @@ local function replaceBankWithCalendar(bank)
     assert(calendar:IsShown() and not bank:IsShown())
 end
 
+-- 1.60.2 uses imported grid mixins for both bank items and bag sockets.
+local function loadPaginatedBank(bankSource, camelot)
+    local path = "Blizzard_PaginatedContainerGrid/"
+    local modules = {}
+    function import(name)
+        local key = assert(name:match("%.(%w+)$"))
+        if not modules[key] then
+            modules[key] = assert(loadstring(readSource(path .. key .. ".lua"), "@Forever/" .. key))()
+        end
+        return modules[key]
+    end
+    loadRange("local s_passThroughClosureGenerators =", "function GenerateFlatClosure",
+        readSource("Blizzard_SharedXMLBase/FunctionUtil.lua"))
+    loadRange("local PrivateMixin =", "function CreateSecureMixinCopy", readSource("Blizzard_SharedXMLBase/Mixin.lua"))
+    for i=1,9 do Enum.BagIndex["CharacterBankTab_"..i]=5+i end
+    Enum.BagIndex.AccountBankTab_1=15
+    PaginatedContainerGridEntryMixin = import(".GridEntryMixin")
+    PaginatedContainerGridHeaderMixin = import(".GridHeaderMixin")
+    CallbackRegistryMixin = {GenerateCallbackEvents=noop}
+    EventRegistry.RegisterFrameEventAndCallback,EventRegistry.UnregisterFrameEventAndCallback=noop,noop
+    EMPTY_BAG_SLOT_EFFECT_COLOR={GetRGBA=function() return 1,1,1,1 end}
+    GetInventoryItemTexture,Methods.SetDesaturation=noop,noop
+    loadRange("BankPanelItemButtonMixin = {};", "BankPanelPromptMixin =", bankSource)
+    assert(loadstring(readSource("Blizzard_UIPanels_Game/Camelot/BankPanel.lua"), "@Forever/BankPanel.lua"))()
+    assert(loadstring(camelot, "@Forever/BankFrame.lua"))()
+end
+
+local function setupPaginatedBank(panel)
+    local grid = Mixin(CreateFrame("Frame",nil,panel),import(".Grid"))
+    panel.PaginatedContainerGrid = grid
+    panel.BankItemSearchBox = BankItemSearchBox
+    panel.RequestTitleRefresh = noop
+    PagedContentFrameBaseMixin = {Event={OnUpdate="OnUpdate"}}
+    grid.RegisterCallback,grid.UnregisterCallback=noop,noop
+    grid._collapsedContainers = {}
+    grid._entryInitCallback = GenerateClosure(panel.OnGridEntryInit,panel)
+    grid:SetScript("OnShow",grid.Grid_OnShow)
+    grid:SetScript("OnHide",grid.Grid_OnHide)
+    grid:SetScript("OnEvent",grid.Grid_OnEvent)
+    -- Limit the mock page to the built-in container. Let Blizzard create the
+    -- data, initialize each visible entry and process container events.
+    function CreateDataProvider(rows) return rows end
+    function grid:EnumerateValidEntries() return panel.itemButtonPool:EnumerateActive() end
+    function grid:EnumerateValidHeaders() return pairs({}) end
+    function grid:SetDataProvider(rows)
+        panel.itemButtonPool:ReleaseAll()
+        for _,entry in ipairs(rows[1].elements) do
+            self:OnEntryInit(panel.itemButtonPool:Acquire(),entry)
+        end
+    end
+end
+
 -- Share the backpack's native bag ownership, cursor, search and item mocks.
 local function checkBank()
     local clock = dofile("tests/support/timers.lua")
@@ -1636,19 +1711,24 @@ local function checkBank()
     loadRange('StaticPopupDialogs["CONFIRM_BUY_BANK_TAB"] = {', "bankFrameWidthOverride =", camelot)
     loadRange("function StaticPopup_OnClick(dialog, index)", "local function CallOnButton(",
         readSource("Blizzard_StaticPopup/StaticPopup.lua"))
-    local xml = readSource(path .. "Camelot/BankFrame.xml")
-    assert(xml:find('value="CamelotBankItemButtonTemplate"', 1, true))
     BankFrameBaseMixin, BankFrameMixin, BankPanelMixin = {}, {}, {}
     loadRange("function BankFrameBaseMixin:SetTab(tabID)", "local function RegisterWithPlayerInteractionManager", bankSource)
-    loadRange("BankPanelItemButtonMixin = {};", "BankPanelMixin = CreateFromMixins", bankSource)
-    local panelEvents = assert(bankSource:match("local BankPanelEvents = %b{}"))
-    local panelShow = assert(bankSource:find("function BankPanelMixin:OnShow()",1,true))
-    loadRange("local BankPanelEvents =", "function BankPanelMixin:HideAllPrompts()",
-        panelEvents .. "\n" .. bankSource:sub(panelShow))
-    loadRange("function BankPanelMixin:OnEvent(event,", "function BankPanelMixin:GetTabData(", bankSource)
-    loadRange("function BankPanelMixin:GenerateAndPlaceOnePageOfItemButtons", "BankPanelPromptMixin =", bankSource)
-    loadRange("function BankFrameMixin:OnPageInfoChanged", "BankPageTabMixin = CreateFromMixins", camelot)
-    loadRange("BankItemButtonBagMixin = {};", "BankBagCostMoneyDisplayMixin = {};", camelot)
+    if paginated then
+        assert(bankXML:find('inherits="ContainerGridEntryTemplate, BankItemButtonTemplate"',1,true))
+        assert(bankXML:find('inherits="ContainerGridHeaderTemplate"',1,true))
+        loadPaginatedBank(bankSource,camelot)
+    else
+        assert(bankXML:find('value="CamelotBankItemButtonTemplate"', 1, true))
+        loadRange("BankPanelItemButtonMixin = {};", "BankPanelMixin = CreateFromMixins", bankSource)
+        local panelEvents = assert(bankSource:match("local BankPanelEvents = %b{}"))
+        local panelShow = assert(bankSource:find("function BankPanelMixin:OnShow()",1,true))
+        loadRange("local BankPanelEvents =", "function BankPanelMixin:HideAllPrompts()",
+            panelEvents .. "\n" .. bankSource:sub(panelShow))
+        loadRange("function BankPanelMixin:OnEvent(event,", "function BankPanelMixin:GetTabData(", bankSource)
+        loadRange("function BankPanelMixin:GenerateAndPlaceOnePageOfItemButtons", "BankPanelPromptMixin =", bankSource)
+        loadRange("function BankFrameMixin:OnPageInfoChanged", "BankPageTabMixin = CreateFromMixins", camelot)
+        loadRange("BankItemButtonBagMixin = {};", "BankBagCostMoneyDisplayMixin = {};", camelot)
+    end
     loadRange("BankPanelSystemMixin = {};", "function BankPanelSystemMixin:IsActiveBankTypeLocked()", bankSource)
     loadRange("BankAutoSortButtonMixin = CreateFromMixins", "-- end test", bankSource .. "\n-- end test")
     loadRange("BankPanelPurchaseTabButtonMixin = CreateFromMixins", "BankPanelMoneyFrameMixin =", bankSource)
@@ -1685,25 +1765,30 @@ local function checkBank()
     function StaticPopupSpecial_Hide(target) if popup==target then popup=nil end end
     panel.bankType = Enum.BankType.Character -- the default tab selected on load
     local generations = 0
-    hooksecurefunc(panel,"GenerateItemSlotsForSelectedTab",function() generations=generations+1 end)
     panel:SetScript("OnEvent",panel.OnEvent)
     panel:SetScript("OnShow",panel.OnShow)
     panel:SetScript("OnHide",panel.OnHide)
     bank.BankPanel, bank.TabIDToBankType = panel, {Enum.BankType.Character}
     bank:SetSize(480,460)
     panel:SetSize(480,460)
-    panel.maximumTotalSlotsPerPage = tonumber(xml:match('key="maximumTotalSlotsPerPage" value="(%d+)"'))
-    assert(panel.maximumTotalSlotsPerPage == 88)
-    panel.useUniformItemSlotSpacing = true
-    function panel:SetBankType(value) self.bankType = value end
-    function panel:GetActiveBankType() return self.bankType end
     panel.MoneyDisplay = { Refresh = noop }
-    function panel:Reset()
-        self.purchasedBankTabData = C_Bank.FetchPurchasedBankTabData(self.bankType)
-        self.selectedTabID = self.purchasedBankTabData[1] and self.purchasedBankTabData[1].ID
-        self:GenerateItemSlotsForSelectedTab()
+    if paginated then
+        setupPaginatedBank(panel)
+        hooksecurefunc(panel.PaginatedContainerGrid,"SetDataProvider",function() generations=generations+1 end)
+    else
+        hooksecurefunc(panel,"GenerateItemSlotsForSelectedTab",function() generations=generations+1 end)
+        panel.maximumTotalSlotsPerPage = tonumber(bankXML:match('key="maximumTotalSlotsPerPage" value="(%d+)"'))
+        assert(panel.maximumTotalSlotsPerPage == 88)
+        panel.useUniformItemSlotSpacing = true
+        function panel:SetBankType(value) self.bankType = value end
+        function panel:GetActiveBankType() return self.bankType end
+        function panel:Reset()
+            self.purchasedBankTabData = C_Bank.FetchPurchasedBankTabData(self.bankType)
+            self.selectedTabID = self.purchasedBankTabData[1] and self.purchasedBankTabData[1].ID
+            self:GenerateItemSlotsForSelectedTab()
+        end
+        EventRegistry:RegisterCallback("BankPanelMixin.PageInfoChanged",bank.OnPageInfoChanged,bank)
     end
-    EventRegistry:RegisterCallback("BankPanelMixin.PageInfoChanged",bank.OnPageInfoChanged,bank)
     local function pool(parent, template)
         local active, unused = {}, {}
         local p = {}
@@ -1735,8 +1820,10 @@ local function checkBank()
         return p
     end
     panel.itemButtonPool = pool(panel,"CamelotBankItemButtonTemplate")
-    bank.bankPageTabPool = pool(bank,"BankPageTabTemplate")
-    bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
+    if not paginated then
+        bank.bankPageTabPool = pool(bank,"BankPageTabTemplate")
+        bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
+    end
     local free,paid,closed,purchased,partial,canUse = 0,0,0,0,false,true
     local offer, deferClose
     local maxTabs=9
@@ -1755,7 +1842,6 @@ local function checkBank()
         AreAnyBankTypesViewable = function() return true end,
         CanViewBank = function(kind) return bank:IsShown() and kind == 0 end,
         CanUseBank = function(kind) return canUse and C_Bank.CanViewBank(kind) end,
-        ShouldUsePlayerBagsInBank = function() return true end,
         FetchMaxNumBankTabs = function() return maxTabs end,
         FetchPurchasedBankTabIDs = function() return partial and {6} or ids() end,
         FetchNumPurchasedBankTabs = function() return purchased end,
@@ -1784,13 +1870,19 @@ local function checkBank()
             end
         end,
     }
+    if not paginated then C_Bank.ShouldUsePlayerBagsInBank = function() return true end end
     UIParent.height = 900
     bank:SetScript("OnEvent", bank.OnEvent)
     bank:SetScript("OnShow", bank.OnShow)
     bank:SetScript("OnHide", bank.OnHide)
-    BankItemSearchBox:SetParent(bank)
-    BankItemSearchBox:SetPoint("TOPRIGHT",bank,"TOPRIGHT",-56,-33)
-    BankItemSearchBox:SetSize(110,20)
+    BankItemSearchBox:SetParent(paginated and panel or bank)
+    if paginated then
+        BankItemSearchBox:SetPoint("BOTTOMLEFT",panel.PaginatedContainerGrid,"TOPLEFT",60,36)
+        BankItemSearchBox:SetSize(180,20)
+    else
+        BankItemSearchBox:SetPoint("TOPRIGHT",bank,"TOPRIGHT",-56,-33)
+        BankItemSearchBox:SetSize(110,20)
+    end
     BankItemSearchBox:Show()
     local function visit()
         generations=0
@@ -1819,17 +1911,26 @@ local function checkBank()
     end
     local function assertNative(count, pages)
         assert(bank:IsVisible() and panel:IsVisible() and bank:GetParent()==UIParent)
-        assert(BankItemSearchBox:GetParent()==bank and BankItemSearchBox.point[4]==-56 and BankItemSearchBox.width==110)
         assert(not LitePlusBank or not LitePlusBank:IsVisible())
-        for _,event in ipairs({"BAG_UPDATE","ITEM_LOCK_CHANGED","INVENTORY_SEARCH_UPDATE","BANK_TABS_CHANGED","PLAYER_MONEY"}) do
+        for _,event in ipairs({"BAG_UPDATE","INVENTORY_SEARCH_UPDATE","BANK_TABS_CHANGED","PLAYER_MONEY"}) do
             assert(panel:IsEventRegistered(event),event.." belongs to the native grid")
         end
-        assert(panel.itemButtonPool:GetNumActive()==count and bank.bankPageTabPool:GetNumActive()==pages)
-        for socket in bank.itemButtonBagPool:EnumerateActive() do assert(socket:IsVisible()) end
+        if paginated then
+            local grid = panel.PaginatedContainerGrid
+            assert(BankItemSearchBox:GetParent()==panel and BankItemSearchBox.width==180)
+            assert(BankItemSearchBox.point[2]==grid and BankItemSearchBox.point[4]==60 and BankItemSearchBox.point[5]==36)
+            assert(grid:IsEventRegistered("ITEM_LOCK_CHANGED") and panel.itemButtonPool:GetNumActive()==sizes[6])
+        else
+            assert(BankItemSearchBox:GetParent()==bank and BankItemSearchBox.point[4]==-56 and BankItemSearchBox.width==110)
+            assert(panel:IsEventRegistered("ITEM_LOCK_CHANGED"))
+            assert(panel.itemButtonPool:GetNumActive()==count and bank.bankPageTabPool:GetNumActive()==pages)
+            for socket in bank.itemButtonBagPool:EnumerateActive() do assert(socket:IsVisible()) end
+        end
     end
     local function assertUnified()
         assert(bank:IsShown() and not bank:IsVisible() and bank:GetActiveBankType()==Enum.BankType.Character)
         assert(not panel:IsVisible() and not next(panel.events) and generations==0,"no hidden native page or registrations")
+        if paginated then assert(not next(panel.PaginatedContainerGrid.events)) end
         assert(LitePlusBank:IsVisible() and LitePlusBank:GetParent()==UIParent and BankItemSearchBox:GetParent()==LitePlusBank)
     end
     local function bankItem(id, count)
@@ -1842,6 +1943,7 @@ local function checkBank()
     visit()
     assert(free==1 and paid==0 and window:IsShown() and not LitePlusBank, "first free tab stays with Blizzard")
     purchased,sizes[6] = 1,48
+    if paginated then fire("PLAYERBANKSLOTS_CHANGED",1) end
     fire("BANK_TABS_CHANGED",0);tick()
     assertNative(48,1)
     leave()
@@ -1859,7 +1961,14 @@ local function checkBank()
         for i=2,9 do
             local socket=row[i]
             assert(socket:IsVisible()==(i<=limit))
+            if paginated then
+                assert(socket.id==5+i and socket.containerId==-2 and socket.containerSlotId==i)
+                assert(socket:IsPurchased()==(i<=owned))
+                assert(socket.visualState==(i<=owned and data[-2][i] and "Expanded" or "Empty"))
+            end
             if i<=owned then
+                local location=paginated and socket.itemLocation or socket.location
+                assert(location.bag==-2 and location.slot==i)
                 assert(socket.mouseEnabled and not socket.DisabledOverlay:IsShown())
                 assert(not socket.Purchase or not socket.Purchase:IsShown())
             elseif i<=limit then
@@ -2057,6 +2166,10 @@ local function checkBank()
     compareGroups()
     local ore = view.buttons[11][16]
     assert(ore:IsVisible() and ore.point[2]==view.Sections[6].frame)
+    assert(ore:GetBankType()==Enum.BankType.Character)
+    if paginated then
+        assert(ore.containerId==11 and ore.containerSlotId==16 and ore.BagIndicator.texture)
+    end
     assert(view.Sections[6].frame.point[5] > view.Sections[2].frame.point[5])
     assert(ore:GetBankTabID()==11 and ore:GetContainerSlotID()==16)
     print("PASS: native first bank purchase, unified 112 slots across two pages, equipped and empty sockets")
@@ -2086,6 +2199,7 @@ local function checkBank()
     input(view.Sockets[6],"OnEnter")
     assert(ore.BagIndicator:IsShown() and not view.buttons[8][1].BagIndicator:IsShown())
     input(view.Sockets[6],"OnLeave")
+    assert(not ore.BagIndicator:IsShown())
     local mining=view.Sections[6].button
     input(mining,"OnEnter")
     assert(ore.BagIndicator:IsShown() and view.buttons[8][1].BagIndicator:IsShown())
@@ -2158,7 +2272,7 @@ local function checkBank()
             end
             fire("INVENTORY_SEARCH_UPDATE");tick()
             C_Container.GetContainerItemInfo=get
-            assert(searchReads==expectedNative*88+expectedGrid*208)
+            assert(searchReads==expectedNative*panel.itemButtonPool:GetNumActive()+expectedGrid*208)
         end
         checkLocksAndSearch(0,1)
         setting.set(false);tick()
@@ -2166,7 +2280,7 @@ local function checkBank()
         checkUpdates(14,nil,20)
         leave();visit()
         assertNative(88,3)
-        checkUpdates(0,nil,0,88)
+        checkUpdates(0,nil,0,paginated and 0 or 88)
         checkLocksAndSearch(1,0)
         setting.set(true);tick()
         assertNative(88,3)
@@ -2175,7 +2289,7 @@ local function checkBank()
         assert(view.point[4]==90 and view.point[5]==42)
         checkUpdates(14,nil,20)
         BankPanelItemButtonMixin.Refresh=render
-        print("PASS: unified bank skips all 88 hidden slots on bag, lock and search changes, the next visit honors the setting")
+        print("PASS: unified bank skips hidden native slots on bag, lock and search changes, the next visit honors the setting")
     end
 
     do
@@ -2514,6 +2628,10 @@ local function checkBagUpdates()
     loadRange("function ContainerFrameCombinedBagsMixin:OnLoad()", "function ContainerFrameCombinedBagsMixin:OnShow()")
     CreateFramePool, ContainerFrame_UpdatePortraitPosition = noop,noop
     HelpTip={Hide=noop}
+    function CreateTexturePool(_,_,_,template)
+        assert(template=="BagEndDividerTemplate")
+        return {ReleaseAll=noop}
+    end
     ContainerFrameSettingsManager.CheckBagSetup,ContainerFrameSettingsManager.OnBagContainerUpdate=noop,noop
     local nativeItems,questReads,itemReads=0,0,0
     local getInfo,getQuest=C_Container.GetContainerItemInfo,C_Container.GetContainerItemQuestInfo

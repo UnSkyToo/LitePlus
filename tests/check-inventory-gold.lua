@@ -208,11 +208,21 @@ ContainerFrame1, ContainerFrameCombinedBags = bag(),bag()
 local sizes = { [0]=3, [1]=2, [6]=24, [7]=16, [8]=16, [9]=16 }
 local stacks = { [0]=9, [6]=5, [7]=4 }
 local cold, partial, blocked, open = false, false, false, false
+local socketOccupied
 local bankReads, loads, ticker = 0,0
 function GetKeyRingSize() return 1 end
-ItemLocation = { CreateFromEquipmentSlot=function(_,slot) return {equipmentSlotIndex=slot} end }
+ItemLocation = {
+    CreateFromEquipmentSlot=function(_,slot) return {equipmentSlotIndex=slot} end,
+    CreateFromBagAndSlot=function(_,bag,slot) return {bagID=bag,slotIndex=slot} end,
+}
 C_Item = {
-    DoesItemExist = function(loc) return loc.slotIndex==1 and stacks[loc.bagID]~=nil end,
+    DoesItemExist = function(loc)
+        if loc.bagID==Enum.BagIndex.Characterbanktab then
+            assert(loc.slotIndex==4, "the fourth bank container uses socket 4")
+            return socketOccupied
+        end
+        return loc.slotIndex==1 and stacks[loc.bagID]~=nil
+    end,
     GetItemID = function() return 123 end,
     IsItemDataCachedByID = function() return not cold end,
     RequestLoadItemDataByID = function() loads=loads+1 end,
@@ -341,6 +351,26 @@ assert(count(rec.bankTabs)==15 and bankReads==0)
 open=true;fire("BANKFRAME_OPENED");tick()
 assert(count(rec.bankTabs)==3)
 print("PASS: late and shared bank item completions, no extra retries or reads after close")
+do
+    -- Inventory also works without the unified bank or any bank frames.
+    local previous = rec.bankTabs
+    sizes[9],stacks[6],socketOccupied=0,4,false
+    C_Bank.ShouldUsePlayerBagsInBank=function() return false end
+    fire("PLAYERBANKSLOTS_CHANGED",4);tick()
+    assert(rec.bankTabs==previous, "respect an explicit negative bank bag query")
+    C_Bank.ShouldUsePlayerBagsInBank=nil
+    socketOccupied=true
+    pulse()
+    assert(rec.bankTabs==previous, "zero capacity with a bag still equipped must preserve the snapshot")
+    socketOccupied=false
+    pulse()
+    assert(count(rec.bankTabs)==5 and not next(rec.bankTabs[9]) and ticker.cancelled)
+    C_Bank.ShouldUsePlayerBagsInBank=function() return true end
+    stacks[6]=2
+    fire("PLAYERBANKSLOTS_CHANGED",4);tick()
+    assert(count(rec.bankTabs)==3 and not next(rec.bankTabs[9]))
+    print("PASS: purchased empty bank sockets and loading bags with and without the 1.60.1 query")
+end
 do
     local refresh = ItemRefTooltip.RefreshDataNextUpdate
     ItemRefTooltip.RefreshDataNextUpdate = function() error("simulated tooltip fault") end

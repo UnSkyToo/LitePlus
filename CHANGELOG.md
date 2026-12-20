@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Updated the unified bank and character inventory for Forever 1.60.2. The bank still works with the 1.60.1 layout.
 - Switching auction house tabs keeps your **Gear Finder** page and lets the current comparison finish once. Gear Finder waits for equipped bag capacity before recommending upgrades.
 
 ## 0.6.0
