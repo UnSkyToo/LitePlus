@@ -41,9 +41,11 @@ C_Secrets = { ShouldAurasBeSecret = function() return restricted end }
 C_SpellActivationOverlay = { IsSpellOverlayed = function(id) assert(id ~= secret); return native[id] or false end }
 C_SpellBook = { IsSpellKnown = function(id) return known[id] or false end }
 local names = { [5144] = 5143, [1240047] = 1312002, [12505] = 11366, [7887] = 7384 }
+local nameReads = 0
 C_Spell = {
     GetSpellName = function(id)
         assert(type(id) == "number")
+        nameReads = nameReads + 1
         return GetLocale() .. (names[id] or id)
     end,
     GetSpellIDForSpellIdentifier = function(name)
@@ -318,7 +320,9 @@ local function applySlot(self, slot)
     end
     secure = false
 end
+local targetUpdates = 0
 function methods:UpdateAllAuras()
+    if self.unit == "target" then targetUpdates = targetUpdates + 1 end
     for _, slot in pairs(self.slots) do applySlot(self, slot) end
 end
 local function sync()
@@ -799,6 +803,10 @@ local function previewOrderReplay()
     local updates = demoBinding.updates
     clock.advance(1)
     assert(demoBinding.updates == updates, "queued refresh rebound the running preview")
+    buttons[1].x = 150
+    fire("SPELL_UPDATE_ICON", 133)
+    clock.advance(0)
+    assert(count(nil, 150) == 1 and demoBinding.updates == updates, "moving a button rebound the countdown")
 
     -- Native events must still be recorded while the example is on top.
     aura(400670, 1)
@@ -816,6 +824,17 @@ local function previewOrderReplay()
     clock.advance(3)
     assert(not demoBinding.enabled and count(449489) == 1, "restore the live one-charge effect")
     aura(400670, nil)
+    local center = centerContainer(400670):GetParent()
+    restricted = true
+    alerts.SetOption("scale", 75)
+    alerts.SetOption("textTimer", false)
+    assert(center.scale == 1)
+    restricted = false
+    fire("ACTIONBAR_PAGE_CHANGED")
+    fire("ADDON_RESTRICTION_STATE_CHANGED")
+    clock.advance(0)
+    local slot = centerContainer(400670).slots.proc.auraFrame
+    assert(center.scale == 0.75 and not slot.durationText and not slot.timer, "lost deferred overlay settings")
     stop(alerts)
 end
 previewOrderReplay()
@@ -847,7 +866,11 @@ assert(count(449489) == 0 and count(450930) == 0, "ambiguous native trigger")
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 1240047)
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5144)
 assert(count(449486) == 2 and count(nil, 200) == 0 and count(nil, 400) == 1)
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
+assert(count(449486) == 2 and count() == 0)
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5144)
+assert(count(nil, 200) == 1 and count(nil, 400) == 0, "native glows must stay independent across ranks")
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5143)
 assert(count(449486) == 0 and count() == 0)
 alerts.Preview()
 local allocated = #mock.frames
@@ -986,11 +1009,25 @@ SlashCmdList.LITEPLUSPROC("")
 stop(alerts)
 
 alerts = start("MAGE", { 1312002, 1240047 })
+alerts.SetOption("buttons", false)
+targetUpdates = 0
+fire("PLAYER_TARGET_CHANGED")
+assert(targetUpdates == 1, "only the center alert should refresh")
+alerts.SetOption("buttons", true)
+alerts.SetOption("overlays", false)
+targetUpdates = 0
+fire("PLAYER_TARGET_CHANGED")
+assert(targetUpdates == 2, "only the two Ice Lance buttons should refresh")
+alerts.SetOption("overlays", true)
 actions[2] = { "macro", 1240047, "spell" }
 fire("UPDATE_MACROS")
 clock.advance()
 combat, restricted = true, true
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 1240047)
+assert(count() == 0, "an Ice Lance glow alone cannot trigger another rank")
 aura(865, 0, "target")
+assert(count(nil, 100) == 1 and count(nil, 200) == 0)
+fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 1240047)
 local first, second = checkLance(100, 1), checkLance(200, 1)
 assert(first ~= second)
 aura(400670, 1)
@@ -1133,8 +1170,9 @@ fire("SPELL_UPDATE_USABLE")
 assert(count() == 0)
 stop(alerts)
 
-alerts = start("MAGE", { 5143 }, { spellAlerts = { buttons = false, overlays = false } })
-assert(#containers == 0)
+nameReads = 0
+alerts = start("MAGE", { 5144 }, { spellAlerts = { buttons = false, overlays = false } })
+assert(#containers == 0 and nameReads == 0, "disabled alerts should not build the spell index")
 combat, restricted = true, true
 alerts.SetOption("buttons", true)
 assert(#containers == 0)

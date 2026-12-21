@@ -2,6 +2,7 @@ local _, ns = ...
 local alerts, L = ns.SpellAlerts, ns.L
 local events = CreateFrame("Frame")
 local db, rules, useAuras, pending, preview, tracing
+local overlaySettingsPending = true
 local nativeOverlays, byAura, reactive = {}, {}, {}
 local overlayShow, overlayHide = "SPELL_ACTIVATION_OVERLAY_SHOW", "SPELL_ACTIVATION_OVERLAY_HIDE"
 local glowShow, glowHide = "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", "SPELL_ACTIVATION_OVERLAY_GLOW_HIDE"
@@ -61,13 +62,13 @@ end
 
 local function draw(rule)
     local hasOverlay, native = overlayState(rule)
-    local active = rule.usable or hasOverlay or next(rule.glows)
+    -- Ice Lance's native glow suppresses that spell ID but cannot identify either trigger.
+    local glow = not rule.targetGlow and next(rule.glows)
+    local active = rule.usable or hasOverlay or glow
         or (rule.targetGlow and overlayState(rule.targetGlow))
     if rule.center then
         local sample = preview and rule == rules[1]
-        -- A native glow can supply a missing center alert only when the
-        -- action identifies one effect. Ice Lance, for example, cannot.
-        local glowOnly = next(rule.glows) and not hasOverlay and not rule.stacks
+        local glowOnly = glow and not hasOverlay and not rule.stacks
         local eventOnly = hasOverlay and not rule.stacks and not rule.split
         alerts.ShowView(rule.center, db.overlays and (sample or (not preview and not native)),
             sample or rule.usable or glowOnly or eventOnly, sample)
@@ -75,7 +76,7 @@ local function draw(rule)
     for _, view in ipairs(rule.buttons) do
         -- An overlay event doesn't carry a stack count. A threshold must
         -- remain under the control of the managed application bar.
-        alerts.ShowView(view, db.buttons and view.spellID and not view.native,
+        alerts.ShowView(view, db.buttons and view.spellID and not rule.glows[view.spellID],
             preview or (active and not rule.stacks))
     end
 end
@@ -100,10 +101,12 @@ local function updateTarget()
                 draw(rule)
                 if rule.buttonOwner then draw(rule.buttonOwner) end
             end
-            if rule.center and rule.center.container then rule.center.container:UpdateAllAuras() end
-            for _, view in ipairs((rule.buttonOwner or rule).buttons) do
-                local target = view.targetContainer or view.container
-                if target then target:UpdateAllAuras() end
+            if db.overlays and rule.center and rule.center.container then rule.center.container:UpdateAllAuras() end
+            if db.buttons then
+                for _, view in ipairs((rule.buttonOwner or rule).buttons) do
+                    local target = view.targetContainer or view.container
+                    if view.spellID and target then target:UpdateAllAuras() end
+                end
             end
         end
     end
@@ -117,6 +120,7 @@ local function prepareOverlays()
         view.root:SetAlpha(db.opacity / 100)
         alerts.SetCountdown(view, db.visualTimer, db.textTimer)
     end
+    overlaySettingsPending = false
 end
 
 local function releaseCountdowns()
@@ -137,7 +141,7 @@ local function prepare()
             and AuraContainerSortDirection ~= nil
         if not useAuras then print(L.PROC_NO_AURAS) end
     end
-    if db.overlays then prepareOverlays() end
+    if db.overlays and overlaySettingsPending then prepareOverlays() end
 end
 
 local function refresh()
@@ -161,10 +165,7 @@ local function refresh()
         end
         for _, view in ipairs(rule.buttons) do
             local id = view.spellID
-            view.native = id and alerts.NativeGlow(id)
-            if id and not rule.targetGlow then
-                rule.glows[id] = view.native or nil
-            end
+            if id then rule.glows[id] = alerts.NativeGlow(id) or nil end
         end
         draw(rule)
     end
@@ -196,7 +197,7 @@ function alerts.Preview()
     endPreview()
     -- Restrictions may have lifted before the queued layout pass runs.
     local first = rules[1]
-    if pending or (db.overlays and first and not first.center) then
+    if pending or (db.overlays and overlaySettingsPending) then
         if pending then pending:Cancel() end
         refresh()
     end
@@ -232,10 +233,7 @@ local function activation(event, id)
         if not id then return end
         local rule = alerts.ButtonRule(id)
         if not rule then return end
-        if not rule.targetGlow then rule.glows[id] = event == glowShow or nil end
-        for _, view in ipairs(rule.buttons) do
-            if view.spellID == id then view.native = event == glowShow end
-        end
+        rule.glows[id] = event == glowShow or nil
         draw(rule)
     elseif event == overlayHide and not id then
         wipe(nativeOverlays)
@@ -276,6 +274,7 @@ end)
 
 local function configure()
     if not rules then return end
+    local watchingSpells = events:IsEventRegistered("SPELLS_CHANGED")
     events:UnregisterAllEvents()
     for _, name in ipairs(barCallbacks) do EventRegistry:UnregisterCallback(name, events) end
     if pending then pending:Cancel(); pending = nil end
@@ -295,6 +294,7 @@ local function configure()
         end
         return
     end
+    if not watchingSpells then alerts.IndexSpells(rules) end
     for _, event in ipairs({ overlayShow, overlayHide, glowShow, glowHide, "PLAYER_ENTERING_WORLD",
         "SPELLS_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "ADDON_RESTRICTION_STATE_CHANGED",
         "PLAYER_TARGET_CHANGED" }) do events:RegisterEvent(event) end
@@ -321,6 +321,7 @@ function alerts.SetOption(key, value)
     if db[key] == value then return end
     if key == "overlays" then endPreview() end
     db[key] = value
+    if key ~= "buttons" then overlaySettingsPending = true end
     if key == "overlays" or key == "buttons" then
         configure()
     elseif rules and useAuras ~= nil and db.overlays and canPrepare() then
@@ -362,7 +363,6 @@ function alerts.Initialize(saved)
             end
             for _, id in ipairs(rule.auras or rule.spells) do byAura[id] = rule end
         end
-        alerts.IndexSpells(rules)
         configure()
     end)
 end

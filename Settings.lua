@@ -198,6 +198,11 @@ local function priceAction(layout, checkbox, name, caption, open, disabled, hint
     return row
 end
 
+local function moduleSetting(category, key, label, module)
+    return Settings.RegisterProxySetting(category, key, Settings.VarType.Boolean, label,
+        module.defaultEnabled, module.IsEnabled, module.SetEnabled)
+end
+
 local function registerHome(category, layout)
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.QUICK_OPEN))
     action(layout, L.PORTABLE_LIST .. "  /lpshop", L.CRAFT_PLAN_VIEW,
@@ -209,16 +214,13 @@ local function registerHome(category, layout)
     note(layout, L.PRICES_REQUIRED, pricesOff)
 
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.GENERAL_SETTINGS))
-    local minimap = ns.MinimapButton
-    local showButton = Settings.RegisterProxySetting(category, "LitePlus_ShowMinimapButton", Settings.VarType.Boolean,
-        L.SHOW_MINIMAP_BUTTON, minimap.defaultEnabled, minimap.IsEnabled, minimap.SetEnabled)
+    local showButton = moduleSetting(category, "LitePlus_ShowMinimapButton", L.SHOW_MINIMAP_BUTTON, ns.MinimapButton)
     Settings.CreateCheckbox(category, showButton, L.MINIMAP_BUTTON_HINT .. "\n" .. L.MINIMAP_DRAG_HINT)
     note(layout, L.HOME_HINT)
 end
 
 local function registerAuctions(category, layout)
-    local auctionPrices = Settings.RegisterProxySetting(category, "LitePlus_AuctionPrices", Settings.VarType.Boolean,
-        L.AUCTION_PRICES, auctions.defaultEnabled, auctions.IsEnabled, auctions.SetEnabled)
+    local auctionPrices = moduleSetting(category, "LitePlus_AuctionPrices", L.AUCTION_PRICES, auctions)
     local parent = Settings.CreateCheckbox(category, auctionPrices, L.AUCTION_PRICES_HINT)
     parent:AddSearchTags(L.ITEM_TOOLTIPS, L.AUCTION_HELPER)
     note(layout, L.PRICES_SCOPE)
@@ -272,9 +274,7 @@ local function registerShopping(category, layout, parent)
 end
 
 local function registerGear(category, layout, parent)
-    local tips = ns.ItemTips
-    local itemTips = Settings.RegisterProxySetting(category, "LitePlus_ItemTips", Settings.VarType.Boolean,
-        L.ITEM_TIPS, tips.defaultEnabled, tips.IsEnabled, tips.SetEnabled)
+    local itemTips = moduleSetting(category, "LitePlus_ItemTips", L.ITEM_TIPS, ns.ItemTips)
     Settings.CreateCheckbox(category, itemTips, L.ITEM_TIPS_HINT):AddSearchTags(L.ITEM_TOOLTIPS)
 
     local finder = Settings.RegisterProxySetting(category, "LitePlus_GearFinder", Settings.VarType.Boolean,
@@ -289,21 +289,16 @@ local function registerGear(category, layout, parent)
 end
 
 local function registerBags(category, layout)
-    local backpack = ns.Backpack
-    local preview = Settings.RegisterProxySetting(category, "LitePlus_BackpackPreview", Settings.VarType.Boolean,
-        L.BACKPACK_PREVIEW, backpack.defaultEnabled, backpack.IsEnabled, backpack.SetEnabled)
+    local preview = moduleSetting(category, "LitePlus_BackpackPreview", L.BACKPACK_PREVIEW, ns.Backpack)
     local row = Settings.CreateCheckbox(category, preview, L.BACKPACK_PREVIEW_HINT)
     row:AddSearchTags("/lpbags")
     backpackAction(layout, row)
 
-    local bank = ns.Bank
-    local unifiedBank = Settings.RegisterProxySetting(category, "LitePlus_UnifiedBank", Settings.VarType.Boolean,
-        L.UNIFIED_BANK, bank.defaultEnabled, bank.IsEnabled, bank.SetEnabled)
+    local unifiedBank = moduleSetting(category, "LitePlus_UnifiedBank", L.UNIFIED_BANK, ns.Bank)
     Settings.CreateCheckbox(category, unifiedBank, L.UNIFIED_BANK_HINT)
 
     local bags = ns.MovableBags
-    local toggle = Settings.RegisterProxySetting(category, "LitePlus_MovableBags", Settings.VarType.Boolean,
-        L.MOVE_BAGS, bags.defaultEnabled, bags.IsEnabled, bags.SetEnabled)
+    local toggle = moduleSetting(category, "LitePlus_MovableBags", L.MOVE_BAGS, bags)
     layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(toggle, L.RESET_POSITIONS,
         bags.ResetPositions, nil, false, L.MOVE_BAGS_TOOLTIP .. "\n" .. L.BAG_POSITIONS_HINT))
     note(layout, L.BAG_POSITIONS_HINT)
@@ -311,8 +306,7 @@ end
 
 local function registerInventory(category, layout)
     local inventory = ns.Inventory
-    local tracking = Settings.RegisterProxySetting(category, "LitePlus_Inventory", Settings.VarType.Boolean,
-        L.TRACK_INVENTORY, inventory.defaultEnabled, inventory.IsEnabled, inventory.SetEnabled)
+    local tracking = moduleSetting(category, "LitePlus_Inventory", L.TRACK_INVENTORY, inventory)
     Settings.CreateCheckbox(category, tracking, L.TRACK_INVENTORY_TOOLTIP):AddSearchTags(L.ITEM_TOOLTIPS, unpack(L.INVENTORY_SEARCH_TAGS))
     local characters = Settings.CreateElementInitializer("LitePlusCharacterListTemplate", { name = L.CHARACTER_RECORDS })
     function characters:GetExtent()
@@ -324,21 +318,16 @@ end
 
 local function registerLeveling(category, layout)
     local zones = ns.LevelingWindow
-    local showZones = Settings.RegisterProxySetting(category, "LitePlus_LevelingZones", Settings.VarType.Boolean,
-        L.SHOW_LEVELING_ZONES, zones.defaultEnabled, zones.IsEnabled, zones.SetEnabled)
+    local showZones = moduleSetting(category, "LitePlus_LevelingZones", L.SHOW_LEVELING_ZONES, zones)
     local row = CreateSettingsCheckboxWithButtonInitializer(showZones, L.OPEN_ZONES,
         openWindow(zones.Open, zonesDisabled), nil, true, L.ZONE_BUTTON_HINT)
     row:AddSearchTags(unpack(L.ZONE_SEARCH_TAGS))
     layout:AddInitializer(row)
 
-    local pins = ns.QuestPins
-    local showPins = Settings.RegisterProxySetting(category, "LitePlus_QuestPins", Settings.VarType.Boolean,
-        L.SHOW_QUEST_PINS, pins.defaultEnabled, pins.IsEnabled, pins.SetEnabled)
+    local showPins = moduleSetting(category, "LitePlus_QuestPins", L.SHOW_QUEST_PINS, ns.QuestPins)
     Settings.CreateCheckbox(category, showPins, L.QUEST_PINS_HINT)
 
-    local dots = ns.QuestDots
-    local showDots = Settings.RegisterProxySetting(category, "LitePlus_QuestDots", Settings.VarType.Boolean,
-        L.SHOW_QUEST_DOTS, dots.defaultEnabled, dots.IsEnabled, dots.SetEnabled)
+    local showDots = moduleSetting(category, "LitePlus_QuestDots", L.SHOW_QUEST_DOTS, ns.QuestDots)
     Settings.CreateCheckbox(category, showDots, L.QUEST_DOTS_HINT)
 end
 
