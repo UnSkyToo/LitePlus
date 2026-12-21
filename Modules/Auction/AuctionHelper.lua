@@ -176,10 +176,6 @@ function helper.Search(name, hint, offer)
     return true
 end
 
-local function refreshVendor(statusOnly)
-    ns.VendorFinder.Refresh(scanning, statusOnly)
-end
-
 -- Keep the selected page when a native search hides the helper.
 local function initPages()
     pages = {}
@@ -189,7 +185,6 @@ local function initPages()
     add(ns.GearFinder, L.FINDER_TITLE, prices.GetGearFinder)
     add(ns.ShoppingFinder, L.SHOP_TITLE, prices.GetShoppingList)
     add(ns.BagValuation, L.VALUATION_TITLE, prices.GetBagValuation)
-    if prices.HasVendorFinder() then add(ns.VendorFinder, L.VENDOR_TITLE, prices.GetVendorFinder) end
 end
 
 local function firstEnabled()
@@ -200,7 +195,6 @@ end
 
 local function hidePage()
     if not shown then return end
-    if shown.view == ns.VendorFinder then ns.AuctionVendor.Stop() end
     shown.view.Hide()
     shown = nil
 end
@@ -208,7 +202,7 @@ end
 function helper.RefreshPage(changed)
     if not active or not shown or InCombatLockdown() then return end
     local view = shown.view
-    if view ~= ns.GearFinder and view ~= ns.VendorFinder then view.Refresh(scanning, changed) end
+    if view ~= ns.GearFinder then view.Refresh(scanning, changed) end
 end
 
 local function showPage()
@@ -247,11 +241,6 @@ local function showPage()
         if shown.view == ns.GearFinder then
             local snapshot = prices.GetGearSnapshot()
             stampTime = snapshot and snapshot.time
-        elseif shown.view == ns.VendorFinder then
-            local snapshot = prices.GetVendorSnapshot()
-            stampTime = snapshot and snapshot.time
-            refreshVendor()
-            ns.AuctionVendor.Load(snapshot, refreshVendor)
         else
             stampLabel = L.AUCTION_SCAN_LAST
             stampTime = ns.AuctionMarket.GetLastScan()

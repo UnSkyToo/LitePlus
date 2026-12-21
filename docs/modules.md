@@ -19,7 +19,7 @@
 | 背包估值 | `BagValuationData` 读取可拍卖物品，按槽位顺序分配预留量并计算剩余价值。`BagValuation` 管理筛选、编辑和页面刷新。 |
 | 装备查找 | `AuctionGear` 评估候选装备，`GearFinder` 管理列表和跨页复用。`AuctionHelper` 管理页面切换及跳转到购买页。 |
 
-`AuctionVendor.lua` 和 `VendorFinder.lua` 保留专项回放，当前未列入 TOC。
+`ItemTips` 和 `BagValuationData` 通过 `AuctionPrices.IsVendorRejected` 查询[商人拒收名单](../Data/VendorRejections.lua)，也会检查背包格的 `hasNoValue` 标记。
 
 ## 背包、银行与物品提示
 

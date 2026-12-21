@@ -83,16 +83,6 @@ C_Item = {
         return info.name, link, 1, 1, 1, nil, nil, 20, nil, nil, info.vendor, 7, 0, info.binding or 0
     end,
 }
-C_TooltipInfo = {
-    GetHyperlink = function(link)
-        local id = C_Item.GetItemInfoInstant(link)
-        local info = metadata[link] or metadata[id]
-        if not info then return end
-        return {type=Enum.TooltipDataType.Item, id=id, lines={
-            {type=Enum.TooltipDataLineType.SellPrice, price=info.vendor},
-        }}
-    end,
-}
 local tooltipData, tooltipInfo, rows, shift, cachedCallback
 GameTooltip = {
     IsOwned = function() return false end, IsForbidden = function() return false end,
@@ -116,20 +106,10 @@ ns.AuctionHelper.Refresh = ns.AuctionHelper.RefreshScanButton
 ns.AuctionHelper.CreateScanButton(AuctionHouseFrame)
 local saved = {}
 ns.AuctionPrices.Initialize(saved)
-do
-    local toc = assert(io.open("LitePlus.toc", "r"))
-    for path in toc:lines() do
-        assert(not path:find("AuctionVendor.lua",1,true) and not path:find("VendorFinder.lua",1,true),
-            "Vendor Deals must stay out of the player load list")
-    end
-    toc:close()
-    assert(not ns.AuctionPrices.HasVendorFinder() and saved.auctionPrices.vendorFinder==nil)
-    saved.auctionPrices.vendorFinder = true
-    ns.AuctionPrices.Initialize(saved)
-    ns.AuctionPrices.SetVendorFinder(false)
-    assert(saved.auctionPrices.vendorFinder==true and not ns.AuctionPrices.GetVendorFinder(),
-        "old opt-ins stay saved but cannot enable vendor scans")
-end
+assert(saved.auctionPrices.vendorFinder == nil, "a fresh install must not create the retired option")
+saved.auctionPrices.vendorFinder = true
+ns.AuctionPrices.Initialize(saved)
+assert(saved.auctionPrices.vendorFinder == true, "preserve the old opt-in")
 local function open() AuctionHouseFrame:Show(); fire("AUCTION_HOUSE_SHOW") end
 local function close() fire("AUCTION_HOUSE_CLOSED"); AuctionHouseFrame:Hide() end
 local function auction(id, name, count, buyout, ready)
@@ -838,8 +818,7 @@ do
     itemClasses[5530],metadata[5530],metadata["item:5530"] = 15,powder,powder
     replicate = {auction(5530,powder.name,20,1600)}
     start(); fire("REPLICATE_ITEM_LIST_UPDATE")
-    assert(not ns.AuctionPrices.GetVendorSnapshot() and price(5530,powder.name).price==80,
-        "the suspended feature collects no offers and leaves regular quotes available")
+    assert(price(5530,powder.name).price==80, "a merchant refusal must not suppress the auction quote")
     for _, held in ipairs({false,true}) do
         shift=held
         for _, bag in ipairs({true,false}) do
@@ -910,38 +889,6 @@ do
     assert(noSellLine(8068,true) and not noSellLine(8068), "a bag flag is local to its slot")
     C_Container.GetContainerItemInfo=getBag
     realPrint("PASS: vendor rejection IDs, same-name items, zero prices and Shift auction estimates")
-end
-do
-    -- The following vendor checks explicitly load dormant code outside the TOC.
-    assert(loadfile("Modules/Auction/AuctionVendor.lua"))("LitePlus", ns)
-    local vendor, book, calls = ns.AuctionVendor, {}, 0
-    local original = C_TooltipInfo.GetHyperlink
-    local function sell(price, maxPrice)
-        return {type=Enum.TooltipDataLineType.SellPrice, price=price, maxPrice=maxPrice}
-    end
-    local lines = {
-        [521001]={sell(125)}, [521002]={}, [521003]={sell(100)}, [521004]={sell(125,150)},
-        [521005]={sell(secret)}, [521006]={sell(125,secret)}, [521007]={sell(0)},
-    }
-    C_TooltipInfo.GetHyperlink=function(link)
-        local id=C_Item.GetItemInfoInstant(link)
-        calls=calls+1
-        if lines[id] then return {type=Enum.TooltipDataType.Item,id=id,lines=lines[id]} end
-    end
-    for id=521001,521008 do
-        metadata[id]={name="Candidate "..id,vendor=125}
-        vendor.Add(book,id,20,1600)
-        vendor.Add(book,id,20,2000)
-    end
-    metadata[521009]={name="No profit",vendor=125}
-    vendor.Add(book,521009,20,2500)
-    vendor.Add(book,5530,20,1600)
-    local snap=vendor.Finish(book,{stamp=time(),skipped=0})
-    C_TooltipInfo.GetHyperlink=original
-    assert(calls==8 and snap.partial and #snap.rows==1 and snap.rows[1].id==521001,
-        "only check profitable candidates once and require an unambiguous matching sell line")
-    assert(snap.rows[1].count==40 and snap.rows[1].profit==1400)
-    realPrint("PASS: native vendor price confirmation, absent, conflicting, ranged and restricted prices")
 end
 shift = false; show("item:2:bear")
 assert(rows[3][2] == "700c", "tooltip exact suffix lookup")
@@ -1211,6 +1158,10 @@ end
 ns.ItemTips.SetEnabled(false)
 show("item:1", false, false, 20)
 assert(rows[1][1] == "Native vendor range" and not findRow("Vendor"), "native vendor price ranges must not be replaced with a single static value")
+assert(not show("item:1", false, false, secret) and not findRow("Vendor"), "leave a restricted price range intact")
+metadata["item:1"].vendor = secret
+assert(not show("item:1") and rows[1][1] == "Native vendor" and not findRow("Vendor"), "leave a restricted sell price intact")
+metadata["item:1"].vendor = 5
 local instantBeforeCoverage = C_Item.GetItemInfoInstant
 C_Item.GetItemInfoInstant = function(link)
     local id = type(link) == "number" and link or tonumber(link:match("item:(%d+)"))
@@ -1281,7 +1232,6 @@ do
     assert(rows[findRow("Auction")][2] == "900c", "the tooltip must use the bonus link's localized name")
 
     -- A detail search can return a plain key even for a specific variant.
-    local vendorSnapshot = ns.AuctionPrices.GetVendorSnapshot()
     local slow = "item:8178:delayed"
     for _, mixed in ipairs({false,true}) do
         local old = price(id,strength)
@@ -1305,7 +1255,7 @@ do
         show(bonus)
         assert(rows[findRow("Auction")][2]=="400c" and price(id,strength).updated==stamp,
             "a delayed search link must contribute to the original variant minimum")
-        assert(ns.AuctionPrices.GetGearSnapshot()==snapshot and ns.AuctionPrices.GetVendorSnapshot()==vendorSnapshot)
+        assert(ns.AuctionPrices.GetGearSnapshot()==snapshot)
     end
 
     -- A newer response in the same second keeps priority over an older link.
@@ -1332,8 +1282,7 @@ do
     show(bonus)
     assert(rows[findRow("Auction")][2] == "400c" and price(id,strength).price == 400
         and price(id,eagle).price == 450, "use the full name from either side and the minimum for each variant")
-    assert(ns.AuctionPrices.GetGearSnapshot()==snapshot and ns.AuctionPrices.GetVendorSnapshot()==vendorSnapshot,
-        "search prices must not change either full-scan list")
+    assert(ns.AuctionPrices.GetGearSnapshot()==snapshot, "search prices must not change the Gear Finder list")
 
     itemResults[id] = {
         {itemKey=eagleKey, itemLink=bonus, quantity=1, buyoutAmount=100},
@@ -2015,7 +1964,7 @@ do
     realPrint("PASS: tooltip errors cannot interrupt batch writes or leave scan timeouts active")
 end
 
--- Exercise the shipped helper first, then the suspended two-page layout.
+-- Exercise the helper with Gear Finder alone, then with Shopping List too.
 -- The scoring replay covers the gear view itself, so just track its host here.
 do
     close()
@@ -2090,7 +2039,8 @@ do
     native:SetDisplayMode(modes.Buy)
     do
         loadAddon(ns, "AuctionHelper")
-        prices.Initialize({auctionPrices={vendorFinder=true}})
+        local data = {auctionPrices={vendorFinder=true}}
+        prices.Initialize(data)
         open()
         local tab, button, panel = LitePlusAuctionHelperTab, LitePlusAuctionScanButton, native.LitePlusAuctionHelper
         assert(#controls==0 and not button.shown and button.parent==panel and button.point=="TOPRIGHT")
@@ -2181,19 +2131,27 @@ do
         native:SetDisplayMode(modes.Buy)
         assert(not button.shown and ns.AuctionScanner.IsActive())
         replicate={auction(1,"Ore",2,80)}
+        local getInfo = C_Item.GetItemInfo
+        C_Item.GetItemInfo = function() error("an old opt-in must not trigger sell price lookups for materials") end
         fire("REPLICATE_ITEM_LIST_UPDATE")
+        C_Item.GetItemInfo = getInfo
         assert(not prices.GetGearSnapshot() and price(1,"Ore").price==40)
         close()
         prices.SetEnabled(false)
+        assert(data.auctionPrices.vendorFinder == true)
         realPrint("PASS: single Gear Finder heading, in-page scan button, timestamp and independent settings")
     end
 
-    loadAddon(ns, "AuctionHelper")
-    assert(loadfile("Modules/Auction/VendorFinder.lua"))("LitePlus", ns)
-    local data = {auctionPrices={gearFinder=false}}
+    loadAddon(ns, "AuctionHelper", "ShoppingList", "ShoppingFinder")
+    function UnitGUID() return "Player-1" end
+    C_Item.GetItemIconByID = noop
+    local data = {auctionPrices={gearFinder=false, vendorFinder=false}}
+    local list, market = ns.ShoppingList, ns.AuctionMarket
+    list.Initialize(data)
+    list.ReadBags = function() return {} end
     prices.Initialize(data)
     local settings = data.auctionPrices
-    assert(settings.vendorFinder and not settings.gearFinder and not prices.GetVendorSnapshot())
+    assert(prices.GetShoppingList() and not prices.GetGearFinder())
     open()
     local tab, button = LitePlusAuctionHelperTab, LitePlusAuctionScanButton
     assert(tab.shown and not button.shown and #native.Tabs==3 and tab.anchor==AuctionatorAHTabsContainer.Tabs[2])
@@ -2202,19 +2160,19 @@ do
     assert(replicateCalls==calls)
     tab.scripts.OnClick()
     assert(button.shown and tab.selected and controls[2].selected and not controls[1].shown)
-    local view = LitePlusVendorFinder
-    assert(view.shown and view.empty.text==ns.L.FINDER_FIRST)
+    local view = LitePlusShoppingFinder
+    assert(view.shown and view.empty.shown and view.empty.text==ns.L.SHOP_EMPTY)
     prices.SetGearFinder(true)
     ns.AuctionHelper.ToggleGear()
     assert(gearParent and controls[1].selected and not view.shown)
+    local ore, cold, invalid, ring = 321001, 321002, 321003, 321004
+    for _, id in ipairs({ore,cold,invalid}) do itemClasses[id]=7 end
+    names[ore], names[invalid], names[ring] = "Ore", "Other", "Ring"
+    assert(list.SetKeep(ore,100) and list.SetKeep(cold,9) and list.SetKeep(invalid,1) and list.SetKeep(ring,1))
     button.scripts.OnClick()
     assert(replicateCalls==calls+1)
     native:SetDisplayMode(modes.ItemSell)
     assert(not button.shown and not tab.selected and not gearParent and ns.AuctionScanner.IsActive())
-    local ore, cold, invalid, ring = 321001, 321002, 321003, 321004
-    for _, id in ipairs({ore,cold,invalid}) do itemClasses[id]=7 end
-    metadata[ore]={name="Ore",vendor=10}
-    metadata[invalid]={name="No value",vendor=0}
     local own = auction(ore,"Ore",100,1)
     own[14],own[15]="Seller","Seller-TestRealm"
     local uncommon = auction(ring,nil,1,10,false)
@@ -2222,45 +2180,44 @@ do
         auction(ore,nil,20,120),auction(ore,"Ore",25,200),auction(ore,"Ore",25,200),auction(ore,"Ore",30,270),
         auction(ore,"Ore",60,600),auction(ore,"Ore",100,1100),auction(ore,"Ore",1,0),own,
         auction(cold,nil,3,2),auction(cold,nil,6,4),auction(cold,nil,1,1),
-        auction(invalid,"No value",1,1),uncommon,
+        auction(invalid,"Other",1,1),uncommon,
     }
-    C_Item.IsItemDataCachedByID = function(id) return id~=cold or metadata[cold]~=nil end
+    C_Item.IsItemDataCachedByID = function(id) return id~=cold or names[cold]~=nil end
     fire("REPLICATE_ITEM_LIST_UPDATE")
-    assert(ns.AuctionScanner.IsActive() and not prices.GetVendorSnapshot())
+    assert(ns.AuctionScanner.IsActive() and not prices.GetGearSnapshot() and not market.Cost(ore,1))
     local variant = "Ring of the Wolf"
     uncommon[1],uncommon[18],uncommon.link=variant,true,"item:321004:wolf"
-    metadata[uncommon.link]={name=variant,vendor=50}
     names[uncommon.link]=variant
     fire("ITEM_DATA_LOAD_RESULT",ring,true)
     advance(0.1)
-    local snap=assert(prices.GetVendorSnapshot())
-    assert(not ns.AuctionScanner.IsActive() and #snap.rows==2 and snap.pending==1 and not snap.partial)
-    local row=snap.rows[1]
-    assert(row.name=="Ore" and row.count==100 and row.cost==790 and row.profit==210 and #row.tiers==3)
-    assert(row.tiers[1].price==6 and row.tiers[2].count==50 and row.tiers[2].cost==400 and row.tiers[3].profit==30)
-    assert(snap.rows[2].link==uncommon.link and snap.rows[2].count==1 and snap.rows[2].profit==40,
-        "rereading an incomplete gear variant must count the listing only once")
+    local snap=assert(prices.GetGearSnapshot())
+    assert(not ns.AuctionScanner.IsActive() and #snap.rows==1 and not snap.partial and snap.rows[1].link==uncommon.link)
+    local total, count, _, tiers = market.Cost(ore,100)
+    assert(total==790 and count==100 and #tiers==5 and tiers[1].price==6 and tiers[2].count==50)
+    local _, available = market.Cost(ring,2)
+    assert(available==1 and market.Cost(ring,1)==10, "rereading an incomplete variant must count the listing only once")
     assert(not requests[cold] and price(ore,"Ore").price==0.01 and not settings.markets[snap.market].prices[tostring(ore)].tiers)
     tab.scripts.OnClick()
     assert(button.shown and not button.enabled and gearParent and not view.shown)
     controls[2].scripts.OnClick()
-    advance(0.1)
-    assert(view.shown and not gearParent and requests[cold]==1 and view.rows[1].offer==row)
+    assert(view.shown and not gearParent and requests[cold]==1 and view.rows[1].entry.id==ore)
+    assert(view.edit.next.enabled and view.edit.tiers[1].text=="6c × 20")
+    view.edit.next.scripts.OnClick()
+    assert(view.edit.prev.enabled and view.edit.tiers[1].text=="10c × 60")
     native:SetDisplayMode(modes.Auctions)
     assert(not button.shown and not view.shown)
     advance(3)
-    assert(snap.pending==1, "a hidden vendor page must stop loading")
+    assert(requests[cold]==1 and not view.events.ITEM_DATA_LOAD_RESULT)
     tab.scripts.OnClick()
-    advance(0.1)
     assert(requests[cold]==2 and view.shown)
     fire("ITEM_DATA_LOAD_RESULT",cold,true)
     advance(0.1)
-    assert(snap.pending==1, "success can precede item data")
-    metadata[cold]={name="Dust",vendor=1}
-    advance(2)
-    assert(snap.pending==0 and #snap.rows==3 and view.rows[3].offer==snap.rows[3])
-    local dust=snap.rows[3]
-    assert(dust.count==9 and dust.cost==6 and dust.profit==3 and #dust.tiers==1 and dust.tiers[1].price==2/3)
+    assert(view.rows[2].cells[1].text=="#"..cold, "success can precede item data")
+    names[cold]="Dust"
+    advance(0.5)
+    assert(view.rows[2].cells[1].text=="Dust" and market.Cost(cold,9)==6)
+    view.rows[2].edit.scripts.OnClick(view.rows[2].edit)
+    assert(view.edit.tiers[1].text=="6c / 9")
     C_AuctionHouse.IsThrottledMessageSystemReady=function() return false end
     view.rows[1].scripts.OnClick(view.rows[1])
     assert(searches==0 and view.shown)
@@ -2268,57 +2225,61 @@ do
     view.rows[1].scripts.OnClick(view.rows[1])
     assert(query=="Ore" and searches==1 and not view.shown and not button.shown and native.displayMode==modes.Buy)
     fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{{itemKey=key(ore),minPrice=1,totalQuantity=900}})
-    assert(prices.GetVendorSnapshot()==snap and row.count==100)
+    assert(price(ore,"Ore").price==1 and prices.GetGearSnapshot()==snap and market.Cost(ore,100)==790)
     close()
     faction="Horde"; open()
-    assert(not prices.GetVendorSnapshot())
+    assert(not prices.GetGearSnapshot() and not market.Cost(ore,1))
     close(); faction="Alliance"; open()
     advance(901)
     C_AuctionHouse.ReplicateItems()
     close(); open()
-    assert(prices.GetVendorSnapshot()==snap,"an interrupted scan must preserve the previous vendor list")
+    assert(prices.GetGearSnapshot()==snap,"an interrupted scan must preserve the previous gear list")
     prices.SetGearFinder(false)
     advance(901)
     C_AuctionHouse.ReplicateItems()
-    metadata[invalid].vendor=secret
-    replicate={own,auction(ore,"Ore",2,6),auction(invalid,"Restricted",1,1)}
+    local previous=price(invalid,"Other")
+    replicate={own,auction(ore,"Ore",2,6),auction(invalid,"Other",1,secret)}
     fire("REPLICATE_ITEM_LIST_UPDATE")
-    local second=prices.GetVendorSnapshot()
-    assert(second~=snap and second.partial and #second.rows==1 and second.rows[1].count==2,
-        "shared scans still exclude the player with gear tracking off and never use a restricted sell price")
+    advance(3)
+    assert(settings.lastScanAttempt.status=="partial" and price(invalid,"Other")==previous and not market.Cost(invalid,1))
+    assert(market.Cost(ore,2)==6 and not market.Cost(ore,3) and price(ore,"Ore").price==0.01,
+        "shared scans still exclude the player from shopping quantities with gear tracking off")
     tab.scripts.OnClick()
-    assert(view.shown and view.rows[1].offer.count==2)
+    assert(view.shown and view.rows[3].cells[6].text==ns.L.SHOP_OLD)
 
     -- The first listing can have a name before the item class is cached.
-    -- A missing sibling variant affects exact minima, not other confirmed buyouts.
+    -- A missing sibling variant affects exact minima, not unrelated items.
+    prices.SetGearFinder(true)
+    ns.AuctionHelper.ToggleGear()
     local material, firstRead = 321005, true
+    names[material], itemClasses[material] = "Herb", 7
+    assert(list.SetKeep(material,5))
     local instant = C_Item.GetItemInfoInstant
     C_Item.GetItemInfoInstant = function(ref)
         if ref==material and firstRead then firstRead=false; return material end
         return instant(ref)
     end
-    itemClasses[material]=7
     local first = auction(material,"Herb",2,10)
     first.link="item:321005:herb"
-    metadata[first.link],metadata[material]={name="Herb",vendor=10},{name="Herb",vendor=10}
+    names[first.link]="Herb"
     local other=auction(ring,"Ring of the Owl",1,25)
     other.link="item:321004:owl"
-    metadata[other.link]={name="Ring of the Owl",vendor=30}
+    names[other.link]="Ring of the Owl"
     replicate={first,auction(material,"Herb",3,21),uncommon,other,auction(ring,nil,1,1,false)}
     start()
     fire("REPLICATE_ITEM_LIST_UPDATE")
     advance(3)
     C_Item.GetItemInfoInstant=instant
-    local confirmed = prices.GetVendorSnapshot()
-    assert(confirmed.partial and #confirmed.rows==3 and confirmed.rows[1].name==variant
-        and confirmed.rows[3].name=="Ring of the Owl", "confirmed deals from different variants stay separate")
-    assert(confirmed.rows[2].name=="Herb" and confirmed.rows[2].count==5 and confirmed.rows[2].profit==19
-        and #confirmed.rows[2].tiers==2, "class availability must not split a material into two rows")
-    assert(view.hint.text:find(ns.L.VENDOR_PARTIAL,1,true))
-    prices.SetVendorFinder(false)
-    assert(not prices.GetVendorSnapshot() and not view.shown and button.shown and price(ore,"Ore"))
-    prices.SetVendorFinder(true)
-    assert(not prices.GetVendorSnapshot() and view.shown)
+    local partial = prices.GetGearSnapshot()
+    assert(partial.partial and #partial.rows==0 and not market.Cost(ring,1) and not market.GetCurrentPrice(ring,variant),
+        "an unresolved sibling prevents publishing unconfirmed variant prices and quantities")
+    assert(price(ring,"Ring").price==1 and price(ring,variant).price==10)
+    assert(not firstRead and market.Cost(material,5)==31, "class availability must not split a material into two rows")
+    prices.SetGearFinder(false)
+    prices.SetShoppingList(false)
+    assert(not market.Cost(material,1) and not view.shown and button.shown and price(ore,"Ore"))
+    prices.SetShoppingList(true)
+    assert(not market.Cost(material,1) and view.shown)
     combat=true
     fire("PLAYER_REGEN_DISABLED")
     assert(not view.shown and not button.enabled)
@@ -2331,80 +2292,9 @@ do
     tab.scripts.OnClick()
     assert(view.shown and #controls==2 and #native.Tabs==3)
     close()
-    prices.SetVendorFinder(false)
+    prices.SetShoppingList(false)
     prices.Initialize(data)
-    assert(not prices.GetVendorFinder() and not prices.GetGearFinder() and prices.GetShowScanButton())
-    realPrint("PASS: native helper tabs, shared scans, vendor tiers, variant retries, delayed prices, manual search, combat and cleanup")
-end
-
-do
-    -- Two IDs enter the cache during the scan. Only the third still needs loading.
-    local vendor, book = ns.AuctionVendor, {}
-    local win, loss, late = 600001, 600002, 600003
-    C_Item.IsItemDataCachedByID = function(id) return metadata[id] ~= nil end
-    for _,id in ipairs({win,loss,late}) do
-        vendor.Add(book,id,3,12)
-        vendor.Add(book,id,2,14)
-    end
-    metadata[win],metadata[loss] = {name="Win",vendor=7},{name="Loss",vendor=2}
-    local snap = vendor.Finish(book,{market="test",stamp=time(),skipped=0})
-    assert(snap.pending==1 and snap.waiting[late] and not snap.waiting[loss] and not snap.waiting[win])
-    assert(#snap.rows==1 and snap.rows[1].count==3 and snap.rows[1].profit==9 and #snap.rows[1].tiers==1)
-    assert(not requests[win] and not requests[loss] and not requests[late])
-
-    local sort, sorts, progress = table.sort, 0
-    table.sort = function(rows, ...)
-        if rows==snap.rows then sorts=sorts+1 end
-        return sort(rows,...)
-    end
-    vendor.Load(snap,function(statusOnly) progress=statusOnly end)
-    advance(0.1)
-    metadata[late]={name="Break even",vendor=4}
-    fire("ITEM_DATA_LOAD_RESULT",late,true)
-    advance(0.1)
-    table.sort=sort
-    assert(snap.pending==0 and #snap.rows==1 and sorts==0 and progress,
-        "an unprofitable item only changes the loading status")
-    realPrint("PASS: mid-scan vendor cache hits and unchanged list order on late unprofitable items")
-end
-
-do
-    -- Cold item IDs can complete synchronously while the first batch is still
-    -- requesting them. Late data should still be useful without another scan.
-    local vendor, book, refreshes = ns.AuctionVendor, {}, 0
-    C_Item.IsItemDataCachedByID = function() return false end
-    C_Item.RequestLoadItemDataByID = function(id)
-        assert(not requests[id])
-        requests[id] = 1
-        if id == 701000 then return end
-        metadata[id] = {name="Item "..id,vendor=10}
-        fire("ITEM_DATA_LOAD_RESULT",id,true)
-        fire("ITEM_DATA_LOAD_RESULT",id,true)
-    end
-    for id=700001,701000 do
-        vendor.Add(book,id,2,11)
-        vendor.Add(book,id,4,22)
-        vendor.Add(book,id,10,100)
-    end
-    local snap = vendor.Finish(book,{market="test", stamp=time(), skipped=0, invalidPrices={}, excluded={}})
-    vendor.Load(snap,function() refreshes=refreshes+1 end)
-    advance(0.015)
-    assert(snap.pending>=900 and snap.pending<1000)
-    advance(3)
-    assert(snap.pending==1 and #snap.rows==999 and refreshes<=4)
-    for _, offer in ipairs(snap.rows) do
-        assert(offer.count==6 and offer.cost==33 and offer.profit==27 and #offer.tiers==1)
-    end
-    local before=refreshes
-    advance(10)
-    assert(refreshes==before and requests[701000]==1, "no polling while waiting for an item event")
-    metadata[701000]={name="Late item",vendor=12}
-    fire("ITEM_DATA_LOAD_RESULT",701000,true)
-    advance(0.2)
-    assert(refreshes==before+1 and snap.pending==0 and not snap.partial and #snap.rows==1000)
-    assert(snap.rows[1].id==701000 and snap.rows[1].count==16 and snap.rows[1].profit==59)
-    fire("ITEM_DATA_LOAD_RESULT",701000,true)
-    advance(0.2)
-    assert(refreshes==before+1)
-    realPrint("PASS: cold vendor batches, duplicate notifications and late sell prices without a rescan")
+    assert(not prices.GetShoppingList() and not prices.GetGearFinder() and prices.GetShowScanButton())
+    assert(settings.vendorFinder==false)
+    realPrint("PASS: native helper tabs, shared scans, shopping tiers, variant retries, delayed names, manual search, combat and cleanup")
 end

@@ -33,7 +33,7 @@ Talk to an auctioneer and open **Auction Helper** at the bottom of the auction h
 
 **Gear Finder** checks your equipped gear and usable upgrades in your bags before recommending a purchase. Its results come from the latest full scan since login or `/reload`. Tooltip prices can come from an earlier visit. Check the variant and current buyout before buying.
 
-**Vendor Deals is suspended.** Merchants can refuse items with a listed sell price. If you use version 0.5.0, [disable Vendor Deals](docs/player-guide.md#vendor-deals).
+**If you use version 0.5.0, [disable Vendor Deals](docs/player-guide.md#vendor-prices).** Merchants can refuse items with a listed sell price.
 
 ## About LitePlus
 

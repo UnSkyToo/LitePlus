@@ -237,12 +237,6 @@ local function registerAuctions(category, layout)
         L.NEUTRAL_CUT, auctions.defaultNeutralCut, auctions.GetNeutralCut, auctions.SetNeutralCut)
     Settings.CreateCheckbox(category, neutralCut, L.NEUTRAL_CUT_HINT):SetParentInitializer(parent, auctions.IsEnabled)
 
-    if auctions.HasVendorFinder() then
-        local vendor = Settings.RegisterProxySetting(category, "LitePlus_VendorFinder", Settings.VarType.Boolean,
-            L.VENDOR_SETTING, auctions.defaultVendorFinder, auctions.GetVendorFinder, auctions.SetVendorFinder)
-        Settings.CreateCheckbox(category, vendor, L.VENDOR_HINT):SetParentInitializer(parent, auctions.IsEnabled)
-    end
-
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.AT_AUCTION))
     note(layout, L.AUCTION_HELPER_GUIDE)
     note(layout, L.VALUATION_GUIDE)

@@ -5,6 +5,7 @@
 - Turning gear scores back on now checks the set pieces you currently wear, even if you used Gear Finder while scores were off.
 - Gear Finder waits for unidentified items in your bags before recommending upgrades. You can still browse listings. Once the slot is known, recommendations for unrelated slots resume.
 - If the game prevents LitePlus from switching backpack layouts, your current bags stay usable. LitePlus checks again after combat.
+- Removed the remaining Vendor Deals code. Merchant reminders, vendor prices and **Not accepted** warnings still work.
 
 ## 0.7.0
 

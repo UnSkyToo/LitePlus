@@ -117,11 +117,11 @@ Sort by a column header or filter by type, value, surplus, vendor comparison or 
 
 Crafting profit and net proceeds use **5%** by default. For neutral sales, select **Use the neutral auction house fee (15%)**. The setting changes only the estimate. The fee rounds down to whole copper per sale, so splitting a sale can change the total. Estimates assume a returned deposit and exclude deposits lost on failed listings. See the [Forever fee tables](https://umbralmarket.com/forever/auction-houses) and [sale example](https://maxdps.com/forever/auction-house).
 
-### Vendor Deals
-
-**Do not buy items based on Vendor Deals estimates in version 0.5.0.** In that version, turn off **Enable auction house Vendor Deals** under **Settings → AddOns → LitePlus → Item tooltips**. The feature is now suspended, including its setting and offer collection. Regular scans and Gear Finder still work.
+### Vendor prices
 
 **Not accepted** flags items on the [vendor rejection list](../Data/VendorRejections.lua) and bag slots the game marks as having no value. Examples include Blinding Powder and [Crafted Light Shot](https://gitm.gg/guides/wow-forever-engineering-guide/). Merchants can still refuse unlisted items even when the game reports a sell price.
+
+**Do not buy items based on Vendor Deals estimates in version 0.5.0.** In that version, turn off **Enable auction house Vendor Deals** under **Settings → AddOns → LitePlus → Item tooltips**. LitePlus disabled Vendor Deals in 0.5.1 and has since removed it. Regular scans and Gear Finder still work.
 
 ## Gear and scores
 

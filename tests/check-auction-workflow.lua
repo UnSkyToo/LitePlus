@@ -138,7 +138,7 @@ loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionM
 LitePlusDB = { auctionPrices = { vendorFinder = true, craftingCosts = false } }
 fire("ADDON_LOADED", "LitePlus")
 local list, prices, market, L = ns.ShoppingList, ns.AuctionPrices, ns.AuctionMarket, ns.L
-assert(prices.GetShoppingList() and prices.GetBagValuation() and not prices.GetVendorFinder())
+assert(prices.GetShoppingList() and prices.GetBagValuation() and not settings.LitePlus_VendorFinder)
 assert(LitePlusDB.auctionPrices.craftingCosts == false and LitePlusDB.auctionPrices.vendorFinder)
 assert(prices.Money(61/7*7) == "61c" and prices.Money(0.2) == "<1c")
 

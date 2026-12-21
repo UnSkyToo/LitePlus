@@ -1,7 +1,7 @@
 local _, ns = ...
 local L = ns.L
 local module = { defaultEnabled = true, defaultShowScanButton = true, defaultCraftingCosts = true, defaultNeutralCut = false,
-    defaultGearFinder = true, defaultVendorFinder = true, defaultShoppingList = true, defaultBagValuation = true }
+    defaultGearFinder = true, defaultShoppingList = true, defaultBagValuation = true }
 ns.AuctionPrices = module
 
 local scanner = ns.AuctionScanner
@@ -10,8 +10,7 @@ local refresh = ns.AuctionRefresh
 local store, search = ns.AuctionQuotes, ns.AuctionSearch
 local number, text, validTimestamp = store.IsNumber, store.IsText, store.ValidTimestamp
 local db, marketKey
-local gearListings, gearSnapshot, shoppingListings
-local vendorListings, vendorSnapshot, playerAliases
+local gearListings, gearSnapshot, shoppingListings, playerAliases
 local pendingReply, observedDeadline
 local opened, hooked = false, false
 local events = CreateFrame("Frame")
@@ -161,28 +160,6 @@ function module.IsVendorRejected(id)
     return number(id) and ns.VendorRejections[id] == true
 end
 
--- Vendor Deals is suspended in the TOC. Ignore saved opt-ins without erasing them.
-function module.HasVendorFinder()
-    return ns.AuctionVendor ~= nil and ns.VendorFinder ~= nil
-end
-
-function module.GetVendorFinder()
-    return module.HasVendorFinder() and db.vendorFinder
-end
-
-function module.GetVendorSnapshot()
-    if module.IsEnabled() and module.GetVendorFinder() and vendorSnapshot and vendorSnapshot.market == marketKey then
-        return vendorSnapshot
-    end
-end
-
-function module.SetVendorFinder(enabled)
-    if not module.HasVendorFinder() then return end
-    db.vendorFinder = enabled
-    if not enabled then vendorListings, vendorSnapshot = nil, nil end
-    refreshHelper()
-end
-
 -- Keep the price API shared by tooltips, the helper pages and crafting.
 module.GearLinkName = store.GearLinkName
 module.MatchesGearTarget = store.MatchesGearTarget
@@ -223,7 +200,7 @@ local function readScanQuote(prices, index)
     local price = buyout / quantity
     local key, kind, name, link = store.AddScanPrice(prices, id, price, index, listing, ready)
     if not key then return "item_name", id end
-    if kind == false and not vendorListings and not (shoppingListings and shoppingListings[id]) then return end
+    if kind == false and not (shoppingListings and shoppingListings[id]) then return end
     -- Keep a separate, session-only list. A listing name may be enough for
     -- pricing even when its link would score the wrong random attributes.
     if not playerAliases or ownListing(owner, fullName) then return end
@@ -231,9 +208,6 @@ local function readScanQuote(prices, index)
     -- already contributed to the minimum above.
     if shoppingListings and shoppingListings[id] then
         marketData.Add(shoppingListings[id], price, quantity)
-    end
-    if vendorListings then
-        ns.AuctionVendor.Add(vendorListings, id, quantity, buyout, key, name, link)
     end
     if gearListings and kind and quantity == 1 then
         local offer = gearListings[key]
@@ -306,8 +280,7 @@ local function finishScan(scan, status)
     print("LitePlus: " .. message)
     local priced = status == "complete" or status == "partial"
     if priced then marketData.FinishScan(scan, shoppingListings) end
-    local publish = priced or scan.problem == "no_prices"
-    if gearListings and publish then
+    if gearListings and (priced or scan.problem == "no_prices") then
         -- saveScan has removed unproven minima. Never fill gaps from older scans.
         local rows = {}
         for key, offer in pairs(gearListings) do
@@ -315,8 +288,7 @@ local function finishScan(scan, status)
         end
         gearSnapshot = { market = scan.market, time = scan.stamp or scan.received, rows = rows, partial = scan.skipped > 0 }
     end
-    if vendorListings and publish then vendorSnapshot = ns.AuctionVendor.Finish(vendorListings, scan) end
-    gearListings, vendorListings, shoppingListings, playerAliases = nil, nil, nil, nil
+    gearListings, shoppingListings, playerAliases = nil, nil, nil
     refreshHelper()
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
 end
@@ -332,9 +304,8 @@ local function beginScan(request, responseTimeout)
         db.nextScanAt = observedDeadline
     end
     gearListings = db.gearFinder and {} or nil
-    vendorListings = module.GetVendorFinder() and {} or nil
     shoppingListings = marketData.BeginScan()
-    playerAliases = (gearListings or vendorListings or shoppingListings) and playerNames() or nil
+    playerAliases = (gearListings or shoppingListings) and playerNames() or nil
     scanner.Start(state, responseTimeout, readScanQuote, ns.AuctionHelper.UpdateScanButton, finishScan)
     refreshHelper()
 end
@@ -495,7 +466,6 @@ function module.SetEnabled(enabled)
     else
         updateShopping()
         gearListings, gearSnapshot = nil, nil
-        vendorListings, vendorSnapshot = nil, nil
         closeAuctionHouse()
         selectMarket(nil)
     end
@@ -512,7 +482,6 @@ function module.Initialize(saved)
     if type(db.gearFinder) ~= "boolean" then db.gearFinder = module.defaultGearFinder end
     if type(db.shoppingList) ~= "boolean" then db.shoppingList = module.defaultShoppingList end
     if type(db.bagValuation) ~= "boolean" then db.bagValuation = module.defaultBagValuation end
-    if module.HasVendorFinder() and type(db.vendorFinder) ~= "boolean" then db.vendorFinder = module.defaultVendorFinder end
     if type(db.markets) ~= "table" then db.markets = {} end
     if not number(db.nextScanAt) or db.nextScanAt > time() + COOLDOWN then db.nextScanAt = 0 end
     local attempt = db.lastScanAttempt

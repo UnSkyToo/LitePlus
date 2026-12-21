@@ -149,20 +149,6 @@ local L = {
     AUCTION_SNAPSHOT = "上次扫描 %s",
     AUCTION_SCAN_ONLY = "点击右上角的「扫描价格」更新报价。可在设置中开启拍卖助手的各个页面。",
     AUCTION_COMBAT = "战斗结束后可查看拍卖助手。",
-    VENDOR_SETTING = "启用拍卖行倒卖商人",
-    VENDOR_HINT = "需要开启拍卖行价格。全量扫描后，按物品资料和原生提示中的售价估算差价。商人仍可能拒收，批量购买前请先试卖。关闭后清除本次列表，保留历史价格。",
-    VENDOR_TITLE = "倒卖商人",
-    VENDOR_MIN_PROFIT = "最低总利润（银）", VENDOR_MIN_RATE = "最低利润率（%）",
-    VENDOR_NAME = "物品名称", VENDOR_SELL = "商人单价", VENDOR_BUY = "拍卖单价",
-    VENDOR_COUNT = "可购数量", VENDOR_COST = "买入成本", VENDOR_PROFIT = "预计利润",
-    VENDOR_RATE = "利润率", VENDOR_TIER = "第 %d 档", VENDOR_TOTAL = "合计  %d 种 · %d 件",
-    VENDOR_PAGE = "第 %d / %d 页",
-    VENDOR_SEARCH = "点击物品名核对当前挂单。",
-    VENDOR_CAUTION = "商人可能拒收，批量购买前请先试卖。",
-    VENDOR_EMPTY = "没有符合条件的低价挂单。",
-    VENDOR_INVALID = "请检查最低总利润和最低利润率。",
-    VENDOR_PARTIAL = "部分挂单或收购价无法核实，已跳过。",
-    VENDOR_PENDING = "%d 种物品的商人价尚未确认",
     AUCTION_VENDOR = "商人",
     AUCTION_REJECTED = "不收购",
     AUCTION_PRICE = "拍卖",
@@ -495,20 +481,6 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SNAPSHOT = "Last scan %s"
     L.AUCTION_SCAN_ONLY = "Click Scan prices at the top right to update quotes. Enable Auction Helper pages in settings."
     L.AUCTION_COMBAT = "Auction Helper will be available after combat."
-    L.VENDOR_SETTING = "Enable auction house Vendor Deals"
-    L.VENDOR_HINT = "Requires auction prices. After a full scan, estimates use matching item and tooltip prices. Vendors may still refuse an item. Test a sale before buying in bulk. Turning this off discards the list and keeps saved prices."
-    L.VENDOR_TITLE = "Vendor Deals"
-    L.VENDOR_MIN_PROFIT, L.VENDOR_MIN_RATE = "Min. profit (silver)", "Min. return (%)"
-    L.VENDOR_NAME, L.VENDOR_SELL, L.VENDOR_BUY = "Item", "Vendor each", "Buyout each"
-    L.VENDOR_COUNT, L.VENDOR_COST, L.VENDOR_PROFIT = "Quantity", "Total cost", "Est. profit"
-    L.VENDOR_RATE, L.VENDOR_TIER, L.VENDOR_TOTAL = "Return", "Tier %d", "Total  %d types · %d items"
-    L.VENDOR_PAGE = "Page %d of %d"
-    L.VENDOR_SEARCH = "Click an item to check listings."
-    L.VENDOR_CAUTION = "Vendors can refuse items. Test a sale before buying in bulk."
-    L.VENDOR_EMPTY = "No matching buyouts below vendor price."
-    L.VENDOR_INVALID = "Check the minimum profit and return."
-    L.VENDOR_PARTIAL = "Skipped unverified listings or sell prices."
-    L.VENDOR_PENDING = "Vendor prices pending for %d item types"
     L.AUCTION_VENDOR = "Vendor"
     L.AUCTION_REJECTED = "Not accepted"
     L.AUCTION_PRICE = "Auction"

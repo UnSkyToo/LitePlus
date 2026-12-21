@@ -591,7 +591,6 @@ for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips",
     ns[name] = { defaultEnabled = true, IsEnabled = noop, SetEnabled = noop, ResetPositions = noop, Refresh = noop,
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
-ns.AuctionPrices.HasVendorFinder = function() return false end
 ns.AuctionScanner, ns.AuctionRefresh = { IsActive = noop }, { IsActive = noop }
 ns.ShoppingTracker, ns.GearFinder = { Open = noop }, { Open = noop }
 ns.SpellAlerts = { defaults = {}, Preview = noop }

@@ -24,7 +24,6 @@ lua tests/check-crafting-plan.lua enUS
 lua tests/check-crafting-costs.lua
 lua tests/check-crafting-costs.lua enUS
 lua tests/check-gear-finder.lua
-lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
@@ -94,9 +93,9 @@ These checks reproduce the first-open and selection issues seen on 1.60.1.71542.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh. Tab switches cover an equipped bag reporting zero capacity, a failed load followed by a single retry, and 1,000 weapon offers with a shield still loading in a bag.
 
-The auction replay switches between native tabs and Auction Helper during a scan, then checks seller exclusions, cached items with delayed links, mid-scan cache changes, partial variants and the handoff to the Buy tab. The Vendor Deals replay covers fractional unit prices, expanded price tiers across pages, totals, filters and late prices that update only the status text. The Gear Finder replay checks both the embedded view and the standalone `/lpgear` window, including returning to a paged list while a stat filter loads item attributes.
+The auction replay switches between native tabs and Auction Helper during a scan, then checks seller exclusions, cached items with delayed links, mid-scan cache changes, partial variants and the handoff to the Buy tab. Shopping List checks include fractional unit prices, paging through price tiers and excluding your own auctions with Gear Finder off. The Gear Finder replay checks both the embedded view and the standalone `/lpgear` window, including returning to a paged list while a stat filter loads item attributes.
 
-The auction replay verifies that the TOC omits Vendor Deals and an old enabled setting cannot resume offer collection. It checks the **Not accepted** warning for Blinding Powder (20 for 16 silver), same-name items with different IDs, explicit no-value bag slots and zero-price items with and without a known refusal. Vendor-specific tests load the suspended modules explicitly to retain regression coverage without enabling them in game.
+The load and auction replays verify that LitePlus leaves the old `vendorFinder` setting untouched. Enabling it in saved data cannot restore the tab, register a setting or trigger vendor price lookups during material scans. The auction replay checks the **Not accepted** warning for Blinding Powder (20 for 16 silver), same-name items with different IDs, explicit no-value bag slots and zero-price items with and without a known refusal.
 
 Weapon cases include fixed and flexible one-handers, dual wielding with identical links, GUID-based comparisons, empty slots, two-handed swaps and Blizzard's bag partners. The simulated clock runs timers in deadline order to check late links, a single success event before metadata is ready, overlapping retries, duplicate notifications and cancellation on close.
 
@@ -120,7 +119,7 @@ local loadAddon = dofile("tests/support/load.lua")
 
 - [frames.lua](support/frames.lua) provides `CreateFrame`, widget methods and `mock.fire(event, ...)`. Inspect `mock.menu.rows` after a call to `MenuUtil.CreateContextMenu`. Extend `mock.methods` or call `mock.create(...)` inside the replay's `CreateFrame` wrapper for template-specific behavior.
 - [timers.lua](support/timers.lua) provides `GetTime`, `C_Timer.NewTimer` and `C_Timer.NewTicker`. Use `clock.tick()` for one queued entry, `clock.advance(seconds)` for a time window or `clock.advance()` to drain a finite queue.
-- [load.lua](support/load.lua) reads Lua paths from the TOC. After preparing the mocks, call `loadAddon(ns, "Locales", "LevelingZones", "QuestRows")` to load selected files in TOC order, or `loadAddon(ns)` for all Lua files. Use direct paths for suspended modules outside the TOC.
+- [load.lua](support/load.lua) reads Lua paths from the TOC. After preparing the mocks, call `loadAddon(ns, "Locales", "LevelingZones", "QuestRows")` to load selected files in TOC order, or `loadAddon(ns)` for all Lua files.
 - [settings.lua](support/settings.lua) records proxy settings by key, button actions by caption and the registered pages in order. Each page exposes its children and rows, including their predicates and search tags. Load it before calling `ns.RegisterSettings()` or firing LitePlus's `ADDON_LOADED` event.
 - [settings-panel.lua](support/settings-panel.lua) models search and panel changes for the auction and backpack replays. With a pinned AddOns directory it runs Blizzard's Settings registration and panel opening and closing logic. The backpack replay also uses the client's `CanOpenPanels` and `ContainerFrame_AllowedToOpenBags` checks while Settings occupies the center panel. The auction workflow derives this directory from the optional AuctionHouseUtil.lua path.
 

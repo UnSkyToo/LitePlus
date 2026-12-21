@@ -75,7 +75,7 @@ local function replay(saved)
         assert(slider.kind == Settings.VarType.Number and slider.default == default)
         assert(slider.get() == (saved and 65 or default) and slider.options.format(65) == "65%")
     end
-    assert(not settings.LitePlus_VendorFinder and not ns.AuctionPrices.GetVendorFinder(), "Vendor Deals is suspended")
+    assert(not settings.LitePlus_VendorFinder, "a legacy opt-in must not register Vendor Deals")
     for name, page in pairs(toggles) do
         local key = "LitePlus_" .. name
         local setting = assert(settings[key], key)
@@ -175,7 +175,7 @@ local saved = {
 replay(saved)
 assert(saved.minimapButton.angle == 0, "zero minimap angle lost")
 assert(saved.inventory.characters.Alt.money == 0, "zero balance lost")
-assert(saved.auctionPrices.vendorFinder == true, "suspended preference lost")
+assert(saved.auctionPrices.vendorFinder == true, "legacy preference lost")
 assert(saved.auctionPrices.nextScanAt == 5050, "scan cooldown lost")
 local quote = saved.auctionPrices.markets[market].prices["2589"]
 assert(quote.price == 321 and quote.updated == 4500, "historical auction price changed")
