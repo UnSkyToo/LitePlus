@@ -35,6 +35,7 @@ function methods:SetShown(value)
 end
 function methods:Show() self:SetShown(true) end
 function methods:Hide() self:SetShown(false) end
+function methods:Raise() self.raised = true end
 function methods:SetEnabled(value) self.enabled = value end
 function methods:SetChecked(value) self.checked = value end
 function methods:GetChecked() return self.checked or false end

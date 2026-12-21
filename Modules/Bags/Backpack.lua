@@ -461,10 +461,23 @@ applyState = function()
     end
 end
 
-function module.Toggle()
+local function canOpen()
     if not options.enabled then print(L.BACKPACK_PREVIEW_DISABLED); return end
     if not active then print(L.BACKPACK_PREVIEW_WAIT); return end
-    ToggleBackpack()
+    return true
+end
+
+function module.Open()
+    if not canOpen() then return end
+    if not window:IsShown() then
+        OpenBackpack()
+    elseif not InCombatLockdown() then
+        window:Raise()
+    end
+end
+
+function module.Toggle()
+    if canOpen() then ToggleBackpack() end
 end
 
 events:SetScript("OnEvent", function(_, event, id, success)

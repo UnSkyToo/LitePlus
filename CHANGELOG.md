@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Settings and quick access
+
+- Click the minimap button to open the LitePlus home page. Use **Quick access** for Shopping List, Gear Finder, the unified backpack or leveling recommendations. The existing slash commands still toggle their windows.
+- Expand LitePlus in Blizzard's AddOns settings for seven feature pages. Search for a command or a term such as **materials** or **restock**. Your existing settings carry over.
+- Settings explains where to find Auction Helper, Shopping List and Bag Valuation at the auction house. During a scan or manual refresh, the minimap button shows a reminder and leaves the auction house open.
+- Turning off auction prices leaves unrelated checkboxes usable when switching pages. Clicking the minimap button again clears the settings search. Both **Open backpack** buttons in Settings are disabled in combat. Hover over either button for instructions.
+
 ### Combat alerts
 
 - Added class spell alerts and gold highlights on Blizzard action bars for all nine Forever classes. Control the two displays independently under **Settings → AddOns → LitePlus → Combat alerts**. Both start enabled.

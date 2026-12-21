@@ -109,8 +109,8 @@ local gear, ui, L = ns.AuctionGear, ns.GearFinder, ns.L
 -- The auction helper owns tab selection and the native search. Its own replay
 -- exercises that integration. Here only simulate the resulting page changes.
 local embedded, searches, query, searchedOffer = CreateFrame(), 0
-function ns.AuctionHelper.ToggleGear()
-    if LitePlusGearFinder and LitePlusGearFinder:IsShown() then ui.Hide() else ui.Show(embedded) end
+function ns.AuctionHelper.ToggleGear(openOnly)
+    if not openOnly and LitePlusGearFinder and LitePlusGearFinder:IsShown() then ui.Hide() else ui.Show(embedded) end
 end
 function ns.AuctionHelper.Search(name, hint, row)
     if throttled then hint:SetText(L.FINDER_BUSY); return end
@@ -1291,6 +1291,8 @@ SlashCmdList.LITEPLUSGEAR()
 local shell = LitePlusGearFinderWindow
 assert(panel.empty.text==L.FINDER_FIRST and panel.parent==shell and shell.shown and #UISpecialFrames==1)
 assert(UISpecialFrames[1]=="LitePlusGearFinderWindow" and panel.points.TOPLEFT[1]==14)
+ui.Open()
+assert(shell.shown and shell.raised and panel.shown and #UISpecialFrames==1)
 shell:Hide()
 assert(not panel.shown and not next(panel.events), "closing the movable shell releases the finder")
 SlashCmdList.LITEPLUSGEAR()
@@ -1299,6 +1301,8 @@ ui.Refresh(true, false)
 assert(not shell.shown and not panel.shown)
 SlashCmdList.LITEPLUSGEAR()
 assert(panel.parent==embedded and panel.shown and panel.advanced.shown and panel.points.TOPLEFT[1]==0)
+ui.Open()
+assert(panel.shown and panel.advanced.shown, "settings should keep an open Gear Finder page and its filters")
 local many = {}
 for n=1,250 do many[n]=offers[2] end
 snapshot={rows=many, time=66, partial=true}

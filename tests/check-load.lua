@@ -4,7 +4,8 @@ local loadAddon = dofile("tests/support/load.lua")
 
 function GetLocale() return arg[1] or "zhCN" end
 function CreateColor(...) return { ... } end
-function InCombatLockdown() return false end
+local combat = false
+function InCombatLockdown() return combat end
 function IsLoggedIn() return false end
 function UnitGUID() return "Player-1" end
 function RegionalUniqueNamesEnabled() return false end
@@ -15,11 +16,14 @@ function time() return 5000 end
 Enum.BankType = { Character = 0 }
 TooltipDataProcessor = { AddLinePostCall = noop, AddLinePreCall = noop, AddTooltipPostCall = noop }
 
-local toggles = {
-    "ShowMinimapButton", "LevelingZones", "QuestPins", "QuestDots",
-    "Proc_overlays", "Proc_buttons", "Proc_visualTimer", "Proc_textTimer",
-    "BackpackPreview", "UnifiedBank", "MovableBags", "ItemTips", "AuctionPrices",
-    "CraftingCosts", "NeutralCut", "ShowAuctionScanButton", "GearFinder", "ShoppingList", "BagValuation", "Inventory",
+local pages = {
+    { "SHOPPING_AND_CRAFTING", "ShoppingList", "CraftingCosts" },
+    { "AUCTIONS_AND_VALUE", "AuctionPrices", "ShowAuctionScanButton", "BagValuation", "NeutralCut" },
+    { "GEAR_AND_SCORES", "ItemTips", "GearFinder" },
+    { "BAGS_AND_BANK", "BackpackPreview", "UnifiedBank", "MovableBags" },
+    { "CHARACTER_INVENTORY", "Inventory" },
+    { "MAPS_AND_LEVELING", "LevelingZones", "QuestPins", "QuestDots" },
+    { "COMBAT_ALERTS", "Proc_overlays", "Proc_buttons", "Proc_visualTimer", "Proc_textTimer" },
 }
 
 local function replay(saved)
@@ -48,7 +52,18 @@ local function replay(saved)
     local db, category = LitePlusDB, categories[1]
     assert(type(db) == "table" and (not saved or db == saved), "preserve the existing database")
     assert(#categories == 1 and category.name == "LitePlus", "expected one LitePlus settings category")
-    assert(category.count == #toggles + 2, "unexpected number of settings")
+    assert(category.count == 1 and #category.children == #pages)
+    local toggles = { ShowMinimapButton = category }
+    for i, keys in ipairs(pages) do
+        local page = category.children[i]
+        assert(page.parent == category and page.name == ns.L[keys[1]] and #page.children == 0, keys[1])
+        assert(page.count == #keys - 1 + (keys[1] == "COMBAT_ALERTS" and 2 or 0), keys[1])
+        for j = 2, #keys do toggles[keys[j]] = page end
+    end
+    local opened
+    Settings.OpenToCategory = function(id) opened = id end
+    ns.OpenSettings()
+    assert(opened == category:GetID())
     assert(actions[ns.L.PROC_PREVIEW] == ns.SpellAlerts.Preview)
     for _, key in ipairs({ "Proc_visualTimer", "Proc_textTimer" }) do
         local row = settings["LitePlus_" .. key].row
@@ -56,14 +71,15 @@ local function replay(saved)
     end
     for key, default in pairs({ scale = 100, opacity = 80 }) do
         local slider = assert(settings["LitePlus_Proc_" .. key])
+        assert(slider.category == toggles.Proc_overlays and slider.row.parent == settings.LitePlus_Proc_overlays.row)
         assert(slider.kind == Settings.VarType.Number and slider.default == default)
         assert(slider.get() == (saved and 65 or default) and slider.options.format(65) == "65%")
     end
     assert(not settings.LitePlus_VendorFinder and not ns.AuctionPrices.GetVendorFinder(), "Vendor Deals is suspended")
-    for _, name in ipairs(toggles) do
+    for name, page in pairs(toggles) do
         local key = "LitePlus_" .. name
         local setting = assert(settings[key], key)
-        assert(setting.category == category and setting.kind == Settings.VarType.Boolean, key)
+        assert(setting.category == page and setting.kind == Settings.VarType.Boolean and setting.row, key)
         assert(type(setting.label) == "string" and setting.label ~= "", key)
         assert(type(setting.get) == "function" and type(setting.set) == "function", key)
         local default = name ~= "NeutralCut" and name ~= "Proc_textTimer"
@@ -72,6 +88,65 @@ local function replay(saved)
         if saved then expected = not default end
         assert(setting.get() == expected, key .. " initial value")
     end
+    local commands = { "/lpshop", "/lpgear", "/lpbags" }
+    local shortcuts = { "ShoppingList", "GearFinder", "BackpackPreview", "LevelingZones" }
+    local index = 0
+    for _, row in ipairs(category.rows) do
+        if row.click then
+            index = index + 1
+            local setting = settings["LitePlus_" .. shortcuts[index]]
+            local target = setting.category:FindAction(row.caption)
+            assert(not next(row.tags))
+            if index <= 2 then
+                assert(target.parent == setting.row and target.variables.LitePlus_AuctionPrices)
+                assert(target.template == "SettingButtonControlTemplate" and target.allowed() == (not saved))
+            elseif shortcuts[index] == "BackpackPreview" then
+                assert(target.parent == setting.row and setting.row.template == "SettingsCheckboxControlTemplate")
+                assert(not setting.row.allowed, "combat must not disable the backpack setting")
+                combat = true
+                for _, button in ipairs({ row, target }) do
+                    assert(button.events.PLAYER_REGEN_DISABLED and button.events.PLAYER_REGEN_ENABLED)
+                    assert(not button.allowed() and button.tooltip() == ns.L.BACKPACK_SETTINGS_COMBAT)
+                    assert(button.tooltip():find("/lpbags", 1, true))
+                end
+                combat = false
+                assert(target.allowed() == (not saved) and target.tooltip() == row.tooltip())
+            else
+                assert(target == setting.row and target.requiresSet)
+            end
+            assert((not not row.allowed()) == (not saved) and type(row.tooltip()) == "string")
+            local command = commands[index]
+            if command then assert(row.name:find(command, 1, true) and target.tags[command]) end
+        end
+    end
+    assert(index == #shortcuts)
+    for _, name in ipairs({ "ShoppingList", "CraftingCosts", "GearFinder", "ShowAuctionScanButton", "BagValuation", "NeutralCut" }) do
+        local row = settings["LitePlus_" .. name].row
+        assert(row.parent == settings.LitePlus_AuctionPrices.row and row.allowed() == (not saved), name)
+    end
+    assert(not settings.LitePlus_ItemTips.row.parent, "equipment scores must stay independent")
+    -- Forever pools controls by template. Combined controls don't reset the checkbox on reuse.
+    local pooled = {}
+    for _, key in ipairs({ "ShoppingList", "GearFinder", "LevelingZones", "BackpackPreview", "Proc_overlays" }) do
+        local row = settings["LitePlus_" .. key].row
+        local control = pooled[row.template] or { Checkbox = CreateFrame("CheckButton") }
+        pooled[row.template] = control
+        control.IsEnabled = row.allowed or function() return true end
+        if row.template == "SettingsCheckboxControlTemplate" then control.Checkbox:SetEnabled(control:IsEnabled()) end
+        if row.evaluate then row.evaluate(control) end
+        assert((control.Checkbox.enabled ~= false) == control:IsEnabled(), "stale checkbox state for " .. key)
+    end
+    local notes = {}
+    for index = 1, 2 do
+        for _, row in ipairs(category.children[index].rows) do
+            if row.template == "LitePlusSettingsNoteTemplate" then notes[row.name] = true end
+            assert(not row.click or row.caption == ns.L.CRAFT_PLAN_VIEW, "auction-only action in Settings")
+        end
+    end
+    assert(notes[ns.L.SHOP_MANAGE_HINT] and notes[ns.L.AUCTION_HELPER_GUIDE] and notes[ns.L.VALUATION_GUIDE])
+    assert(settings.LitePlus_ShoppingList.row.tags[GetLocale() == "zhCN" and "买材料" or "materials"])
+    assert(settings.LitePlus_Inventory.row.tags[ns.L.ITEM_TOOLTIPS])
+    assert(settings.LitePlus_Proc_overlays.row.tags["/lpproc test"])
     assert(ns.ShoppingList.GetKeep(2589) == (saved and 3 or 0), "shopping target changed on load")
 
     local pending = deferred

@@ -267,10 +267,10 @@ local function selectHelper()
     end
 end
 
-function helper.ToggleGear()
-    if not pages then return end
+function helper.ToggleGear(openOnly)
+    if not pages or InCombatLockdown() then return end
     if active and selected == pages[1] then
-        AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy)
+        if not openOnly then AuctionHouseFrame:SetDisplayMode(AuctionHouseFrameDisplayMode.Buy) end
         return
     end
     selected = pages[1]

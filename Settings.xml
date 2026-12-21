@@ -1,4 +1,11 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
+    <Frame name="LitePlusBackpackActionTemplate" inherits="SettingButtonControlTemplate" virtual="true">
+        <Scripts>
+            <OnLoad inherit="append">
+                self.Button:SetMotionScriptsWhileDisabled(true)
+            </OnLoad>
+        </Scripts>
+    </Frame>
     <Frame name="LitePlusSettingsNoteTemplate" mixin="LitePlusSettingsNoteMixin" virtual="true">
         <Size y="30"/>
         <Layers>

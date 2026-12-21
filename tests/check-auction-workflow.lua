@@ -39,8 +39,7 @@ PanelTemplates_TabResize = noop
 UIParent, UISpecialFrames, SlashCmdList = CreateFrame("Frame"), {}, {}
 GameTooltip = CreateFrame("GameTooltip")
 GameTooltip:Hide()
-local native = CreateFrame()
-AuctionHouseFrame = native
+local native = CreateFrame("Frame", "AuctionHouseFrame")
 native:Hide()
 native.Tabs = { CreateFrame(), CreateFrame(), CreateFrame() }
 native.AuctionsTab, native.SearchBar = native.Tabs[3], CreateFrame()
@@ -125,10 +124,17 @@ ns.GearFinder = {
 ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop }
 for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
     "QuestPins", "QuestDots", "SpellAlerts" }) do ns[name] = { Initialize = noop } end
-ns.RegisterSettings = noop
+local settings, _, categories = dofile("tests/support/settings.lua")
+StaticPopupDialogs = {}
+ns.SpellAlerts.defaults = {}
+local feedback
+ERR_NOT_IN_COMBAT = "Combat"
+UIErrorsFrame = { AddMessage = function(_, message) feedback = message end }
+local addOns = arg[2] and arg[2]:gsub("\\", "/"):match("^(.*)/Blizzard_AuctionHouseUI/Shared/")
+dofile("tests/support/settings-panel.lua")(addOns)
 loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
     "AuctionQuotes", "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "ShoppingTracker", "CraftingCosts",
-    "CraftingPlan", "ShoppingFinder", "BagValuationData", "BagValuation")
+    "CraftingPlan", "ShoppingFinder", "BagValuationData", "BagValuation", "Settings")
 LitePlusDB = { auctionPrices = { vendorFinder = true, craftingCosts = false } }
 fire("ADDON_LOADED", "LitePlus")
 local list, prices, market, L = ns.ShoppingList, ns.AuctionPrices, ns.AuctionMarket, ns.L
@@ -168,6 +174,44 @@ assert(LitePlusShoppingWindow.items.rows[1].cells[5].text == "20" and calls == 0
 SlashCmdList.LITEPLUSSHOP()
 assert(not LitePlusShoppingWindow:IsShown())
 fire("TRADE_SKILL_CLOSE")
+local home = categories[1]
+local portable = home.children[1]:FindAction(L.CRAFT_PLAN_VIEW)
+do
+    local view = home:FindAction(L.CRAFT_PLAN_VIEW)
+    ns.OpenSettings()
+    assert(view.allowed() and portable.allowed() and SettingsPanel:IsShown())
+    SettingsPanel.search = "/lpshop"
+    combat = true
+    view.click()
+    assert(not view.allowed() and not portable.allowed() and feedback == ERR_NOT_IN_COMBAT and SettingsPanel:IsShown())
+    combat = false
+    SettingsPanel.pending = true
+    ns.OpenSettings()
+    view.click()
+    assert(feedback == L.SETTINGS_PENDING and not LitePlusShoppingWindow:IsShown() and SettingsPanel:IsShown())
+    assert(SettingsPanel.search == "/lpshop")
+    SettingsPanel.pending, SettingsPanel.blocked = false, true
+    ns.OpenSettings()
+    assert(SettingsPanel.category == home:GetID() and SettingsPanel.search == "")
+    view.click()
+    assert(not LitePlusShoppingWindow:IsShown(), "keep the destination closed if Settings cannot close")
+    SettingsPanel.blocked = false
+    view.click()
+    assert(not SettingsPanel:IsShown() and LitePlusShoppingWindow:IsShown())
+    ns.OpenSettings()
+    assert(SettingsPanel:IsShown() and not LitePlusShoppingWindow:IsShown(), "Settings closes special windows")
+    portable.click()
+    assert(not SettingsPanel:IsShown() and LitePlusShoppingWindow:IsShown() and calls == 0)
+    SlashCmdList.LITEPLUSSHOP()
+    -- The native auction frame ends its interaction when hidden by Settings.
+    native:SetScript("OnHide", function() fire("AUCTION_HOUSE_CLOSED") end)
+    native:Show()
+    fire("AUCTION_HOUSE_SHOW")
+    ns.OpenSettings()
+    assert(SettingsPanel:IsShown() and not native:IsShown() and not LitePlusAuctionHelperTab:IsShown())
+    SettingsPanel:Close(true)
+    native:SetScript("OnHide", nil)
+end
 native:Show()
 fire("AUCTION_HOUSE_SHOW")
 click(LitePlusAuctionHelperTab)
@@ -175,9 +219,28 @@ assert(gearVisible and calls == 0)
 local function tab(name) return find("AuctionHouseFrameTopTabTemplate", name) end
 click(tab(L.SHOP_TITLE))
 assert(not gearVisible and tab(L.SHOP_TITLE).selected)
+click(tab(L.VALUATION_TITLE))
+assert(tab(L.VALUATION_TITLE).selected and calls == 0)
+ns.AuctionHelper.ToggleGear(true)
+ns.AuctionHelper.ToggleGear(true)
+assert(gearVisible and tab(L.FINDER_TITLE).selected)
+ns.AuctionHelper.ToggleGear()
+assert(not gearVisible and native.displayMode == AuctionHouseFrameDisplayMode.Buy)
+click(LitePlusAuctionHelperTab)
+click(tab(L.SHOP_TITLE))
+assert(tab(L.SHOP_TITLE).selected and LitePlusShoppingFinder:IsShown() and calls == 0)
+local function checkBusy(task)
+    local before, deadline = calls, LitePlusDB.auctionPrices.nextScanAt
+    assert(task.IsActive() and native:IsShown())
+    feedback = nil
+    ns.OpenSettings()
+    assert(feedback == L.SETTINGS_AUCTION_BUSY and not SettingsPanel:IsShown() and native:IsShown())
+    assert(task.IsActive() and calls == before and deadline == LitePlusDB.auctionPrices.nextScanAt)
+end
 local function scan(rows)
     replicate = rows
     click(LitePlusAuctionScanButton)
+    checkBusy(ns.AuctionScanner)
     fire("REPLICATE_ITEM_LIST_UPDATE")
 end
 scan({ lot(cloth, 2, 100, "Crafter"), lot(cloth, 2, 200), lot(cloth, 15, 4500),
@@ -282,6 +345,7 @@ do
     assert(#queries == 0 and #batches == 0 and shop.refresh:GetText() == L.SHOP_REFRESH)
     ready, cold = false, bolt
     start(shop.refresh)
+    checkBusy(refresh)
     ready = true
     fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
     fire("ITEM_KEY_ITEM_INFO_RECEIVED", cloth)
@@ -371,6 +435,7 @@ do
     click(valuation.priced)
     assert(#batches == 0 and valuation.refresh:GetText() == L.VALUATION_REFRESH)
     start(valuation.refresh)
+    checkBusy(refresh)
     local keys = batches[1]
     assert(#keys == 3 and keys[1].itemID == cloth and keys[2].itemSuffix == 1 and keys[3].itemSuffix == 2,
         "merge cloth, omit reserved bolts and ineligible stacks, query both filtered variants")
@@ -709,12 +774,14 @@ combat = false; fire("PLAYER_REGEN_ENABLED")
 assert(valuation:IsShown())
 prices.SetBagValuation(false)
 assert(not valuation:IsShown() and gearVisible)
+assert(not tab(L.VALUATION_TITLE):IsShown())
 prices.SetGearFinder(false)
 assert(tab(L.SHOP_TITLE).selected)
 ready = false
 click(LitePlusShoppingFinder.refresh)
 assert(ns.AuctionRefresh.IsActive())
 prices.SetShoppingList(false)
+assert(not portable.allowed() and not home:FindAction(L.CRAFT_PLAN_VIEW).allowed())
 ready = true
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
 assert(not ns.AuctionRefresh.IsActive())
@@ -722,16 +789,25 @@ assert(not market.Cost(cloth, 1) and list.GetReserved(cloth) == 4)
 prices.SetShowScanButton(false)
 assert(not LitePlusAuctionHelperTab:IsShown() and native.displayMode == AuctionHouseFrameDisplayMode.Buy)
 prices.SetShoppingList(true)
+assert(portable.allowed() and home:FindAction(L.CRAFT_PLAN_VIEW).allowed())
 click(LitePlusAuctionHelperTab)
 assert(tab(L.SHOP_TITLE).selected and not LitePlusAuctionScanButton:IsShown())
 click(LitePlusShoppingFinder.refresh)
 assert(ns.AuctionRefresh.IsActive())
 prices.SetEnabled(false)
+assert(not portable.allowed() and portable.tooltip() == L.PRICES_REQUIRED)
+assert(settings.LitePlus_ShoppingList.get() and not settings.LitePlus_ShoppingList.row.allowed())
 assert(not ns.AuctionRefresh.IsActive())
 assert(not market.GetCurrentPrice(cloth) and not LitePlusAuctionHelperTab:IsShown())
 assert(LitePlusDB.auctionPrices.vendorFinder and list.GetReserved(bolt) == 12)
+prices.SetEnabled(true)
+assert(portable.allowed() and settings.LitePlus_ShoppingList.row.allowed())
+assert(not home:FindAction(L.OPEN_FINDER).allowed(), "restore only the features that were enabled")
+prices.SetEnabled(false)
 prices.SetShoppingList(false)
 prices.Initialize(LitePlusDB)
 assert(not prices.GetShoppingList() and not prices.GetBagValuation() and not prices.IsEnabled())
 assert(list.GetReserved(bolt) == 12 and not market.Cost(bolt, 1))
+ns.OpenSettings()
+assert(SettingsPanel:IsShown() and not native:IsShown(), "a completed or stopped job must not block Settings")
 print("PASS: " .. locale .. " profession to shopping, actual tiers, reserves, valuation, handoff, combat and settings")

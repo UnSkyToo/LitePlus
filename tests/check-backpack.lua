@@ -505,7 +505,12 @@ ContainerFrameSettingsManager = {
     IsUsingCombinedBags = function(_, id) return combined and (id == nil or id >= 0 and id <= 4) end,
     MarkBagsShownDirty = noop,
 }
-function ContainerFrame_AllowedToOpenBags() return allowed end
+Enum.GameRule = { BagsUIDisabled = 1 }
+C_GameRules = { IsGameRuleActive = function(rule)
+    assert(rule == Enum.GameRule.BagsUIDisabled)
+    return not allowed
+end }
+loadRange("local FullscreenFrame = UIParent;", "function ToggleBackpack_Combined()")
 function ContainerFrame_IsHeldBag(id) return id >= 0 and id <= 5 or id == -1 end
 function ContainerFrame_IsGenericHeldBag(id) return id >= 0 and id <= 4 end
 function ContainerFrameUtil_GetShownFrameForID(id)
@@ -577,7 +582,8 @@ local db = { inventory = { keep = true } }
 ns.Backpack.Initialize(db)
 local function toggle(target) (target or ns).Backpack.Toggle(); tick() end
 assert(ns.Backpack.IsEnabled() and not LitePlusBackpack)
-local settings, actions = dofile("tests/support/settings.lua")
+local settings, _, settingsPages = dofile("tests/support/settings.lua")
+CanOpenPanels = dofile("tests/support/settings-panel.lua")(sourceRoot .. "/AddOns")
 StaticPopupDialogs, DELETE, CANCEL = {}, "Delete", "Cancel"
 loadAddon(ns, "Bank")
 for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips", "MinimapButton", "LevelingWindow", "QuestPins", "QuestDots" }) do
@@ -585,6 +591,8 @@ for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips",
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
 ns.AuctionPrices.HasVendorFinder = function() return false end
+ns.AuctionScanner, ns.AuctionRefresh = { IsActive = noop }, { IsActive = noop }
+ns.ShoppingTracker, ns.GearFinder = { Open = noop }, { Open = noop }
 ns.SpellAlerts = { defaults = {}, Preview = noop }
 loadAddon(ns, "Settings")
 ns.RegisterSettings()
@@ -640,6 +648,60 @@ assert(not window.CurrencyButton.Icon.vertexColor and not reagentButton.Icon.ver
 assert((not db.backpackPreview.collapsed.reagentBag) == true and reagentButton:IsShown() and reagentButton.Icon.width == 17)
 assert(reagentButton.Icon.atlas == "Professions_Tracking_Herb")
 assert(keyButton.point[2] == reagentButton.point[2] + 37)
+do
+    local home = settingsPages[1]:FindAction(ns.L.OPEN_BACKPACK_PREVIEW)
+    local bags = setting.category:FindAction(ns.L.OPEN_BACKPACK_PREVIEW)
+    -- Run the native button's state evaluation on the events registered by each row.
+    local controls = readSource("Blizzard_Settings_Shared/Blizzard_SettingControls.lua")
+    local code = sourceRange("function SettingsButtonControlMixin:SetButtonState(",
+        "function CreateSettingsButtonInitializer(", controls)
+    local mixin = {}
+    setfenv(assert(loadstring(code)), {
+        SettingsButtonControlMixin = mixin, SettingsListElementMixin = { EvaluateState = noop },
+    })()
+    local xml = assert(io.open("Settings.xml", "r"))
+    local template = xml:read("*a")
+    xml:close()
+    local function bind(row)
+        local control = CreateFrame("Frame")
+        control.Button = CreateFrame("Button", nil, control)
+        local init = assert(template:match('<Frame name="' .. row:GetTemplate()
+            .. '" inherits="SettingButtonControlTemplate".-<OnLoad inherit="append">(.-)</OnLoad>'))
+        assert(loadstring("return function(self) " .. init .. " end"))()(control)
+        control.SetButtonState, control.DisplayEnabled = mixin.SetButtonState, noop
+        function control:IsEnabled() return true end
+        function control:GetElementData() return { EvaluateModifyPredicates = row.allowed } end
+        for event in pairs(row.events) do control:RegisterEvent(event) end
+        control:SetScript("OnEvent", mixin.EvaluateState)
+        mixin.EvaluateState(control)
+        return control
+    end
+    local quick, feature = bind(home), bind(bags)
+    local feedback
+    UIErrorsFrame = { AddMessage = function(_, message) feedback = message end }
+    assert(CanOpenPanels() and ContainerFrame_AllowedToOpenBags())
+    ns.OpenSettings(); tick()
+    assert(SettingsPanel:IsShown() and not window:IsShown() and quick.Button.enabled and feature.Button.enabled)
+    assert(not CanOpenPanels() and not ContainerFrame_AllowedToOpenBags(), "Settings occupies the center panel")
+    combat = true; fire("PLAYER_REGEN_DISABLED")
+    assert(not quick.Button.enabled and not feature.Button.enabled, "both buttons must grey out on combat entry")
+    assert(quick.Button.motionWhileDisabled and feature.Button.motionWhileDisabled, "keep hover hints on disabled buttons")
+    for _, row in ipairs({ home, bags }) do
+        assert(not row.allowed() and row.tooltip() == ns.L.BACKPACK_SETTINGS_COMBAT)
+        feedback = nil
+        row.click(); tick() -- A queued click must still respect combat lockdown.
+        assert(feedback == ns.L.BACKPACK_SETTINGS_COMBAT and SettingsPanel:IsShown() and not window:IsShown())
+    end
+    SlashCmdList.LITEPLUSBACKPACK(); tick()
+    assert(not window:IsShown(), "the regular bag path also respects the center panel")
+    combat = false; fire("PLAYER_REGEN_ENABLED"); tick()
+    assert(quick.Button.enabled and feature.Button.enabled and home.tooltip() == ns.L.BACKPACK_PREVIEW_HINT)
+    quick:UnregisterAllEvents()
+    feature:UnregisterAllEvents()
+    SettingsPanel:Close(true)
+    assert(CanOpenPanels() and ContainerFrame_AllowedToOpenBags())
+    UIErrorsFrame = nil
+end
 local allocations = created
 combat = true
 fire("PLAYER_REGEN_DISABLED")
@@ -655,8 +717,9 @@ do
     assert(checks == 500 and copies == 0 and metadata == 0 and renders == before,
         "only size-check the backpack, keyring and three unequipped slots while hidden")
     checks = 0
-    actions[ns.L.OPEN_BACKPACK_PREVIEW](); tick()
+    SlashCmdList.LITEPLUSBACKPACK(); tick()
     assert(checks == 7 and copies == 0 and renders == before + 1, "check each bag once on open")
+    assert(window:IsShown() and not SettingsPanel:IsShown() and not window.raised)
     fire("BAG_UPDATE_DELAYED"); tick()
     assert(checks == 14 and copies == 0 and renders == before + 2, "reuse a stable layout")
     ns.GetBagSize, CopyTable, C_Item.GetItemInfoInstant = getSize, copy, info
@@ -1389,11 +1452,20 @@ for _, mode in ipairs({ false, true }) do
     ToggleBag(1);tick();assert(window:IsShown())
     ToggleBag(1);tick();assert(not window:IsShown())
     OpenBackpack();tick();assert(window:IsShown())
-    CloseBackpack();tick();assert(not window:IsShown())
+    window.Search:SetText("ore"); tick()
+    ns.OpenSettings(); tick()
+    assert(SettingsPanel:IsShown() and not window:IsShown() and window.Search:GetText() == "")
+    local page = mode and settingsPages[1] or setting.category
+    page:FindAction(ns.L.OPEN_BACKPACK_PREVIEW).click(); tick()
+    assert(window:IsShown() and not SettingsPanel:IsShown() and window.Search:GetText() == "")
+    ns.Backpack.Open(); tick()
+    assert(window:IsShown() and window.raised, "an explicit open must not toggle the backpack shut")
+    CloseBackpack();tick()
     OpenBag(5);tick();assert(window:IsShown())
     CloseBag(5);tick();assert(not window:IsShown())
     local merchant, bank = CreateFrame("Frame", "ReviewMerchant"), CreateFrame("Frame", "ReviewBank")
     OpenAllBags(merchant);tick();assert(window:IsShown())
+    ns.Backpack.Open(); tick()
     CloseAllBags(bank);tick();assert(window:IsShown(), "unrelated interaction must not close the bags")
     CloseAllBags(merchant);tick();assert(not window:IsShown())
     ItemButtonUtil.GetItemContextMatchResultForContainer = function() return 0 end

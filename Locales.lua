@@ -1,9 +1,36 @@
 local _, ns = ...
 
 local L = {
+    QUICK_OPEN = "快捷打开",
+    GENERAL_SETTINGS = "常规设置",
+    HOME_HINT = "展开左侧的 LitePlus，选择要设置的功能。鼠标移到选项上可查看说明。",
+    SETTINGS_PENDING = "LitePlus：请先应用或撤销尚未生效的游戏设置。",
+    SETTINGS_AUCTION_BUSY = "LitePlus：打开设置会关闭拍卖行。请等待扫描完成或结束手动刷新后再试。",
+    SHOPPING_AND_CRAFTING = "购物与制作",
+    AUCTIONS_AND_VALUE = "拍卖与估值",
+    GEAR_AND_SCORES = "装备与评分",
+    PRICES_SCOPE = "关闭后暂停采集报价、购物清单、制作成本、装备选购和背包估值。保留历史价格和清单。",
+    PRICES_REQUIRED = "请先在「拍卖与估值」中启用拍卖行价格，才能使用购物清单、制作成本和装备选购。",
+    AT_AUCTION = "在拍卖行",
+    AUCTION_HELPER_GUIDE = "与拍卖师交互后，点击拍卖行底部的「拍卖助手」。扫描价格时请保持拍卖行打开。",
+    VALUATION_GUIDE = "在「拍卖助手」中选择「背包估值」，查看留用后的可拍卖余量和预计到手金额。",
+    PORTABLE_LIST = "随身购物清单",
+    SHOP_VIEW_HINT = "非战斗时输入 /lpshop 可查看缺少的物品和制作计划，无需扫描拍卖行。",
+    SHOP_PLAN_HINT = "在自己的专业界面选择已学配方，设置制作次数后点击「加入清单」。",
+    SHOP_MERCHANT_HINT = "商人出售缺少的材料时，商店旁会显示所需数量和页码。请在商店中手动购买。",
+    SHOP_MANAGE_HINT = "打开拍卖行 → 拍卖助手 → 购物清单，可编辑购买目标、常备数量、待取数量、限价和制作计划。",
+    OPEN_FINDER = "查看装备",
+    FINDER_OPEN_HINT = "请先在拍卖助手中扫描价格。离开拍卖行后，输入 /lpgear 可查看本次登录的装备快照。",
+    OPEN_ZONES = "查看推荐",
+    ZONES_DISABLED = "请先在「地图与练级」中启用练级地图按钮。",
+    SHOP_SEARCH_TAGS = { "材料", "买材料", "补货", "采购", "商人", "制作计划" },
+    CRAFTING_SEARCH_TAGS = { "制造", "利润", "配方", "材料成本" },
+    GEAR_SEARCH_TAGS = { "装备推荐", "装备提升", "升级" },
+    INVENTORY_SEARCH_TAGS = { "小号", "银行记录", "角色库存" },
+    ZONE_SEARCH_TAGS = { "升级", "经验", "任务推荐", "练级路线" },
     MAPS_AND_LEVELING = "地图与练级",
     SHOW_MINIMAP_BUTTON = "显示小地图按钮",
-    MINIMAP_BUTTON_HINT = "非战斗时左键点击可打开 LitePlus 设置。",
+    MINIMAP_BUTTON_HINT = "非战斗时左键点击打开 LitePlus 设置。游戏会关闭拍卖行、背包等窗口。",
     MINIMAP_DRAG_HINT = "按住左键可沿圆形小地图边缘拖动。",
     COMBAT_ALERTS = "战斗辅助",
     PROC_OVERLAYS = "显示技能触发特效",
@@ -17,6 +44,7 @@ local L = {
     PROC_SCALE = "特效大小",
     PROC_OPACITY = "特效不透明度",
     PROC_PREVIEW = "预览效果",
+    PROC_PREVIEW_HINT = "非战斗时点击「预览效果」或输入 /lpproc test，预览已开启的效果 5 秒。",
     PROC_WAIT = "LitePlus：请在脱离战斗和光环限制后预览。",
     PROC_DISABLED = "LitePlus：请先启用技能触发特效或动作条高亮。",
     PROC_NO_AURAS = "LitePlus：无法加载暴雪光环控件，部分技能无法提示。",
@@ -32,6 +60,7 @@ local L = {
     BACKPACK_PREVIEW = "整合背包",
     BACKPACK_PREVIEW_HINT = "通过常规背包按键、背包按钮或 /lpbags 打开。通用背包合并在上方，材料包、专业包和弹药包按类型分组，钥匙在最下方。底部图标可展开或收起分区，拖动标题可保存位置。战斗中的开关更改会在脱离战斗后生效。",
     OPEN_BACKPACK_PREVIEW = "打开背包",
+    BACKPACK_SETTINGS_COMBAT = "战斗中无法从设置打开背包。请先关闭设置，再按背包快捷键或输入 /lpbags。",
     UNIFIED_BANK = "整合银行",
     UNIFIED_BANK_HINT = "将个人银行合并到一个可滚动的独立窗口。拖动标题可保存位置，底部可折叠分区、点击锁购买下一个包位或更换背包。首次开户由游戏处理。下次打开银行时应用更改，战斗中暂缓。",
     BANK_BUY_NEXT = "点击购买下一个银行包位",
@@ -85,7 +114,7 @@ local L = {
     ITEM_TOOLTIPS = "物品提示",
     ITEM_TIPS = "显示物品等级与装备评分",
     ITEM_TIPS_HINT = "显示物品等级和各专精的换装评分变化。评分计入换装时获得或失去的已知静态套装属性。1–59 级使用练级权重，60 级使用 PvE 权重。",
-    AUCTION_PRICES = "显示拍卖行价格",
+    AUCTION_PRICES = "启用拍卖行价格",
     AUCTION_PRICES_HINT = "显示最近记录的拍卖参考单价。按住 Shift 查看整组参考价和记录时间。浏览、搜索和全量扫描都会更新报价，包括其他插件发起的全量扫描。关闭后保留记录。未标注「不收购」的物品也可能被商人拒收。",
     CRAFTING_COSTS = "显示专业制作成本",
     CRAFTING_COSTS_HINT = "需要开启拍卖行价格。制作差价表示自制比直接购买能省多少，出售利润还会扣除成交手续费。绿色为正，红色为负。按住 Shift 查看材料明细和整批金额。",
@@ -113,9 +142,9 @@ local L = {
     SHOW_AUCTION_SCAN_BUTTON = "显示拍卖行扫描按钮",
     AUCTION_SCAN_BUTTON_HINT = "在「拍卖助手」页内右上角显示「扫描价格」。隐藏后仍会更新价格。使用其他插件扫描时，请等 LitePlus 处理完数据再关闭拍卖行。",
     AUCTION_HELPER = "拍卖助手",
-    AUCTION_SHOPPING = "启用拍卖行购物清单",
+    AUCTION_SHOPPING = "启用购物清单",
     AUCTION_SHOPPING_HINT = "需要开启拍卖行价格。在专业界面添加制作计划，输入 /lpshop 随时查看清单。商人出售缺少的物品时会显示提醒。关闭时保留清单及留用数量。",
-    AUCTION_VALUATION = "启用拍卖行背包估值",
+    AUCTION_VALUATION = "启用背包估值",
     AUCTION_VALUATION_HINT = "需要开启拍卖行价格。按留用后的可拍卖余量估值。预计到手按每行一次成交扣除手续费，未计流拍损失。实际成交价可能不同。",
     AUCTION_SNAPSHOT = "上次扫描 %s",
     AUCTION_SCAN_ONLY = "点击右上角的「扫描价格」更新报价。可在设置中开启拍卖助手的各个页面。",
@@ -163,10 +192,10 @@ local L = {
     REFRESH_STOPPED = "已停止刷新，保留已收到的报价。",
     REFRESH_TIMEOUT = "等待拍卖行数据超时。未刷新项保留原记录。",
     REFRESH_FAILED = "无法完成查询，请稍后重试。",
-    FINDER_SETTING = "启用拍卖行装备选购",
+    FINDER_SETTING = "启用装备选购",
     FINDER_HINT = "需要开启拍卖行价格。全量扫描后，打开「拍卖助手」或输入 /lpgear 查看本次登录的装备快照。关闭此项会清除快照，保留历史价格。",
     SHOP_TITLE = "购物清单",
-    SHOP_DISABLED = "请先在物品提示设置中启用拍卖行价格和购物清单。",
+    SHOP_DISABLED = "请先在「拍卖与估值」中启用拍卖行价格，再在「购物与制作」中启用购物清单。",
     SHOP_TRACKER_EMPTY = "可在专业界面或拍卖助手中添加物品。",
     SHOP_TRACKER_WAIT = "正在读取角色或背包，缺少数量暂时未知。",
     SHOP_MERCHANT = "购物清单 · 本店可购", SHOP_MERCHANT_PAGE = "页码",
@@ -198,7 +227,7 @@ local L = {
     SHOP_BAD_CRAFTS = "制作次数须为正整数。", SHOP_PART = "材料 %d / %d    %s × %d",
     FINDER_TITLE = "装备选购",
     FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
-    FINDER_DISABLED = "请先在物品提示设置中启用拍卖行价格和装备选购。",
+    FINDER_DISABLED = "请先在「拍卖与估值」中启用拍卖行价格，再在「装备与评分」中启用装备选购。",
     FINDER_MODES = { picks = "部位推荐", cheapest = "最低花费", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
     FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
         [10] = "手", [11] = "戒指", [13] = "饰品", [15] = "背部", [16] = "主手", [17] = "副手", [18] = "远程", bag = "背包" },
@@ -317,9 +346,36 @@ ns.L = L
 
 local locale = GetLocale()
 if locale == "enUS" or locale == "enGB" then
+    L.QUICK_OPEN = "Quick access"
+    L.GENERAL_SETTINGS = "General"
+    L.HOME_HINT = "Expand LitePlus on the left to choose a feature. Hover over a setting for details."
+    L.SETTINGS_PENDING = "LitePlus: Apply or discard your pending game settings first."
+    L.SETTINGS_AUCTION_BUSY = "LitePlus: Settings closes the auction house. Wait for the scan to finish or stop the manual refresh first."
+    L.SHOPPING_AND_CRAFTING = "Shopping and crafting"
+    L.AUCTIONS_AND_VALUE = "Auctions and valuation"
+    L.GEAR_AND_SCORES = "Gear and scores"
+    L.PRICES_SCOPE = "Turning this off pauses price tracking, Shopping List, crafting costs, Gear Finder and Bag Valuation. Saved prices and lists are kept."
+    L.PRICES_REQUIRED = "Enable auction prices under Auctions and valuation to use Shopping List, crafting costs and Gear Finder."
+    L.AT_AUCTION = "At the auction house"
+    L.AUCTION_HELPER_GUIDE = "Talk to an auctioneer and click Auction Helper at the bottom of the auction house. Keep it open while scanning."
+    L.VALUATION_GUIDE = "In Auction Helper, choose Bag Valuation to see auctionable surplus after reserves and estimated net proceeds."
+    L.PORTABLE_LIST = "Portable list"
+    L.SHOP_VIEW_HINT = "Outside combat, type /lpshop to check missing items and crafting plans without an auction scan."
+    L.SHOP_PLAN_HINT = "In your profession window, select a learned recipe, set the craft count and click Add to List."
+    L.SHOP_MERCHANT_HINT = "Merchants selling missing materials show quantities and page numbers beside the shop. Buy items manually."
+    L.SHOP_MANAGE_HINT = "Open Auction Helper → Shopping List at the auction house to edit targets, reserves, pending pickups, limits and plans."
+    L.OPEN_FINDER = "Open Gear Finder"
+    L.FINDER_OPEN_HINT = "Scan prices in Auction Helper. Type /lpgear away from the auction house to view gear from this session."
+    L.OPEN_ZONES = "View recommendations"
+    L.ZONES_DISABLED = "Enable the leveling zone button under Maps and leveling first."
+    L.SHOP_SEARCH_TAGS = { "materials", "reagents", "restock", "buy", "merchant", "crafting plans" }
+    L.CRAFTING_SEARCH_TAGS = { "profit", "recipe", "material costs" }
+    L.GEAR_SEARCH_TAGS = { "gear upgrades", "equipment", "recommendations" }
+    L.INVENTORY_SEARCH_TAGS = { "alts", "bank records", "character inventory" }
+    L.ZONE_SEARCH_TAGS = { "level up", "experience", "XP", "quest recommendations", "leveling route" }
     L.MAPS_AND_LEVELING = "Maps and leveling"
     L.SHOW_MINIMAP_BUTTON = "Show minimap button"
-    L.MINIMAP_BUTTON_HINT = "Left-click outside combat to open LitePlus settings."
+    L.MINIMAP_BUTTON_HINT = "Left-click outside combat to open LitePlus settings. The game closes the auction house, bags and other windows."
     L.MINIMAP_DRAG_HINT = "Drag to move the button around the round minimap."
     L.COMBAT_ALERTS = "Combat alerts"
     L.PROC_OVERLAYS = "Show spell alerts"
@@ -333,6 +389,7 @@ if locale == "enUS" or locale == "enGB" then
     L.PROC_SCALE = "Spell alert size"
     L.PROC_OPACITY = "Spell alert opacity"
     L.PROC_PREVIEW = "Preview alerts"
+    L.PROC_PREVIEW_HINT = "Outside combat, click Preview alerts or type /lpproc test for a five-second preview of enabled effects."
     L.PROC_WAIT = "LitePlus: Preview is available after combat and aura restrictions end."
     L.PROC_DISABLED = "LitePlus: Enable spell alerts or action button highlights first."
     L.PROC_NO_AURAS = "LitePlus: Blizzard aura controls are unavailable. Some alerts will be missing."
@@ -348,6 +405,7 @@ if locale == "enUS" or locale == "enGB" then
     L.BACKPACK_PREVIEW = "Unified backpack"
     L.BACKPACK_PREVIEW_HINT = "Open with the usual bag keys, bag buttons or /lpbags. General bags share the top grid; reagent, profession and ammunition bags are grouped by type, with keys last. Bottom icons toggle sections, and dragging the title saves the position. Changes to the main toggle during combat apply after combat ends."
     L.OPEN_BACKPACK_PREVIEW = "Open backpack"
+    L.BACKPACK_SETTINGS_COMBAT = "You can't open the backpack from Settings in combat. Close Settings, then use your bag key or type /lpbags."
     L.UNIFIED_BANK = "Unified bank"
     L.UNIFIED_BANK_HINT = "Use a separate window matching the unified backpack. Drag the title to save its position. At the bottom, fold sections, click a lock to buy the next slot or change bags. Blizzard handles first-time setup. Changes apply on the next bank visit outside combat."
     L.BANK_BUY_NEXT = "Click to buy the next bank bag slot"
@@ -402,7 +460,7 @@ if locale == "enUS" or locale == "enGB" then
     L.ITEM_TOOLTIPS = "Item tooltips"
     L.ITEM_TIPS = "Show item levels and gear scores"
     L.ITEM_TIPS_HINT = "Show item level and the score change for each talent tree, including known static set bonuses gained or lost. Scores use leveling weights at levels 1–59 and PvE weights at level 60."
-    L.AUCTION_PRICES = "Show auction prices"
+    L.AUCTION_PRICES = "Enable auction prices"
     L.AUCTION_PRICES_HINT = "Show the last recorded auction price per item. Hold Shift for the stack estimate and record time. Browsing, searches and full scans by LitePlus or other addons update prices. Turning this off keeps your records. Vendors can still refuse items that lack the \"Not accepted\" warning."
     L.CRAFTING_COSTS = "Show profession crafting costs"
     L.CRAFTING_COSTS_HINT = "Requires auction prices. Crafting savings compare making an item with buying it. Sale profit also deducts the auction fee. Green means a gain and red means a loss. Hold Shift for materials and batch totals."
@@ -430,9 +488,9 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOW_AUCTION_SCAN_BUTTON = "Show auction house scan button"
     L.AUCTION_SCAN_BUTTON_HINT = "Show Scan prices at the top right of the Auction Helper tab. Prices still update when the button is hidden. When scanning with another addon, keep the auction house open until LitePlus finishes."
     L.AUCTION_HELPER = "Auction Helper"
-    L.AUCTION_SHOPPING = "Enable auction house Shopping List"
+    L.AUCTION_SHOPPING = "Enable Shopping List"
     L.AUCTION_SHOPPING_HINT = "Requires auction prices. Add plans in your profession window and type /lpshop to view the list. Merchants show reminders for missing items they sell. Turning this off keeps your list and reserves."
-    L.AUCTION_VALUATION = "Enable auction house Bag Valuation"
+    L.AUCTION_VALUATION = "Enable Bag Valuation"
     L.AUCTION_VALUATION_HINT = "Requires auction prices. Estimate the value of auctionable surplus after reserves. Net proceeds assume one sale per row and exclude deposits lost on failed listings. Actual prices may differ."
     L.AUCTION_SNAPSHOT = "Last scan %s"
     L.AUCTION_SCAN_ONLY = "Click Scan prices at the top right to update quotes. Enable Auction Helper pages in settings."
@@ -480,10 +538,10 @@ if locale == "enUS" or locale == "enGB" then
     L.REFRESH_STOPPED = "Refresh stopped. Completed quotes were kept."
     L.REFRESH_TIMEOUT = "Auction house timed out. Unchecked items keep their previous records."
     L.REFRESH_FAILED = "Could not complete the query. Try again later."
-    L.FINDER_SETTING = "Enable auction house Gear Finder"
+    L.FINDER_SETTING = "Enable Gear Finder"
     L.FINDER_HINT = "Requires auction prices. After a full scan, open Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
     L.SHOP_TITLE = "Shopping List"
-    L.SHOP_DISABLED = "Enable auction prices and Shopping List under Item tooltips first."
+    L.SHOP_DISABLED = "Enable auction prices under Auctions and valuation and Shopping List under Shopping and crafting."
     L.SHOP_TRACKER_EMPTY = "Add items in your profession window or Auction Helper."
     L.SHOP_TRACKER_WAIT = "Waiting for character or bag data. Missing quantities are unknown."
     L.SHOP_MERCHANT, L.SHOP_MERCHANT_PAGE = "Shopping List · Sold here", "Page"
@@ -516,7 +574,7 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_BAD_CRAFTS, L.SHOP_PART = "Enter a positive whole number of crafts.", "Material %d / %d    %s × %d"
     L.FINDER_TITLE = "Gear Finder"
     L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"
-    L.FINDER_DISABLED = "Enable auction prices and Gear Finder under Item tooltips first."
+    L.FINDER_DISABLED = "Enable auction prices under Auctions and valuation and Gear Finder under Gear and scores."
     L.FINDER_MODES = { picks = "Top picks", cheapest = "Lowest cost", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
     L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",
         [10] = "Hands", [11] = "Rings", [13] = "Trinkets", [15] = "Back", [16] = "Main hand", [17] = "Off hand", [18] = "Ranged", bag = "Bags" }

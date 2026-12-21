@@ -510,6 +510,18 @@ local function placeButton()
     if panel and panel:IsShown() then placePanel() end
 end
 
+function module.Open()
+    if not options.enabled or not button then return end
+    if not panel then createPanel() end
+    if panel:IsShown() then panel:Raise(); return end
+    selected, pinned, previewing = player and player.map, false, false
+    wipe(requestedNames)
+    wipe(requestedRewards)
+    placePanel()
+    panel:Show()
+    render()
+end
+
 local function createButton()
     button = CreateFrame("Button", nil, UIParent)
     button:SetSize(48, 48)
@@ -568,17 +580,7 @@ local function createButton()
     end)
     button:SetScript("OnClick", function(self)
         hideTip(self)
-        if not panel then createPanel() end
-        if panel:IsShown() then
-            panel:Hide()
-        else
-            selected, pinned, previewing = player and player.map, false, false
-            wipe(requestedNames)
-            wipe(requestedRewards)
-            placePanel()
-            panel:Show()
-            render()
-        end
+        if panel and panel:IsShown() then panel:Hide() else module.Open() end
     end)
 end
 

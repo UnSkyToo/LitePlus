@@ -436,13 +436,18 @@ function tracker.SetEnabled(active)
     tracker.Refresh()
 end
 
-function tracker.Toggle()
+function tracker.Open()
     if not enabled then print("LitePlus: " .. L.SHOP_DISABLED); return end
     if InCombatLockdown() then return end
-    if window and window:IsShown() then window:Hide(); return end
+    if window and window:IsShown() then window:Raise(); return end
     if not window then buildWindow() end
     window:Show()
     tracker.Refresh()
+end
+
+function tracker.Toggle()
+    if window and window:IsShown() and not InCombatLockdown() then window:Hide(); return end
+    tracker.Open()
 end
 
 SLASH_LITEPLUSSHOP1 = "/lpshop"

@@ -486,13 +486,24 @@ function finder.Show(parent)
     window:Show()
 end
 
-function finder.Toggle()
+local function open(toggle)
     if not enabled() then print("LitePlus: " .. L.FINDER_DISABLED); return end
     if InCombatLockdown() then return end
-    if opened then helper.ToggleGear(); return end
-    if standalone and standalone:IsShown() then finder.Hide(); return end
+    if opened then helper.ToggleGear(not toggle); return end
+    if standalone and standalone:IsShown() then
+        if toggle then finder.Hide() else standalone:Raise() end
+        return
+    end
     if not standalone then buildStandalone() end
     finder.Show(standalone)
+end
+
+function finder.Open()
+    open(false)
+end
+
+function finder.Toggle()
+    open(true)
 end
 
 function finder.Refresh(isOpen, isScanning)
