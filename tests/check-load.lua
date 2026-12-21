@@ -17,6 +17,7 @@ TooltipDataProcessor = { AddLinePostCall = noop, AddLinePreCall = noop, AddToolt
 
 local toggles = {
     "ShowMinimapButton", "LevelingZones", "QuestPins", "QuestDots",
+    "Proc_overlays", "Proc_buttons", "Proc_timer",
     "BackpackPreview", "UnifiedBank", "MovableBags", "ItemTips", "AuctionPrices",
     "CraftingCosts", "NeutralCut", "ShowAuctionScanButton", "GearFinder", "ShoppingList", "BagValuation", "Inventory",
 }
@@ -24,7 +25,7 @@ local toggles = {
 local function replay(saved)
     -- Each load gets fresh event listeners, settings and auction hooks.
     local mock = dofile("tests/support/frames.lua")
-    local settings, _, categories = dofile("tests/support/settings.lua")
+    local settings, actions, categories = dofile("tests/support/settings.lua")
     StaticPopupDialogs, SlashCmdList, C_AuctionHouse = {}, {}, { ReplicateItems = noop }
     local deferred = 0
     local function defer() deferred = deferred + 1 end
@@ -47,7 +48,13 @@ local function replay(saved)
     local db, category = LitePlusDB, categories[1]
     assert(type(db) == "table" and (not saved or db == saved), "preserve the existing database")
     assert(#categories == 1 and category.name == "LitePlus", "expected one LitePlus settings category")
-    assert(category.count == #toggles, "unexpected number of settings")
+    assert(category.count == #toggles + 2, "unexpected number of settings")
+    assert(actions[ns.L.PROC_PREVIEW] == ns.SpellAlerts.Preview)
+    for key, default in pairs({ scale = 100, opacity = 80 }) do
+        local slider = assert(settings["LitePlus_Proc_" .. key])
+        assert(slider.kind == Settings.VarType.Number and slider.default == default)
+        assert(slider.get() == (saved and 65 or default) and slider.options.format(65) == "65%")
+    end
     assert(not settings.LitePlus_VendorFinder and not ns.AuctionPrices.GetVendorFinder(), "Vendor Deals is suspended")
     for _, name in ipairs(toggles) do
         local key = "LitePlus_" .. name
@@ -76,6 +83,7 @@ local market = "1:Test:Alliance:" .. GetLocale()
 local saved = {
     minimapButton = { enabled = false, angle = 0 }, levelingZones = { enabled = false },
     questPins = false, questDots = false, showGearScore = false,
+    spellAlerts = { overlays = false, buttons = false, timer = false, scale = 65, opacity = 65 },
     backpackPreview = { enabled = false }, bank = { enabled = false }, movableBags = { enabled = false },
     inventory = { enabled = false, characters = { Alt = { name = "Alt", money = 0 } } },
     shoppingList = { ["Player-1"] = { items = { [2589] = { keep = 3 } } } },

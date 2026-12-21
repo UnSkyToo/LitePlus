@@ -97,6 +97,29 @@ function ns.OpenSettings()
     Settings.OpenToCategory(categoryID)
 end
 
+local function registerCombatAlerts(category, layout)
+    local alerts = ns.SpellAlerts
+    local function setting(key, label, kind)
+        return Settings.RegisterProxySetting(category, "LitePlus_Proc_" .. key, kind, label, alerts.defaults[key],
+            function() return alerts.GetOption(key) end, function(value) alerts.SetOption(key, value) end)
+    end
+    local function slider(key, label, minimum, maximum)
+        local options = Settings.CreateSliderOptions(minimum, maximum, 5)
+        options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
+            return ("%d%%"):format(value)
+        end)
+        Settings.CreateSlider(category, setting(key, label, Settings.VarType.Number), options)
+    end
+    layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.COMBAT_ALERTS))
+    local overlays = setting("overlays", L.PROC_OVERLAYS, Settings.VarType.Boolean)
+    layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(overlays, L.PROC_PREVIEW,
+        alerts.Preview, nil, false, L.PROC_OVERLAYS_HINT))
+    Settings.CreateCheckbox(category, setting("buttons", L.PROC_BUTTONS, Settings.VarType.Boolean), L.PROC_BUTTONS_HINT)
+    Settings.CreateCheckbox(category, setting("timer", L.PROC_TIMER, Settings.VarType.Boolean), L.PROC_TIMER_HINT)
+    slider("scale", L.PROC_SCALE, 50, 150)
+    slider("opacity", L.PROC_OPACITY, 10, 100)
+end
+
 function ns.RegisterSettings()
     local category, layout = Settings.RegisterVerticalLayoutCategory(ns.addonName)
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.MAPS_AND_LEVELING))
@@ -119,6 +142,8 @@ function ns.RegisterSettings()
     local showDots = Settings.RegisterProxySetting(category, "LitePlus_QuestDots", Settings.VarType.Boolean,
         L.SHOW_QUEST_DOTS, dots.defaultEnabled, dots.IsEnabled, dots.SetEnabled)
     Settings.CreateCheckbox(category, showDots, L.QUEST_DOTS_HINT)
+
+    registerCombatAlerts(category, layout)
 
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.BAGS_AND_BANK))
     local backpack = ns.Backpack

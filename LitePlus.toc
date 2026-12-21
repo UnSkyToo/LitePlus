@@ -7,6 +7,7 @@
 ## Notes: Small tweaks for World of Warcraft: Forever.
 ## AllowLoadGameType: camelot
 ## SavedVariables: LitePlusDB
+## OptionalDeps: Blizzard_AuraContainer
 
 Core.lua
 Locales.lua
@@ -50,6 +51,11 @@ Modules\Leveling\QuestPins.lua
 Modules\Leveling\QuestDots.lua
 Modules\Leveling\LevelingProgress.lua
 Modules\Leveling\LevelingWindow.lua
+
+Modules\SpellActivation\Rules.lua
+Modules\SpellActivation\Display.lua
+Modules\SpellActivation\Buttons.lua
+Modules\SpellActivation\SpellActivation.lua
 
 Settings.lua
 Settings.xml

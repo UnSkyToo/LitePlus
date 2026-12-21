@@ -585,6 +585,7 @@ for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips",
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
 ns.AuctionPrices.HasVendorFinder = function() return false end
+ns.SpellAlerts = { defaults = {}, Preview = noop }
 loadAddon(ns, "Settings")
 ns.RegisterSettings()
 assert(settings.LitePlus_GearFinder and settings.LitePlus_ShowAuctionScanButton and not settings.LitePlus_VendorFinder)

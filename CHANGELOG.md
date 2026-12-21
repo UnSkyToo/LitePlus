@@ -1,5 +1,14 @@
 # LitePlus Changelog
 
+## Unreleased
+
+### Combat alerts
+
+- Added class spell alerts and gold highlights on Blizzard action bars for all nine Forever classes. Control the two displays independently under **Settings → AddOns → LitePlus → Combat alerts**. Both start enabled.
+- Adjust the size, opacity and countdown of the center effects. Type `/lpproc test` outside combat for a five-second preview. Type `/lpproc` to toggle native event diagnostics.
+- Highlights follow changes to reputation tracking and Alt+Z visibility. They clear when a temporary bar hides after dragging a spell, leaving Quick Keybind mode or closing the spellbook or professions overview.
+- Ice Lance keeps its moving border until both Fingers of Frost and the target's freeze have ended.
+
 ## 0.6.1
 
 ### Shopping List and merchant reminders

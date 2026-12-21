@@ -5,6 +5,8 @@ Run each script from the repository root in a separate Lua 5.1 process. The scri
 ```sh
 lua tests/check-load.lua
 lua tests/check-load.lua enUS
+lua tests/check-spell-activation.lua
+lua tests/check-spell-activation.lua enUS
 lua tests/check-leveling-zones.lua
 lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
@@ -26,7 +28,7 @@ lua tests/check-vendor-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
-The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It checks that the real initializers register one settings category and all 16 toggles exactly once. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
+The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It checks that the real initializers register one settings category, 19 toggles and two sliders exactly once. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
 
 The leveling replay uses synthetic quests for eligibility, mixed faction masks, weights, chain cutoffs and score limits. It checks low-level steps after local hand-ins, alternating quest levels and shared follow-ups reached through separate branches. It then loads the bundled quests and runs the actual window with a simulated character, including Darkshore's #3524 hand-in, the current-zone badge, next-level preview, delayed names and rewards, and a collapsed log. Run both languages after changing window text.
 
@@ -112,6 +114,24 @@ local loadAddon = dofile("tests/support/load.lua")
 - [settings.lua](support/settings.lua) records proxy settings by key, button actions by caption and registered categories in order. Load it before calling `ns.RegisterSettings()` or firing LitePlus's `ADDON_LOADED` event.
 
 Keep scenario data and checks such as whole-copper prices and bank retry limits in the replay that uses them. `GearWeightSource/check-tooltips.lua` stays self-contained so it also runs from source archives that omit `tests/`.
+
+## Combat alerts
+
+The replay covers all nine classes, native glow events before and during an aura, two causes for Ice Lance, stack thresholds, spell ranks, a spell macro, duplicate buttons, extra bar settings, combat paging, inaccessible values and cleanup. For Blizzard's actual action bar settings callback, candidate filtering, slot updates, stack handling, animation checks and visibility logic, pass the AddOns directory from either [71542](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) or [71567](https://github.com/Gethe/wow-ui-source/tree/3b81db7609867165b32032d9bc852a4ef6add27d). Engine widgets and combat restrictions remain simulated.
+
+```sh
+lua tests/check-spell-activation.lua zhCN "../wow-ui-source/Interface/AddOns"
+lua tests/check-spell-activation.lua enUS "../wow-ui-source/Interface/AddOns"
+```
+
+For a short mage check in Forever, disable other spell alert addons for the test, enable `/console scriptErrors 1`, then `/reload`.
+
+1. Place a learned spell such as Arcane Missiles on two bars. Run `/lpproc test` out of combat. Toggle the extra bar in Blizzard Settings during the preview. Only visible buttons should have borders. Verify the five-second cleanup and both LitePlus toggles.
+2. Check that Missile Barrage keeps its countdown if the game highlights Arcane Missiles. Heating Up should light Pyroblast only at three stacks. Check consumption, natural expiry, a spell macro, bar paging and returning from combat.
+3. On a frost mage, spend one of two Fingers of Frost charges. Only the left arc should remain. Freeze the target, spend the last charge, then switch to an unfrozen target. Repeat with the freeze ending first. Ice Lance should have one moving border until both effects are gone. Check for a jump in animation, doubled brightness, clipped edges or a lingering glow. The replay checks the shared animation group and the visible sources. The client renders the actual pixels.
+4. Toggle reputation tracking on the default layout and check the vertical position of the bottom bar's highlights. Hide the UI with Alt+Z, change action pages, restore the UI and preview again. Drag a spell onto a combat-only bar with the spellbook open. Close the book out of combat and check for stray highlights.
+5. With a combat-only bar, switch pages while dragging a spell, then release it. Resize the window while in Quick Keybind mode and exit. Open and close the professions overview. In each case the highlight should follow the temporary bar and disappear with it.
+6. With only center alerts enabled, use `/lpproc` to check visible spell IDs and native events. Duplicate placements of one spell ID should produce one line. Stop tracing and verify that messages stop. Watch for blocked clicks, taint or secret-value errors. The preview only checks drawing and button matching.
 
 ## Backpack and bank
 

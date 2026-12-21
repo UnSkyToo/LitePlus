@@ -21,7 +21,33 @@ This is an ongoing personal project, shared with anyone who might find it useful
 
 ## Settings
 
-Open **Settings → AddOns → LitePlus** for four groups on one page: **Maps and leveling**, **Bags and bank**, **Item tooltips**, and **Character inventory**. Backpack actions sit beside their corresponding toggles. Hover over a setting for details.
+Open **Settings → AddOns → LitePlus** for five groups on one page. These cover **Maps and leveling**, **Combat alerts**, **Bags and bank**, **Item tooltips**, and **Character inventory**. Hover over a setting for details.
+
+## Combat alerts
+
+**Show spell alerts** displays class effects around your character. **Highlight triggered action buttons** highlights matching spells on Blizzard's main and extra action bars. Both settings and **Show time left on spell alerts** start enabled. You can hide the center effects if another addon provides them. Blizzard's own alerts keep their game settings.
+
+Outside combat, use **Preview alerts** or type `/lpproc test` to see one sample effect and the matching buttons for your class's supported triggers for five seconds. Adjust the size and opacity of the center effects under **Combat alerts**. A gold border indicates a trigger. The usual range, resource and cooldown requirements still apply.
+
+| Class | Examples of triggers and highlighted actions |
+| --- | --- |
+| Mage | Fingers of Frost or a frozen target → Ice Lance. Missile Barrage → Arcane Missiles. Three stacks of Heating Up → Pyroblast. |
+| Warlock | Shadow Trance → Shadow Bolt. Decimation → Soul Fire. |
+| Druid | Eclipse → Starfire. |
+| Paladin | Infusion of Light → Holy Light. Hammer of Wrath lights up when usable against an enemy. |
+| Priest | Searing Light → Holy Nova. |
+| Shaman | Five stacks of Maelstrom Weapon → Lightning Bolt. |
+| Hunter | Rapid Killing → Aimed Shot, Arcane Shot and Multi-Shot. Mongoose Bite and Counterattack light up when usable. |
+| Rogue | Ghostly Strike → Ambush and Garrote. Riposte and Shank light up when usable. |
+| Warrior | Overpower, Revenge, Execute and Victory Rush light up when usable. |
+
+Fingers of Frost shows both arcs at two charges and only the left arc at one. Ice Lance has the same moving gold border whether you have Fingers of Frost, the target is frozen, or both. The border clears when neither effect remains. The center alerts still show each effect separately. General effects such as Clearcasting have a center alert only.
+
+The game supplies countdowns and stack counts on managed aura displays. They stay visible when Blizzard highlights the corresponding button. A highlight based solely on an action becoming usable has no timer.
+
+LitePlus matches ranks by spell ID and localized name. A macro is supported when the game identifies its current action as a spell. Duplicate buttons can light up together. New displays and changes to the center effects wait for combat and aura restrictions to end. If a page change needs more copies than were prepared, the extra copies wait as well. Unreadable button positions are skipped.
+
+For troubleshooting, type `/lpproc` to print each distinct matching spell ID on visible action bars and follow native spell alert events in chat. This works with only **Show spell alerts** enabled. Type it again to stop. The numbers describe Blizzard's own button glow. A zero can appear while LitePlus is adding a highlight. The trace is local and ends on reload.
 
 ## Forever quest database
 

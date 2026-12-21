@@ -124,7 +124,7 @@ ns.GearFinder = {
 }
 ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop }
 for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
-    "QuestPins", "QuestDots" }) do ns[name] = { Initialize = noop } end
+    "QuestPins", "QuestDots", "SpellAlerts" }) do ns[name] = { Initialize = noop } end
 ns.RegisterSettings = noop
 loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
     "AuctionQuotes", "AuctionSearch", "AuctionPrices", "AuctionHelper", "ShoppingList", "ShoppingTracker", "CraftingCosts",

@@ -30,6 +30,14 @@
 
 [Leveling/](../Modules/Leveling/) 中的 `LevelingZones` 判断任务资格、比较地区并预测后续任务。`LevelingProgress` 根据角色实际等级、游戏时间和经验计算升级进度。`LevelingWindow` 管理按钮、预览和详情。窗口与 `QuestPins` 共用 `QuestRows`，姓名板标记由 `QuestDots` 处理。小地图设置按钮独立放在 `MinimapButton.lua`。
 
+## 战斗辅助
+
+[SpellActivation/](../Modules/SpellActivation/) 中的 `Rules.lua` 只生成当前职业的光环、技能和纹理映射。`Buttons.lua` 按动作条当前槽位、法术 ID 和本地化名称匹配等级与宏，按按钮在屏幕上的位置摆放独立的发光层。`Display.lua` 在限制解除时准备控件，交由暴雪的 `AuraContainer` 处理光环显示、层数、动画和倒计时。
+
+`SpellActivation.lua` 管理开关、原生提示事件、技能可用状态和预览。动作条布局变化、界面恢复和临时显示动作条时共用一次延迟刷新，等暴雪更新按钮位置和可见性后再绑定。拖动技能通过网格事件刷新，快速按键绑定、法术书和专业总览通过各自的开关回调刷新。诊断命令复用按钮匹配逻辑，无需启用高亮。原生事件可以补充角色特效时，图案与光环文字分槽显示，切换图案保留倒计时和层数。
+
+每个冰枪术按钮只绑定一次。公开事件按寒冰指或目标冻结合并，角色周围的提示独立显示。战斗中，暴雪分别控制玩家和目标光环的纹理显隐。两张纹理在同一外圈位置使用同一个动画组、相同的播放顺序和 `ALPHAKEY` 混合模式。只要该按钮使用 LitePlus 的光环显示，动画组就保持同步运行，两个光环都消失后没有可见纹理。插件不读取受限的光环状态。用 `/lpproc` 核对原生事件时，输出中的 1 和 0 只描述游戏的高亮状态。回放和法师实测步骤见 [测试说明](../tests/README.md#combat-alerts)。
+
 ## 修改与验证
 
 移动文件时更新 TOC 和引用该路径的文档、署名。常规回放用 [load.lua](../tests/support/load.lua) 按文件名选择模块，按 TOC 顺序加载。新增依赖时也把它加入相关回放。先运行 [完整加载检查](../tests/check-load.lua)，再按 [回放说明](../tests/README.md) 验证相关功能。`GearWeightSource/check-tooltips.lua` 在不含 `tests/` 的源码包中独立运行。

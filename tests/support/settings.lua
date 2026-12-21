@@ -1,8 +1,9 @@
 local settings, actions, categories = {}, {}, {}
 local function noop() end
 
+MinimalSliderWithSteppersMixin = { Label = { Right = 1 } }
 Settings = {
-    VarType = { Boolean = "boolean" },
+    VarType = { Boolean = "boolean", Number = "number" },
     RegisterVerticalLayoutCategory = function(name)
         local category = { name = name, count = 0, GetID = function() return 1 end }
         return category, { AddInitializer = noop }
@@ -13,6 +14,11 @@ Settings = {
         return settings[key]
     end,
     CreateCheckbox = noop,
+    CreateSliderOptions = function(min, max, step)
+        return { min = min, max = max, step = step,
+            SetLabelFormatter = function(self, _, format) self.format = format end }
+    end,
+    CreateSlider = function(_, setting, options) setting.options = options end,
     RegisterAddOnCategory = function(category) categories[#categories + 1] = category end,
     CreateElementInitializer = function() return {} end,
 }
