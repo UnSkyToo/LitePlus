@@ -19,6 +19,11 @@
 - Highlights follow changes to reputation tracking and Alt+Z visibility. They clear when a temporary bar hides after dragging a spell, leaving Quick Keybind mode or closing the spellbook or professions overview.
 - Ice Lance keeps its moving border until both Fingers of Frost and the target's freeze have ended.
 
+### Maps and leveling
+
+- Added quest pickup locations in Mount Hyjal, including **Skill Issue**, and corrected class restrictions and quest chains.
+- The zone database now excludes 14 Abyssal Council quests marked unavailable in Silithus and eight quests assigned to the Ruins of Lordaeron dungeon.
+
 ## 0.6.1
 
 ### Shopping List and merchant reminders
