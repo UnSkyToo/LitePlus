@@ -6,14 +6,7 @@ ns.BagValuationData = data
 
 local function bagSize(bag)
     local size = ns.GetBagSize(bag)
-    if not number(size) then return end
-    if size > 0 then return size end
-    if bag == Enum.BagIndex.Backpack then return end
-    -- Zero slots can also mean the equipped bag is still loading.
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if not number(slot) then return end
-    local equipped = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
-    if not issecretvalue(equipped) and equipped == false then return 0 end
+    if number(size) and (size > 0 or ns.IsEmptyBagSlot(bag)) then return size end
 end
 
 local function gearName(id, link, name, slotName, location)

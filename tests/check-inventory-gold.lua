@@ -206,7 +206,7 @@ ContainerFrame1, ContainerFrameCombinedBags = bag(),bag()
 local sizes = { [0]=3, [1]=2, [6]=24, [7]=16, [8]=16, [9]=16 }
 local stacks = { [0]=9, [6]=5, [7]=4 }
 local cold, partial, blocked, open = false, false, false, false
-local socketOccupied
+local socketOccupied, carriedOccupied
 local bankReads, loads, ticker = 0,0
 function GetKeyRingSize() return 1 end
 ItemLocation = {
@@ -215,6 +215,7 @@ ItemLocation = {
 }
 C_Item = {
     DoesItemExist = function(loc)
+        if loc.equipmentSlotIndex==21 then return carriedOccupied end
         if loc.bagID==Enum.BagIndex.Characterbanktab then
             assert(loc.slotIndex==4, "the fourth bank container uses socket 4")
             return socketOccupied
@@ -292,6 +293,23 @@ fire("BAG_UPDATE",0);tick();fire("BAG_UPDATE",1);fire("BAG_UPDATE_DELAYED");tick
 assert(rec.bags[0][123]==9 and loads==1)
 cold=false;fire("ITEM_DATA_LOAD_RESULT",123,true);tick()
 assert(rec.bags[1][123]==5 and rec.bags[0][123]==4 and refreshes==0, "no refresh for an unchanged total")
+do
+    local previous = rec.bags
+    sizes[1],stacks[0]=0,9
+    fire("BAG_CONTAINER_UPDATE");tick()
+    assert(rec.bags==previous, "an unknown bag socket must not erase a saved count")
+    for _,occupied in ipairs({secret,true}) do
+        carriedOccupied=occupied
+        fire("BAG_CONTAINER_UPDATE");tick()
+        assert(rec.bags==previous, "wait for the equipped bag's capacity before publishing a transfer")
+    end
+    carriedOccupied=false
+    fire("BAG_CONTAINER_UPDATE");tick()
+    assert(not next(rec.bags[1]) and rec.bags[0][123]==9 and refreshes==0)
+    sizes[1],stacks[0]=2,4
+    fire("BAG_CONTAINER_UPDATE");tick()
+    assert(rec.bags[1][123]==5 and refreshes==0)
+end
 open=true;partial=true;fire("BANKFRAME_OPENED");tick()
 partial=false;blocked=true;pulse()
 assert(count(rec.bankTabs)==8 and refreshes==0)

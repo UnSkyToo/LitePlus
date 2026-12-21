@@ -215,14 +215,6 @@ local function bagItem(bag, slot)
     if not issecretvalue(loc) then return id, loc end
 end
 
-local function emptyBagSlot(bag)
-    if bag == Enum.BagIndex.Backpack then return false end
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if not number(slot) then return false end
-    local exists = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
-    return not issecretvalue(exists) and exists == false
-end
-
 -- Full links retain random attributes. Only carried items can be verified
 -- here; the inventory module's bank counts do not identify individual rolls.
 local function bagGear(result)
@@ -232,7 +224,7 @@ local function bagGear(result)
         local size = ns.GetBagSize(bag)
         -- Check every socket, even after finding an empty one. A bag whose
         -- capacity is still loading could contain an upgrade for any slot.
-        if not number(size) or (size == 0 and not emptyBagSlot(bag)) then
+        if not number(size) or (size == 0 and not ns.IsEmptyBagSlot(bag)) then
             missingBag, size = true, 0
         elseif size == 0 then
             smallest = 0

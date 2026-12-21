@@ -51,22 +51,6 @@ local function indexCharacters()
     end)
 end
 
-local function isEmptyBagSlot(bag)
-    if bag == Enum.BagIndex.Backpack then return false end
-    if bag == Enum.BagIndex.Keyring then return true end
-    local location
-    if carried[bag] then
-        local slot = C_Container.ContainerIDToInventoryID(bag)
-        if issecretvalue(slot) or not slot then return false end
-        location = ItemLocation:CreateFromEquipmentSlot(slot)
-    else
-        location = ns.GetBankBagLocation(bag)
-        if not location then return false end
-    end
-    local equipped = C_Item.DoesItemExist(location)
-    return not issecretvalue(equipped) and equipped == false
-end
-
 local function readSlot(location, counts)
     local info = C_Container.GetContainerItemInfo(location.bagID, location.slotIndex)
     if issecretvalue(info) then return false end
@@ -95,7 +79,7 @@ end
 
 local function readContainer(bag)
     local slots = ns.GetBagSize(bag)
-    if issecretvalue(slots) or not slots or (slots == 0 and not isEmptyBagSlot(bag)) then return end
+    if issecretvalue(slots) or not slots or (slots == 0 and not ns.IsEmptyBagSlot(bag)) then return end
     local counts, location, complete = {}, { bagID = bag }, true
     for slot = 1, slots do
         location.slotIndex = slot

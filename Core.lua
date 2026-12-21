@@ -25,6 +25,25 @@ function ns.GetBankBagLocation(bag)
     return ItemLocation:CreateFromBagAndSlot(Enum.BagIndex.Characterbanktab, index)
 end
 
+-- At zero capacity, only a confirmed empty socket (or an empty keyring)
+-- can be counted as empty. An equipped bag may still be loading.
+function ns.IsEmptyBagSlot(bag)
+    if bag == Enum.BagIndex.Backpack then return false end
+    if bag == Enum.BagIndex.Keyring then return true end
+    local location
+    if ns.CarriedBags[bag] then
+        local slot = C_Container.ContainerIDToInventoryID(bag)
+        if issecretvalue(slot) or type(slot) ~= "number" or slot <= 0
+            or slot > 2147483647 or slot % 1 ~= 0 then return false end
+        location = ItemLocation:CreateFromEquipmentSlot(slot)
+    else
+        location = ns.GetBankBagLocation(bag)
+    end
+    if not location then return false end
+    local equipped = C_Item.DoesItemExist(location)
+    return not issecretvalue(equipped) and equipped == false
+end
+
 function ns.GetBankBags()
     local bankType = Enum.BankType.Character
     local canView = C_Bank.CanViewBank(bankType)

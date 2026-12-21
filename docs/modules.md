@@ -24,6 +24,7 @@
 ## 背包、银行与物品提示
 
 - [Bags/](../Modules/Bags/) 中的 `BackpackLayout` 负责分类和排列，`BagGrid` 复用窗口控件与格子更新逻辑。`Backpack` 和 `Bank` 各自管理窗口与原生界面的交接。`MovableBags` 处理原生窗口移动。
+- 容量为零时，`Inventory`、`ShoppingList`、`BagValuationData` 和 `AuctionGear` 通过 Core 的 `ns.IsEmptyBagSlot` 确认空包位。主背包仍需等待，钥匙环可以为空，银行包位沿用 `ns.GetBankBagLocation`。各模块自行决定读取范围、数据不完整时的处理和重试时机。
 - `Inventory` 独立保存角色物品与金币记录。`ItemTips` 组织物品提示，各项装备比较共用 `GearScore`。
 
 ## 地图与练级

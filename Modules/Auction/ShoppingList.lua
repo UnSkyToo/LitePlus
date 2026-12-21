@@ -219,22 +219,13 @@ function list.RemovePlan(plan)
     return save(state, "plans", plan.key, nil)
 end
 
-local function emptyBag(bag)
-    if bag == Enum.BagIndex.Backpack then return false end
-    if bag == Enum.BagIndex.Keyring then return true end
-    local slot = C_Container.ContainerIDToInventoryID(bag)
-    if not positive(slot) then return false end
-    local equipped = C_Item.DoesItemExist(ItemLocation:CreateFromEquipmentSlot(slot))
-    return not issecretvalue(equipped) and equipped == false
-end
-
 -- The saved inventory can be stale or disabled. A missing occupied slot or
 -- zero capacity on an equipped bag invalidates the entire live count.
 function list.ReadBags()
     local counts = {}
     for _, bag in ipairs(ns.CarriedBagIDs) do
         local slots = ns.GetBagSize(bag)
-        if not count(slots) or (slots == 0 and not emptyBag(bag)) then return end
+        if not count(slots) or (slots == 0 and not ns.IsEmptyBagSlot(bag)) then return end
         for slot = 1, slots do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             if issecretvalue(info) then return end

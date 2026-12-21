@@ -167,6 +167,8 @@ With only the built-in bank space unlocked, all eight locks open the same native
 
 Both grids hide occupied slots with incomplete container records, including after an asynchronous load. Only incomplete slots are retried. Later slots get their own retry attempts. Closing the window stops the timer and cancels pending item callbacks.
 
+The inventory replay holds the previous bag snapshot when a zero-capacity bag socket is occupied or unreadable. A confirmed empty socket lets the transfer complete.
+
 The bank replay fires a layout change just before the final retry and runs the timer before the frame update. The deferred slot must still get its eighth read. Late purchases and unreadable capacities must hide stale controls and recover in the same window. The replay then deposits and withdraws an item from a newly loaded slot.
 
 Two observations still need client verification. In simulation, closing and reopening the bank within one frame can defer a setting change by one visit. With the native bank panel hidden, Blizzard's item context can omit the dimming cue for items ineligible for deposit.
