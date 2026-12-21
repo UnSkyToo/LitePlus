@@ -2107,6 +2107,8 @@ do
         assert(title and title.shown and not title.scripts.OnClick and not title.selected and button.shown)
         assert(gearParent.point=="TOPLEFT" and gearParent.anchor==14 and gearParent.y==-61)
         assert(gearParent.width==772 and gearParent.height==472 and gearParent.height-gearParent.y<=538-5)
+        assert(gearParent.anchor+gearParent.width==800+button.anchor and -button.y+button.height+6<=-gearParent.y,
+            "the page controls must align with the right edge of Scan prices and sit below it")
         button.scripts.OnClick()
         assert(button.text==ns.L.AUCTION_SCAN_WAITING)
         replicate={auction(1,"Ore",2,100)}

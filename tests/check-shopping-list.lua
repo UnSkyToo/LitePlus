@@ -190,14 +190,27 @@ end
 open()
 local ui = LitePlusShoppingFinder
 local edit, recipeEdit, line = ui.edit, ui.recipe, ui.rows[1]
--- Forever's money inset spans y=511..535. Its right trim ends at x=173.
 local hint, pending, refresh = ui.hint, ui.editHint, ui.refresh
-assert(14 + refresh.left >= 173 + 6 and refresh.left + refresh.width + 8 <= hint.left
-    and hint.left + hint.width <= 772 - 6 and hint.align == "RIGHT", "footer must leave native money visible")
-assert(61 + refresh.top >= 511 and refresh.top + refresh.height <= 472
-    and refresh.top <= hint.top and hint.top + 16 <= refresh.top + refresh.height)
-assert(edit.top + edit.prev.top + edit.prev.height < pending.top and pending.top + 16 + 4 <= refresh.top,
-    "editor guidance must fit between the tier controls and refresh bar")
+assert(refresh.top == 0 and refresh.top == ui.items.top and refresh.left + refresh.width == 772
+    and refresh.top + refresh.height < ui.headers[1].top, "refresh belongs at the right of the item controls")
+assert(mock.estimateTextWidth(L.REFRESH_PROGRESS:format(1000, 1000)) + 24 <= refresh.width)
+do
+    local missing, searchHint
+    for _, frame in ipairs(mock.frames) do
+        if frame.parent == ui.missing and frame.text == L.SHOP_MISSING_ONLY then missing = frame end
+        if frame.parent == ui and frame.text == L.SHOP_SEARCH then searchHint = frame end
+    end
+    assert(ui.missing.left + missing.left + missing.width < refresh.left)
+    local last = ui.rows[#ui.rows]
+    assert(last.top + last.height < ui.total.top and ui.total.top + 16 < searchHint.top
+        and searchHint.top + 16 < edit.top and searchHint.top + 16 < recipeEdit.top)
+    assert(ui.total.left + ui.total.width < ui.prev.left and searchHint.left + searchHint.width < ui.prev.left
+        and mock.estimateTextWidth(L.SHOP_SEARCH) <= searchHint.width, "total and search hint must fit beside paging")
+end
+assert(14 + hint.left >= 173 + 6 and hint.left + hint.width <= 772 - 6 and hint.align == "RIGHT"
+    and hint.top + 16 <= 472, "footer must leave native money visible")
+assert(edit.top + edit.prev.top + edit.prev.height < pending.top and pending.top + 16 + 4 <= hint.top,
+    "editor guidance must fit between the tier controls and status")
 for _, text in ipairs({ L.SHOP_EDIT_HINT, L.SHOP_PLAN_EDIT_HINT, L.SHOP_INVALID, L.SHOP_WAIT, L.SHOP_BAD_CRAFTS,
     L.SHOP_NAME_WAIT, L.FINDER_AWAY }) do
     assert(mock.estimateTextWidth(text) <= hint.width, text)

@@ -205,11 +205,12 @@ end
 assert(ui.parent == parent and ui.events.BAG_UPDATE_DELAYED and not ui.events.ITEM_DATA_LOAD_RESULT)
 do
     local refresh, hint = ui.refresh, ui.hint
-    assert(14 + refresh.x >= 173 + 6 and refresh.x + refresh.width + 8 <= hint.x
-        and hint.align == "RIGHT" and hint.x + hint.width <= 772 - 6, "leave room for native money and trim")
-    assert(-ui.paging.y + ui.paging.height + 4 <= -refresh.y and -ui.editor.y + ui.editor.height + 4 <= -refresh.y)
-    assert(-refresh.y + refresh.height <= 472 and hint.y <= refresh.y and -hint.y + 16 <= -refresh.y + refresh.height,
-        "the editor, refresh button and status must fit inside the page")
+    assert(refresh.y == 0 and refresh.y == ui.reset.y and refresh.x + refresh.width == 772
+        and ui.reset.x + ui.reset.width + 8 <= refresh.x, "refresh belongs at the right of the filter row")
+    assert(14 + hint.x >= 173 + 6 and hint.align == "RIGHT" and hint.x + hint.width <= 772 - 6,
+        "leave room for native money and trim")
+    assert(-ui.paging.y + ui.paging.height + 4 <= -hint.y and -ui.editor.y + ui.editor.height + 4 <= -hint.y
+        and -hint.y + 16 <= 472, "keep the footer below pagination and the Keep editor")
     for _, text in ipairs({ L.VALUATION_SEARCH .. "  " .. L.VALUATION_EDIT, L.VALUATION_KEEP_HINT, L.VALUATION_FAILED,
         L.FINDER_SCANNING, L.FINDER_BUSY, L.REFRESH_STOP_HINT, L.REFRESH_DONE:format(208), L.REFRESH_PARTIAL,
         L.REFRESH_STOPPED, L.REFRESH_TIMEOUT, L.REFRESH_FAILED }) do
@@ -228,7 +229,19 @@ local function checkLabel(parent, title)
     end
     error("missing label: " .. title)
 end
+local kind = checkLabel(ui, L.VALUATION_KIND)
 local minimum = checkLabel(ui, L.VALUATION_MIN)
+assert(kind.x + kind.width < ui.kind.x and ui.kind.x + ui.kind.width < minimum.x
+    and minimum.x + minimum.width < ui.minimum.x and ui.minimum.x + ui.minimum.width < ui.reset.x)
+local surplusOnly = checkLabel(ui.surplus, L.VALUATION_SURPLUS_ONLY)
+local above = checkLabel(ui.above, L.VALUATION_ABOVE)
+checkLabel(ui.priced, L.VALUATION_PRICED)
+assert(ui.surplus.x + surplusOnly.x + surplusOnly.width < ui.above.x
+    and ui.above.x + above.x + above.width < ui.priced.x, "checkbox labels must leave the next box clickable")
+-- Forever's WowStyle1DropdownTemplate is 25 units high.
+assert(-ui.kind.y + 25 <= -ui.surplus.y and ui.surplus.y == ui.above.y and ui.above.y == ui.priced.y
+    and -ui.surplus.y + ui.surplus.height <= -ui.headers.name.y
+    and -ui.headers.name.y + ui.headers.name.height <= -ui.rows[1].y, "keep filters clear of sortable headers")
 local surplus = checkLabel(ui.headers.surplus, L.VALUATION_SURPLUS)
 checkLabel(ui.headers.held, L.VALUATION_HELD)
 checkLabel(ui.headers.reserved, L.VALUATION_RESERVED)
@@ -240,8 +253,7 @@ assert(ui.total.x + ui.total.width <= ui.proceeds.x and ui.proceeds.x + ui.proce
 local lastRow = ui.rows[#ui.rows]
 assert(-lastRow.y + lastRow.height < -ui.total.y and ui.total.y == ui.proceeds.y
     and -ui.proceeds.y + 16 < -ui.missing.y and -ui.missing.y + 16 < -ui.paging.y)
-assert(minimum.x + minimum.width <= ui.surplus.x and surplus.width + 14 <= ui.headers.surplus.width,
-    "labels must leave room for the adjacent filter and sort arrow")
+assert(surplus.width + 14 <= ui.headers.surplus.width, "leave room for the sort arrow")
 assert(snapshots == 1 and checks == 13 and reads == 8 and #searches == 0 and not loads[8])
 assert(L.VALUATION_TITLE == (locale == "enUS" and "Bag Valuation" or "背包估值"))
 assert(not find("Soulbound") and not find("Not eligible") and not find("Key"))

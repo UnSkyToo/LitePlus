@@ -41,8 +41,8 @@ function helper.CreateRefreshBar(window, bags, collect)
         window.hint:SetText(window.refreshMessage)
     end
     -- The native money inset and its right trim extend to x=173 on the auction frame.
-    window.hint = helper.Label(window, "", 326, 455, 440, "GameFontHighlightSmall", "RIGHT")
-    window.refresh = helper.Button(window, title, 166, 450, 150, function()
+    window.hint = helper.Label(window, "", 166, 455, 600, "GameFontHighlightSmall", "RIGHT")
+    window.refresh = helper.Button(window, title, 622, 0, 150, function()
         if refresh.IsActive() then refresh.Cancel(); return end
         if not prices.CanRefresh() or not window:IsShown() then return end
         local targets = collect()

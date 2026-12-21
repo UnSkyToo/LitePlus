@@ -97,7 +97,9 @@ Click **Scan prices** at the top right of Auction Helper. **Keep the auction hou
 
 Full scans share an account-wide cooldown of about 15 minutes across characters and reloads. LitePlus can also read full scans started by other addons. Turning off **Show auction house scan button** leaves shared scans and tooltip updates available.
 
-Both manual refreshes work during the cooldown and update matching tooltip prices. They leave Gear Finder and the full scan time unchanged. Stay on the page until the refresh finishes. Click the button again to stop. Switching pages, starting another search, closing the auction house or entering combat also stops further queries. Completed quotes remain available.
+Look for **Refresh list** or **Refresh value** at the right end of the row below **Scan prices**. Hiding **Scan prices** leaves both refresh buttons in place. Both work during the cooldown and update matching tooltip prices. They leave Gear Finder and the full scan time unchanged.
+
+Stay on the page until the refresh finishes. Click the button again to stop. Switching pages, starting another search, closing the auction house or entering combat also stops further queries. Completed quotes remain available.
 
 **Scan incomplete** means the scan failed or stopped early. **Partly updated** means some item details could not be confirmed. A delayed response can still arrive while the same auction house stays open. If a request times out, check the quote time before relying on the price.
 
