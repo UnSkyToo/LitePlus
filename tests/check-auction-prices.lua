@@ -1442,6 +1442,11 @@ start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
 assert(ns.AuctionPrices.GetPrice(99001, "Legacy material").price == 400
     and ns.AuctionPrices.GetPrice(4872, "蝎眼").price == 500,
     "unreadable numeric fields protect the affected item's old minimum without blocking other IDs")
+assert(saved.auctionPrices.lastScanAttempt.excludedItems == 1)
+replicate = { auction(99001, nil, 1, 5), auction(nil, nil, 1, 1) }
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(3)
+assert(saved.auctionPrices.lastScanAttempt.status == "unresolved" and price(99001).price == 400,
+    "an unidentified listing prevents publication of the entire scan")
 
 local classReady, beforeUnknownClass = false, C_Item.GetItemInfoInstant
 C_Item.GetItemInfoInstant = function(link)
@@ -1460,6 +1465,28 @@ classReady = true
 unknownClass, unknownScope = ns.AuctionPrices.GetPrice(99002, "Loaded later")
 assert(unknownClass.price == 123 and not unknownScope, "ordinary items use their base quote once their class loads")
 C_Item.GetItemInfoInstant = beforeUnknownClass
+
+-- A clean scan needs only the commit pass, with no item ID parsing for exclusions.
+do
+    replicate = {}
+    for i = 1, 6890 do
+        local id = 2000000 + i
+        itemClasses[id] = 7
+        replicate[i] = auction(id, nil, 2, 400)
+    end
+    start()
+    local match, parsed = string.match, 0
+    string.match = function(key, ...)
+        if itemClasses[tonumber(key)] then parsed = parsed + 1 end
+        return match(key, ...)
+    end
+    fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1)
+    string.match = match
+    local result = saved.auctionPrices.lastScanAttempt
+    assert(result.status == "complete" and result.saved == 6890 and result.skipped == 0
+        and result.excludedItems == 0 and result.missingVariants == 0 and price(2000001).price == 200)
+    assert(parsed == 0, "clean scan parsed " .. parsed .. " price keys for exclusions")
+end
 
 -- Numeric fields alone cover a large market even when every name is absent.
 replicate = {}

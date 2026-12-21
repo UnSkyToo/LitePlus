@@ -53,6 +53,8 @@ The manual refresh cases in the same replay check missing quantities, both craft
 
 The Shopping List replay covers per-character storage, mixed plans, shared stock, price limits, pending pickups, links, drag and drop, delayed item names and unreadable bags. It checks removal of manual entries and individual plans, stale menus and selection after the last row on a page disappears. The Bag Valuation replay covers eligibility, bound and locked copies, reservation order across interleaved variants, price sources, incomplete snapshots, the reserve editor and timer cleanup.
 
+The auction price replay checks that a complete scan saves 6,890 price keys without parsing them again for exclusions.
+
 The portable list and merchant replay checks a tailoring plan, purchases across pages, Buyback, duplicate offers, pack prices, limited stock, extra costs, unreadable values, combat and cleanup. The **Pending** total includes hidden rows, survives bag changes and disappears on manual clearing. The replay also checks that a missing offer detail suppresses the aggregate estimate and that an open list recovers when the character becomes readable. To run Blizzard's merchant page and tab updates, pass the locale and the Mainline file from a Forever checkout listed under [Backpack and bank](#backpack-and-bank).
 
 ```sh

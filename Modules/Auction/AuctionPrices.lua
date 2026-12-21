@@ -222,21 +222,23 @@ end
 
 local function saveScan(state)
     if state.unidentified then return "unresolved" end
+    local complete = state.skipped == 0
     state.excludedItems, state.missingVariants = 0, 0
-    for _ in pairs(state.invalidPrices) do state.excludedItems = state.excludedItems + 1 end
-    for _ in pairs(state.excluded) do state.missingVariants = state.missingVariants + 1 end
-    -- An unnamed gear listing cannot establish an exact suffix minimum, but
-    -- its itemID/quantity/buyout still contributes to the base-item minimum.
-    for key in pairs(state.prices) do
-        local id = tonumber(key:match("^(%d+)"))
-        if state.invalidPrices[id] or (key:find(":", 1, true) and state.excluded[id]) then state.prices[key] = nil end
+    if not complete then
+        for _ in pairs(state.invalidPrices) do state.excludedItems = state.excludedItems + 1 end
+        for _ in pairs(state.excluded) do state.missingVariants = state.missingVariants + 1 end
+        -- An unnamed gear listing cannot establish an exact suffix minimum, but
+        -- its itemID/quantity/buyout still contributes to the base-item minimum.
+        for key in pairs(state.prices) do
+            local id = tonumber(key:match("^(%d+)"))
+            if state.invalidPrices[id] or (key:find(":", 1, true) and state.excluded[id]) then state.prices[key] = nil end
+        end
     end
     if not next(state.prices) then
         state.saved, state.baseItems = 0, 0
-        if state.skipped == 0 then state.problem = "no_prices" end
+        if complete then state.problem = "no_prices" end
         return "unresolved"
     end
-    local complete = state.skipped == 0
     local changed = {}
     state.saved, state.baseItems = store.Commit(state, state.prices, changed)
     if complete then
