@@ -24,6 +24,7 @@ lua tests/check-crafting-plan.lua enUS
 lua tests/check-crafting-costs.lua
 lua tests/check-crafting-costs.lua enUS
 lua tests/check-gear-finder.lua
+lua tests/check-gear-finder.lua enUS
 lua GearWeightSource/check-tooltips.lua
 ```
 
@@ -95,6 +96,7 @@ These checks reproduce the first-open and selection issues seen on 1.60.1.71542.
 10. On page two of **Gear Finder**, switch to **Shopping List** and back, then search in **Buy** and return. With the same gear and scan, the page should return immediately. Switch tabs during scoring and check that the comparison finishes without restarting. Change equipment on another tab and confirm the updated gains on return.
 11. In a profession tooltip, compare **Crafting savings** and **Sale profit** with and without Shift. Under **Auctions and valuation**, toggle **Use the neutral auction house fee (15%)**. Verify the rate and profit change while savings stay fixed. In **Bag Valuation**, sort by **Net proceeds** and check a filtered total against the sum of rows. Check header and coin spacing in both languages and restore the original fee setting.
 12. At two UI scales, check that the native money, refresh button and status text fit side by side on both pages. Include an open **Keep** editor, a long refresh and an invalid shopping entry. Start a draft, hide its row by paging or filtering and return. Check the warning, draft and gold selection line on items and plans.
+13. In Gear Finder, collapse a zero budget and a level range, then hover over **Filters (2)**. Try a reversed range, a minimum without a stat and **Higher levels** with a minimum gain. Check the hint, reset, page position and the same controls in `/lpgear`.
 
 The Gear Finder replay also covers better items in bags, partially readable bags, balance changes and value picks. It checks that browsing higher-level offers skips scoring, stat searches load attributes on demand, leveling unlocks comparisons and a burst of item loads shares one list refresh. Tab switches cover an equipped bag reporting zero capacity, a failed load followed by a single retry, and 1,000 weapon offers with a shield still loading in a bag.
 

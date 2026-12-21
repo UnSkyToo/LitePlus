@@ -10,6 +10,7 @@
 - `/lpshop` now shows the total **Pending** quantity and a reminder to clear it after pickup, even when **Missing only** hides those items.
 - Removed the drag and reset controls for Blizzard's backpack and bank. You can still move the two LitePlus windows independently, and both remember their positions.
 - **Refresh list** and **Refresh value** now sit beside the auction house balance. A gold line marks the item or plan you're editing, and Shopping List tells you when that entry is off the current page.
+- Gear Finder shows the number of active filters when collapsed. Hover over the button to see which filters apply or which field needs attention.
 
 ## 0.7.0
 

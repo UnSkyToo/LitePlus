@@ -143,7 +143,9 @@ Equipping a third distinct Dreadmist piece adds 18 spell power. Dropping from fo
 
 1. With **Enable auction prices** and **Enable Gear Finder** on, run **Auction Helper → Scan prices**. Tooltip scores and the scan button can be hidden independently.
 2. Open **Gear Finder** in Auction Helper or type `/lpgear` outside combat. Away from the auction house, the same list opens in a movable window.
-3. Choose a spec and slot. Use **More filters** to set a budget, level range, quality, item type, stat minimum or minimum gain. Filters stay active when collapsed.
+3. Choose a spec and slot. Use **More filters** to set a budget, level range, quality, item type, stat minimum or minimum gain. Choose a stat to apply its minimum.
+
+When collapsed, **Filters (2)** means two hidden filters are active. Hover over the button to see which ones. Hover over **Check filters** to find an invalid field. **Higher levels** ignores the minimum gain until you switch back.
 
 | View | What it shows |
 | --- | --- |

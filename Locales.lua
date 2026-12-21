@@ -214,6 +214,8 @@ local L = {
     SHOP_BAD_CRAFTS = "制作次数须为正整数。", SHOP_PART = "材料 %d / %d    %s × %d",
     FINDER_TITLE = "装备选购",
     FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
+    FINDER_ACTIVE = "筛选 (%d)", FINDER_CHECK = "检查筛选",
+    FINDER_NEEDS_STAT = "选择指定属性后，最低数值才生效。",
     FINDER_DISABLED = "请先在「拍卖与估值」中启用拍卖行价格，再在「装备与评分」中启用装备选购。",
     FINDER_MODES = { picks = "部位推荐", cheapest = "最低花费", upgrades = "全部提升", usable = "现在能穿", future = "更高等级", all = "全部装备" },
     FINDER_SLOTS = { "头部", "颈部", "肩部", [5] = "胸部", [6] = "腰部", [7] = "腿部", [8] = "脚", [9] = "手腕",
@@ -548,6 +550,8 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_BAD_CRAFTS, L.SHOP_PART = "Enter a positive whole number of crafts.", "Material %d / %d    %s × %d"
     L.FINDER_TITLE = "Gear Finder"
     L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"
+    L.FINDER_ACTIVE, L.FINDER_CHECK = "Filters (%d)", "Check filters"
+    L.FINDER_NEEDS_STAT = "Choose a stat to apply the minimum."
     L.FINDER_DISABLED = "Enable auction prices under Auctions and valuation and Gear Finder under Gear and scores."
     L.FINDER_MODES = { picks = "Top picks", cheapest = "Lowest cost", upgrades = "All upgrades", usable = "Wearable now", future = "Higher levels", all = "All gear" }
     L.FINDER_SLOTS = { "Head", "Neck", "Shoulders", [5] = "Chest", [6] = "Waist", [7] = "Legs", [8] = "Feet", [9] = "Wrists",

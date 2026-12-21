@@ -6,7 +6,7 @@ local loadAddon = dofile("tests/support/load.lua")
 local timers, tick, drain = clock.pending, clock.tick, clock.advance
 local ns = {}
 local combat, throttled, active = false, false, true
-local snapshot, locale, level = nil, "zhCN", 35
+local snapshot, locale, level = nil, arg[1] or "zhCN", 35
 local money = 100000
 function InCombatLockdown() return combat end
 function GetLocale() return locale end
@@ -531,6 +531,54 @@ panel.more.scripts.OnClick()
 panel.gold:SetText("bad")
 drain()
 assert(panel.empty.shown and panel.empty.text==L.FINDER_INVALID)
+do
+    local more, original = panel.more, GameTooltip
+    GameTooltip = CreateFrame("GameTooltip")
+    function GameTooltip:IsForbidden() return false end
+    function GameTooltip:IsOwned(owner) return self.owner==owner end
+    function GameTooltip:SetOwner(owner) self.owner=owner; self:ClearLines() end
+    function GameTooltip:Hide() self.owner=nil end
+    more.scripts.OnClick()
+    more.scripts.OnEnter(more)
+    assert(more.text==L.FINDER_CHECK and GameTooltip.lines[1][1]==L.FINDER_CAP)
+    more.scripts.OnClick()
+    assert(not GameTooltip.owner)
+    panel.gold:SetText("0")
+    panel.minimum:SetText("500")
+    panel.minGain:SetText("0")
+    drain()
+    more.scripts.OnClick()
+    more.scripts.OnEnter(more)
+    assert(more.text==L.FINDER_ACTIVE:format(1) and panel.empty.shown)
+    assert(GameTooltip.lines[1][1]==L.FINDER_CAP and GameTooltip.lines[2][1]==L.FINDER_NEEDS_STAT)
+    more.scripts.OnClick()
+    panel.gold:SetText("")
+    drain()
+    more.scripts.OnClick()
+    assert(more.text==L.FINDER_MORE and panel.rows[9].offer==ninth, "a minimum alone cannot filter")
+    more.scripts.OnClick()
+    panel.minimum:SetText("")
+    panel.minLevel:SetText("40")
+    panel.maxLevel:SetText("20")
+    drain()
+    more.scripts.OnClick()
+    more.scripts.OnEnter(more)
+    assert(more.text==L.FINDER_CHECK and GameTooltip.lines[1][1]==L.FINDER_RANGE)
+    more.scripts.OnClick()
+    panel.minLevel:SetText("20")
+    panel.maxLevel:SetText("40")
+    panel.menus[4].options.quality2()
+    panel.affordable:SetChecked(true)
+    panel.affordable.scripts.OnClick()
+    more.scripts.OnClick()
+    assert(more.text==L.FINDER_ACTIVE:format(3), "both level bounds count as one range")
+    more.scripts.OnClick()
+    panel.reset.scripts.OnClick()
+    more.scripts.OnClick()
+    assert(more.text==L.FINDER_MORE and panel.rows[9].offer==ninth)
+    more.scripts.OnClick()
+    GameTooltip = original
+end
 panel.gold:SetText("0.05")
 drain()
 assert(reads==before and searches==0)
@@ -868,7 +916,7 @@ do
     end
     C_TooltipInfo.GetItemByID = function(id)
         if cold[id] then return end
-        local text = items[id].capacity .. "格容器"
+        local text = items[id].capacity .. (locale=="enUS" and " Slot Container" or "格容器")
         return {lines={{}, {leftText="物品等级 35"}, {leftText=text}}}
     end
     local small = container(5763,"红色毛纺包",10,1900)
@@ -890,9 +938,10 @@ do
     assert(first.offer.id==large.id and first.offer.best and first.offer.gain==12)
     assert(second.offer.id==small.id and second.offer.value and second.offer.gain==2,
         "compare cost per extra slot even below the gear score cutoff")
-    assert(second.name.text=="红色毛纺包（10格）" and second.gain.text:find("+2格",1,true))
+    assert(second.name.text==(locale=="enUS" and "红色毛纺包 (10 slots)" or "红色毛纺包（10格）"))
+    assert(second.gain.text:find(locale=="enUS" and "+2 slots" or "+2格",1,true))
     panel.menus[1].options[L.FINDER_MODES.cheapest]()
-    assert(first.offer.id==small.id and first.pick.text=="最低花费" and not second.offer)
+    assert(first.offer.id==small.id and first.pick.text==(locale=="enUS" and "Lowest cost" or "最低花费") and not second.offer)
     panel.menus[1].options[L.FINDER_MODES.upgrades]()
     assert(second.offer.id==medium.id and second.offer.gain==4 and not panel.rows[4].offer)
     checkHints(second, L.FINDER_BAG_REPLACE:format(8), L.FINDER_BAG_COST:format("1036"))
@@ -969,18 +1018,22 @@ do
     drain()
     assert(reads==before+2, "skill changes must not restart scoring in the open finder")
     panel.minGain:SetText("1000"); drain()
+    panel.more.scripts.OnClick()
+    assert(panel.more.text==L.FINDER_ACTIVE:format(1))
     panel.menus[1].options[L.FINDER_MODES.future]()
+    assert(panel.more.text==L.FINDER_MORE, "higher levels ignore minimum gain")
     assert(not panel.minGain.shown and panel.rows[1].offer.link==upcoming.link and reads==before+2)
     assert(panel.rows[1].gain.text==L.FINDER_LATER and panel.rows[1].pick.text=="")
     panel.menus[5].options[L.FINDER_STATS.str]()
     drain()
     assert(panel.rows[1].offer.stats.str==12 and not panel.rows[1].offer.gain and reads==before+3)
     panel.minimum:SetText("13"); drain()
-    assert(panel.empty.shown and reads==before+3)
+    assert(panel.empty.shown and reads==before+3 and panel.more.text==L.FINDER_ACTIVE:format(1))
     panel.menus[5].options[L.FINDER_ANY]()
     panel.minimum:SetText("")
     panel.menus[1].options[L.FINDER_MODES.picks]()
-    assert(panel.minGain.shown and panel.empty.shown)
+    assert(panel.minGain.shown and panel.empty.shown and panel.more.text==L.FINDER_ACTIVE:format(1))
+    panel.more.scripts.OnClick()
     panel.minGain:SetText(""); drain()
     assert(panel.rows[1].offer.name==current.name)
     level = 45
@@ -1364,9 +1417,15 @@ shell:Hide()
 assert(not panel.shown and not next(panel.events), "closing the movable shell releases the finder")
 SlashCmdList.LITEPLUSGEAR()
 assert(panel.parent==shell and shell.shown and #UISpecialFrames==1)
+panel.gold:SetText("0")
+panel.more.scripts.OnClick()
+assert(panel.more.text==L.FINDER_ACTIVE:format(1))
 ui.Refresh(true, false)
 assert(not shell.shown and not panel.shown)
 SlashCmdList.LITEPLUSGEAR()
+assert(panel.gold.text=="0" and panel.more.text==L.FINDER_ACTIVE:format(1))
+panel.more.scripts.OnClick()
+panel.reset.scripts.OnClick()
 assert(panel.parent==embedded and panel.shown and panel.advanced.shown and panel.points.TOPLEFT[1]==0)
 ui.Open()
 assert(panel.shown and panel.advanced.shown, "settings should keep an open Gear Finder page and its filters")
@@ -1404,6 +1463,7 @@ assert(not shell.shown and not panel.shown and not next(panel.events))
 locale = "enUS"
 loadAddon(ns, "Locales")
 assert(ns.L.FINDER_MORE=="More filters" and ns.L.FINDER_LESS=="Fewer filters")
+assert(ns.L.FINDER_CHECK=="Check filters" and ns.L.FINDER_ACTIVE:format(1)=="Filters (1)")
 for _, key in ipairs(gear.stats) do assert(ns.L.FINDER_STATS[key] and L.FINDER_STATS[key]) end
 for _, slot in ipairs(gear.slots) do assert(ns.L.FINDER_SLOTS[slot] and L.FINDER_SLOTS[slot]) end
 print("PASS: gear picks, per-spec gains, search handoff, compact filters, pagination, /lpgear, cancel and locales")

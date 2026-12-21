@@ -114,15 +114,21 @@ local function displayPage(number)
     end
 end
 
-local function toggleFilters()
-    local expanded = not window.advanced:IsShown()
-    window.advanced:SetShown(expanded)
-    window.more:SetText(expanded and L.FINDER_LESS or L.FINDER_MORE)
-    -- The filters take exactly three rows. Keep the first visible offer on screen.
-    local first = (page - 1) * pageSize
-    pageSize = expanded and ADVANCED_ROWS or ROWS
-    window.list:SetPoint("TOPLEFT", 0, -46 - (ROWS - pageSize) * ROW_HEIGHT)
-    displayPage(math.floor(first / pageSize) + 1)
+local function showFilterTip(more)
+    if GameTooltip:IsForbidden() then return end
+    if window.advanced:IsShown() or not more.problem and not more.needsStat and #more.labels == 0 then
+        hideTip(more)
+        return
+    end
+    GameTooltip:SetOwner(more, "ANCHOR_TOP")
+    GameTooltip:SetText(more:GetText())
+    if more.problem then
+        GameTooltip:AddLine(more.problem, 1, 0.55, 0.25)
+    elseif #more.labels > 0 then
+        GameTooltip:AddLine(table.concat(more.labels, " · "), 1, 1, 1, true)
+    end
+    if more.needsStat then GameTooltip:AddLine(L.FINDER_NEEDS_STAT, 1, 0.82, 0, true) end
+    GameTooltip:Show()
 end
 
 local function input(box, limit)
@@ -133,12 +139,7 @@ local function input(box, limit)
     return value
 end
 
-local function filter(keepPage)
-    if not rows or resetting then return end
-    if changeTimer then changeTimer:Cancel(); changeTimer = nil end
-    if inputPending then keepPage, inputPending = false, nil end
-    local name = window.name:GetText()
-    filters.name = name ~= "" and name:lower() or nil
+local function readAdvanced()
     local low, high = input(window.minLevel, 60), input(window.maxLevel, 60)
     local gold, minimum = input(window.gold, 99999999), input(window.minimum, 999999)
     local future = filters.mode == "future"
@@ -146,20 +147,63 @@ local function filter(keepPage)
     window.minGain:SetShown(not future)
     local minGain
     if not future then minGain = input(window.minGain, 99999) end
-    local invalid = low == false or high == false or gold == false or minimum == false
-        or minGain == false or (low and high and low > high) or (minimum and minimum <= 0)
+    local invalid = (low == false or high == false or low and high and low > high) and L.FINDER_RANGE
+        or gold == false and L.FINDER_CAP or (minimum == false or minimum and minimum <= 0) and L.FINDER_MIN
+        or minGain == false and L.FINDER_MIN_GAIN
     local affordable = window.affordable:GetChecked()
+    if not window.advanced:IsShown() then
+        local more = window.more
+        local labels = more.labels
+        wipe(labels)
+        if filters.quality then labels[#labels + 1] = L.FINDER_QUALITY end
+        if low or high then labels[#labels + 1] = L.FINDER_RANGE end
+        if gold then labels[#labels + 1] = L.FINDER_CAP end
+        if filters.stat then labels[#labels + 1] = L.FINDER_STATS[filters.stat] end
+        if filters.kind then labels[#labels + 1] = filters.kind end
+        if minGain and minGain > 0 then labels[#labels + 1] = L.FINDER_MIN_GAIN end
+        if affordable then labels[#labels + 1] = L.FINDER_AFFORDABLE end
+        more.problem, more.needsStat = invalid, minimum and not filters.stat
+        more:SetText(invalid and L.FINDER_CHECK or #labels > 0 and L.FINDER_ACTIVE:format(#labels) or L.FINDER_MORE)
+        if GameTooltip:IsOwned(more) then showFilterTip(more) end
+    end
+    filters.minLevel, filters.maxLevel, filters.minimum = low, high, minimum
+    filters.price = gold and math.floor(gold * 10000 + 0.5)
+    filters.minGain = minGain
+    return invalid, affordable, future
+end
+
+local function toggleFilters()
+    local expanded = not window.advanced:IsShown()
+    window.advanced:SetShown(expanded)
+    if expanded then
+        hideTip(window.more)
+        window.more:SetText(L.FINDER_LESS)
+    else
+        readAdvanced()
+    end
+    -- The filters take exactly three rows. Keep the first visible offer on screen.
+    local first = (page - 1) * pageSize
+    pageSize = expanded and ADVANCED_ROWS or ROWS
+    window.list:SetPoint("TOPLEFT", 0, -46 - (ROWS - pageSize) * ROW_HEIGHT)
+    displayPage(math.floor(first / pageSize) + 1)
+end
+
+local function filter(keepPage)
+    if resetting then return end
+    local invalid, affordable, future = readAdvanced()
+    if not rows then return end
+    if changeTimer then changeTimer:Cancel(); changeTimer = nil end
+    if inputPending then keepPage, inputPending = false, nil end
+    local name = window.name:GetText()
+    filters.name = name ~= "" and name:lower() or nil
     local money = affordable and GetMoney()
     local noMoney = affordable and (issecretvalue(money) or type(money) ~= "number" or money < 0)
     local upgrades = 0
     if invalid or noMoney then
         results = {}
     else
-        filters.minLevel, filters.maxLevel, filters.minimum = low, high, minimum
-        filters.price = gold and math.floor(gold * 10000 + 0.5)
         if affordable then filters.price = math.min(money, filters.price or money) end
-        filters.minGain = minGain
-        if filters.stat and (future or filters.mode == "all" and (minGain or 0) == 0) and gear.LoadBrowseStats() then
+        if filters.stat and (future or filters.mode == "all" and (filters.minGain or 0) == 0) and gear.LoadBrowseStats() then
             pending = true
         end
         results, upgrades = gear.Filter(rows, filters)
@@ -315,6 +359,10 @@ local function buildFilters(profiles)
     label(window, L.FINDER_NAME, 436, 1, 188)
     window.name = edit(window, 436, 17, 192, 80, true)
     window.more = button(window, L.FINDER_MORE, 644, 18, 126, toggleFilters)
+    window.more.labels = {}
+    window.more:SetScript("OnEnter", showFilterTip)
+    window.more:SetScript("OnLeave", hideTip)
+    window.more:SetScript("OnHide", hideTip)
 
     local advanced = CreateFrame("Frame", nil, window)
     window.advanced = advanced
