@@ -301,7 +301,6 @@ function Methods:SetHeight(h) assert(not combat); self.height = h end
 function Methods:GetFrameLevel() return self.frameLevel or (self.parent and self.parent:GetFrameLevel() + 1) or 0 end
 function Methods:SetFrameLevel(level) self.frameLevel = level end
 function Methods:SetScale(s) assert(not combat); self.scale = s end
-function Methods:GetHeight() return self.height end
 function Methods:GetWidth() return self.width end
 function Methods:GetSize() return self.width, self.height end
 function Methods:SetPoint(...)
@@ -338,7 +337,6 @@ function Methods:SetItemLocationCallback(cb) self.locationCallback = cb end
 function Methods:CheckForTutorials() return false end
 function Methods:EnableMouse(value) self.mouseEnabled = value end
 function Methods:SetToplevel(value) self.toplevel = value end
-function Methods:SetMotionScriptsWhileDisabled(value) self.motionWhileDisabled = value end
 function Methods:SetAlpha(value) self.alpha = value end
 function Methods:SetNormalTexture(value) self.normalTexture = value end
 function Methods:SetNormalAtlas(value) self.normalAtlas = value end
@@ -350,7 +348,6 @@ function Methods:FullUpdate()
     if self.scrollChild then self.scrollBar:SetShown(self.scrollChild.height > self.height) end
 end
 function Methods:SetHighlightTexture(value) self.highlightTexture = value end
-function Methods:SetOwner(owner) self.owner = owner end
 function Methods:SetFontObject() end
 function Methods:SetJustifyH(value) self.justifyH = value end
 function Methods:SetJustifyV(value) self.justifyV = value end
@@ -649,29 +646,33 @@ assert(keyButton.point[2] == reagentButton.point[2] + 37)
 do
     local home = settingsPages[1]:FindAction(ns.L.OPEN_BACKPACK_PREVIEW)
     local bags = setting.category:FindAction(ns.L.OPEN_BACKPACK_PREVIEW)
-    -- Run the native button's state evaluation on the events registered by each row.
+    -- Start with a bare row, as on first open. Only the native OnLoad creates the button and callback handles.
     local controls = readSource("Blizzard_Settings_Shared/Blizzard_SettingControls.lua")
-    local code = sourceRange("function SettingsButtonControlMixin:SetButtonState(",
-        "function CreateSettingsButtonInitializer(", controls)
+    local code = sourceRange("function SettingsListElementMixin:OnLoad(",
+        "function SettingsListElementMixin:DisplayEnabled(", controls)
+        .. sourceRange("function SettingsButtonControlMixin:OnLoad(",
+            "function SettingsButtonControlMixin:EvaluateName(", controls)
+        .. sourceRange("function SettingsButtonControlMixin:SetButtonState(",
+            "function CreateSettingsButtonInitializer(", controls)
     local mixin = {}
     setfenv(assert(loadstring(code)), {
         SettingsButtonControlMixin = mixin, SettingsListElementMixin = { EvaluateState = noop },
+        Settings = { CreateCallbackHandleContainer = function() return {} end },
+        CreateFrame = CreateFrame, Mixin = Mixin, DefaultTooltipMixin = { OnLoad = noop },
     })()
-    local xml = assert(io.open("Settings.xml", "r"))
-    local template = xml:read("*a")
-    xml:close()
+    local templates = dofile("tests/support/settings-templates.lua")()
     local function bind(row)
-        local control = CreateFrame("Frame")
-        control.Button = CreateFrame("Button", nil, control)
-        local init = assert(template:match('<Frame name="' .. row:GetTemplate()
-            .. '" inherits="SettingButtonControlTemplate".-<OnLoad inherit="append">(.-)</OnLoad>'))
-        assert(loadstring("return function(self) " .. init .. " end"))()(control)
-        control.SetButtonState, control.DisplayEnabled = mixin.SetButtonState, noop
+        local control = Mixin(CreateFrame("Frame"), mixin)
+        local template = assert(templates[row:GetTemplate()])
+        assert(template.inherits == "SettingButtonControlTemplate")
+        template.onLoad(control)
+        assert(control.cbrHandles and control.Button, "Settings Init requires the native row's OnLoad")
+        control.DisplayEnabled = noop
         function control:IsEnabled() return true end
         function control:GetElementData() return { EvaluateModifyPredicates = row.allowed } end
         for event in pairs(row.events) do control:RegisterEvent(event) end
-        control:SetScript("OnEvent", mixin.EvaluateState)
-        mixin.EvaluateState(control)
+        control:SetScript("OnEvent", control.EvaluateState)
+        control:EvaluateState()
         return control
     end
     local quick, feature = bind(home), bind(bags)

@@ -32,6 +32,19 @@ The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in or
 
 ### Settings in Forever
 
+The basic load replay also checks the TOC order and runs both backpack shortcuts' XML `OnLoad` scripts on a fresh row. Only the simulated parent method creates the button, so skipping it reproduces the first-open error.
+
+For the full settings replay, pass the **Interface/AddOns** directory from a trusted checkout of [71427](https://github.com/Gethe/wow-ui-source/tree/28a0b3411eda620d36866662e04400b8d27cdd2f), [71542](https://github.com/Gethe/wow-ui-source/tree/d3c9f5a2632e742b0314bd01ac547abf30d4b8f5) or [71567](https://github.com/Gethe/wow-ui-source/tree/3b81db7609867165b32032d9bc852a4ef6add27d). Run both locales for each build when changing Settings.
+
+```sh
+lua tests/check-load.lua zhCN "../wow-ui-source/Interface/AddOns"
+lua tests/check-load.lua enUS "../wow-ui-source/Interface/AddOns"
+```
+
+Each run opens the home page and all seven subpages with fresh defaults, non-default settings and a ten-character inventory. Expect 44, 47 and 44 visible rows respectively. Turning off auction prices exposes three extra notes. The replay also opens search results before browsing the pages, clears the search, reverses the page order and checks that pooled controls get the right labels, values, click handlers and tooltips. It exercises combat transitions, shrinks and repopulates the character list, and checks callback cleanup on release.
+
+The replay uses Blizzard's registration, search, list and control code. The Lua model creates the XML children, simulates frame pooling and displays all rows synchronously. Verify rendering, scrolling, protected actions and taint in Forever.
+
 1. After `/reload`, click the minimap button. Check the four shortcuts and seven child pages in both languages. Search for `/lpshop` from the home page and click the minimap button again. The search should clear. Hide the minimap button and restore it from **Settings → AddOns → LitePlus**.
 2. Search for **materials** or **买材料**. Check both the Shopping List checkbox and the separate button. Turn off **Enable auction prices** and visit Shopping and crafting, Gear and scores, Maps and leveling, Bags and bank, then Combat alerts. Only price-dependent controls should be disabled. Restore auction prices and check that choices return.
 3. Open each shortcut and toggle the destination with its original command or leveling button. With the bank closed, search in the backpack. Open Settings and click **Open backpack**. Expect the usual cleared search after closing and reopening. Leave a game setting unapplied and verify that switching windows preserves the pending change.
@@ -128,6 +141,7 @@ local loadAddon = dofile("tests/support/load.lua")
 - [timers.lua](support/timers.lua) provides `GetTime`, `C_Timer.NewTimer` and `C_Timer.NewTicker`. Use `clock.tick()` for one queued entry, `clock.advance(seconds)` for a time window or `clock.advance()` to drain a finite queue.
 - [load.lua](support/load.lua) reads Lua paths from the TOC. After preparing the mocks, call `loadAddon(ns, "Locales", "LevelingZones", "QuestRows")` to load selected files in TOC order, or `loadAddon(ns)` for all Lua files.
 - [settings.lua](support/settings.lua) records proxy settings by key, button actions by caption and the registered pages in order. Each page exposes its children and rows, including their predicates and search tags. Load it before calling `ns.RegisterSettings()` or firing LitePlus's `ADDON_LOADED` event.
+- [settings-templates.lua](support/settings-templates.lua) reads the FrameXML declarations needed by the load and backpack replays. [forever-settings.lua](support/forever-settings.lua) loads the pinned client code for the full settings replay and lets the native `OnLoad` create controls and callback handles before `Init`.
 - [settings-panel.lua](support/settings-panel.lua) models search and panel changes for the auction and backpack replays. With a pinned AddOns directory it runs Blizzard's Settings registration and panel opening and closing logic. The backpack replay also uses the client's `CanOpenPanels` and `ContainerFrame_AllowedToOpenBags` checks while Settings occupies the center panel. The auction workflow derives this directory from the optional AuctionHouseUtil.lua path.
 
 Keep scenario data and checks such as whole-copper prices and bank retry limits in the replay that uses them. `GearWeightSource/check-tooltips.lua` stays self-contained so it also runs from source archives that omit `tests/`.

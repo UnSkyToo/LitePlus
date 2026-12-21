@@ -37,6 +37,8 @@ function methods:Show() self:SetShown(true) end
 function methods:Hide() self:SetShown(false) end
 function methods:Raise() self.raised = true end
 function methods:SetEnabled(value) self.enabled = value end
+function methods:IsEnabled() return self.enabled ~= false end
+function methods:SetMotionScriptsWhileDisabled(value) self.motionWhileDisabled = value end
 function methods:SetChecked(value) self.checked = value end
 function methods:GetChecked() return self.checked or false end
 function methods:IsMouseOver() return false end
@@ -57,11 +59,14 @@ end
 
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetHeight(height) self.height = height end
+function methods:GetHeight() return self.height end
 function methods:StartMoving() self.moving = true end
 function methods:StopMovingOrSizing() self.moving = false end
 function methods:CreateTexture() return CreateFrame("Texture", nil, self) end
 function methods:CreateFontString() return CreateFrame("FontString", nil, self) end
 function methods:ClearLines() self.lines = {} end
+function methods:SetOwner(owner) self.owner = owner end
+function methods:IsOwned(owner) return self.owner == owner end
 function methods:AddLine(...) self.lines[#self.lines + 1] = { ... } end
 methods.AddDoubleLine = methods.AddLine
 

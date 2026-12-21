@@ -1,7 +1,9 @@
 <Ui xmlns="http://www.blizzard.com/wow/ui/">
     <Frame name="LitePlusBackpackActionTemplate" inherits="SettingButtonControlTemplate" virtual="true">
         <Scripts>
-            <OnLoad inherit="append">
+            <!-- In Forever, appending here skipped the native OnLoad that creates cbrHandles and Button. -->
+            <OnLoad>
+                self:OnLoad()
                 self.Button:SetMotionScriptsWhileDisabled(true)
             </OnLoad>
         </Scripts>

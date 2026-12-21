@@ -14,6 +14,7 @@
 - Gear Finder shows the number of active filters when collapsed. Hover over the button to see which filters apply or which field needs attention.
 - Collapsed backpack and bank sections have a **+** on their icons. Hover for instructions.
 - The leveling window has a close button. Zone tooltips now tell you whether clicking will show or hide quest details.
+- Fixed Lua errors when opening LitePlus settings or searching for the **Open backpack** shortcut.
 
 ## 0.7.0
 
