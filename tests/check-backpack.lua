@@ -258,6 +258,7 @@ ContainerFrameMixin.UpdateItems = function(self) renders = renders + 1; original
 function Methods:GetName() return self.name end
 function Methods:SetParent(parent)
     assert(not combat, "native bag reparented during combat")
+    assert(not self:HasAnyForbiddenAspects(Enum.ForbiddenAspect.ChangeParent), "SetParent called while forbidden")
     local visibleBefore = self:IsVisible()
     if self.parent then
         for i, child in ipairs(self.parent.children) do
@@ -2712,7 +2713,11 @@ local function checkBagUpdates()
         frame.SetBagID,frame.GetBagID=Methods.SetID,Methods.GetID
         frame.Update,frame.UpdateIfShown=ContainerFrameMixin.Update,ContainerFrameMixin.UpdateIfShown
         frame.UpdateCooldowns,frame.UpdateSearchResults=ContainerFrameMixin.UpdateCooldowns,BaseContainerFrameMixin.UpdateSearchResults
-        frame.HasAnyForbiddenAspects=function(self) return self.restricted or false end
+        function frame:HasAnyForbiddenAspects(aspect)
+            if aspect==Enum.ForbiddenAspect.ChangeParent then return self.parentRestricted or false end
+            assert(aspect==Enum.ForbiddenAspect.EventRegistrations)
+            return self.eventsRestricted or false
+        end
         function frame:MatchesBagID(bag)
             return self==ContainerFrameCombinedBags and bag>=0 and bag<=4 or self:GetID()==bag
         end
@@ -2869,20 +2874,80 @@ local function checkBagUpdates()
         CloseAllBags();tick()
     end
     combined=false
+    local function checkParents(parent)
+        for i=0,NUM_CONTAINER_FRAMES do
+            local frame=i==0 and ContainerFrameCombinedBags or _G["ContainerFrame"..i]
+            assert(frame:GetParent()==parent, "partial handoff of "..frame:GetName())
+            for _,event in ipairs({"QUEST_ACCEPTED","UNIT_QUEST_LOG_CHANGED"}) do
+                assert(frame:IsEventRegistered(event)==(parent==UIParent), "partial event handoff of "..frame:GetName())
+            end
+        end
+    end
+    OpenAllBags();tick()
+    ContainerFrame2.parentRestricted=true
     ns.Backpack.SetEnabled(true);tick()
-    ContainerFrame1.restricted=true
+    checkParents(UIParent)
+    assert(ns.Backpack.IsEnabled() and ContainerFrame1:IsVisible() and ContainerFrame2:IsVisible() and not window:IsShown())
+    CloseAllBags();tick();OpenAllBags();tick()
+    assert(ContainerFrame1:IsVisible() and not window:IsShown(), "blocked takeover leaves native bag keys in control")
+    ContainerFrame2.parentRestricted=false
+    combat=true;fire("PLAYER_REGEN_DISABLED")
+    combat=false;fire("PLAYER_REGEN_ENABLED");tick()
+    local hiddenParent=ContainerFrame1:GetParent()
+    assert(hiddenParent~=UIParent and window:IsVisible())
+    checkParents(hiddenParent)
+
+    ContainerFrame2.parentRestricted=secret
+    reset();ns.Backpack.SetEnabled(false);tick()
+    checkParents(hiddenParent)
+    assert(not ns.Backpack.IsEnabled() and window:IsVisible() and IsAnyBagOpen() and itemReads==0)
+    reset();fire("BAG_UPDATE",1);fire("BAG_UPDATE_DELAYED");tick()
+    assert(itemReads==4 and nativeItems==0, "blocked restoration keeps unified updates active")
+    CloseAllBags();tick();assert(not window:IsShown())
+    OpenAllBags();tick();assert(window:IsVisible() and not ContainerFrame1:IsVisible())
+    combat=true;fire("PLAYER_REGEN_DISABLED")
+    combat=false;fire("PLAYER_REGEN_ENABLED");tick()
+    assert(window:IsVisible() and window.SortButton.enabled)
+    ContainerFrame2.parentRestricted=false
+    ns.Backpack.SetEnabled(true);ns.Backpack.SetEnabled(false);tick()
+    checkParents(UIParent)
+    assert(not window:IsShown() and not IsAnyBagOpen())
+
+    ContainerFrameContainer=CreateFrame("Frame",nil,UIParent)
+    ContainerFrame2:SetParent(ContainerFrameContainer)
+    ns.Backpack.SetEnabled(true);tick()
+    assert(ContainerFrame2:GetParent()==hiddenParent)
+    local otherParent=CreateFrame("Frame",nil,UIParent)
+    ContainerFrame2:SetParent(otherParent)
+    ContainerFrame2.parentRestricted=true
+    ContainerFrameCombinedBags.parentRestricted=true
     ns.Backpack.SetEnabled(false);tick()
-    assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
+    assert(ContainerFrame1:GetParent()==hiddenParent)
+    ContainerFrameCombinedBags.parentRestricted=false
+    combat=true;fire("PLAYER_REGEN_DISABLED")
+    combat=false;fire("PLAYER_REGEN_ENABLED");tick()
+    assert(ContainerFrame2:GetParent()==otherParent and ContainerFrame1:GetParent()==UIParent)
+    ContainerFrame2.parentRestricted=false
+    ns.Backpack.SetEnabled(true);tick()
+    assert(ContainerFrame2:GetParent()==otherParent and ContainerFrame1:GetParent()==UIParent)
+    ns.Backpack.SetEnabled(false)
+    ContainerFrame2:SetParent(UIParent)
+    print("PASS: restricted parenting preserves native or unified bags, events and routing until a permitted switch")
+
+    ns.Backpack.SetEnabled(true);tick()
+    ContainerFrame1.eventsRestricted=true
+    ns.Backpack.SetEnabled(false);tick()
+    assert(ContainerFrame1:GetParent()==UIParent and not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
     OpenAllBags();tick()
     assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
-    ContainerFrame1.restricted=false
+    ContainerFrame1.eventsRestricted=false
     fire("BAG_UPDATE",0);tick()
     assert(ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED") and ContainerFrame1:IsEventRegistered("UNIT_QUEST_LOG_CHANGED"))
     CloseAllBags();tick()
     ContainerFrame1:UnregisterEvent("QUEST_ACCEPTED")
-    ContainerFrame2.restricted=true
+    ContainerFrame2.eventsRestricted=true
     ns.Backpack.SetEnabled(true);tick()
-    assert(ContainerFrame2:IsEventRegistered("QUEST_ACCEPTED"))
+    assert(ContainerFrame2:GetParent()==hiddenParent and ContainerFrame2:IsEventRegistered("QUEST_ACCEPTED"))
     ns.Backpack.SetEnabled(false);tick()
     assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
     print("PASS: native combined and individual bag refresh counts, partial batches, shared loads, quest events and combat restoration")

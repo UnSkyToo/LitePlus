@@ -8,7 +8,8 @@ local layout, grid = ns.BackpackLayout, ns.BagGrid
 -- Unlike the bag's OnShow events, these survive reparenting and use IsShown.
 local QUEST_EVENTS = { "QUEST_ACCEPTED", "UNIT_QUEST_LOG_CHANGED" }
 local events, routing = CreateFrame("Frame"), CreateFrame("Frame")
-local options, window, templatesReady, active, hooked, hiddenParent
+local options, window, templatesReady, hooked, hiddenParent
+local active = false
 local forwarding, pendingAction, layoutReady
 local readyButtons, dirtyBags = {}, {}
 local externalUpdate, fullRefresh
@@ -415,9 +416,39 @@ local function installHooks()
     hooked = true
 end
 
+local function nativeFrame(index)
+    if index == 0 then return ContainerFrameCombinedBags end
+    return _G["ContainerFrame" .. index]
+end
+
+-- Check the whole handoff before changing any parent, event or hook.
+local function canSwitch()
+    local aspect = Enum.ForbiddenAspect.ChangeParent
+    if active then
+        for frame in pairs(nativeParents) do
+            local parent = frame:GetParent()
+            if issecretvalue(parent) or (parent == hiddenParent and not grid.CanChange(frame, aspect)) then return false end
+        end
+        return true
+    end
+    for i = 0, NUM_CONTAINER_FRAMES do
+        local frame = nativeFrame(i)
+        if frame then
+            if not grid.CanChange(frame, aspect) then return false end
+            local parent = frame:GetParent()
+            if issecretvalue(parent) or (parent ~= UIParent and parent ~= ContainerFrameContainer) then return false end
+        end
+    end
+    return true
+end
+
 applyState = function()
     if InCombatLockdown() then events:RegisterEvent("PLAYER_REGEN_ENABLED"); return end
     if not templatesReady then return end
+    if options.enabled ~= active and not canSwitch() then
+        events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        return
+    end
     events:UnregisterAllEvents()
     if options.enabled and not active then
         createWindow()
@@ -425,7 +456,7 @@ applyState = function()
         -- Keep native shown flags and NPC ownership while replacing only their visibility.
         if not hiddenParent then hiddenParent = CreateFrame("Frame"); hiddenParent:Hide() end
         for i = 0, NUM_CONTAINER_FRAMES do
-            local frame = i == 0 and ContainerFrameCombinedBags or _G["ContainerFrame" .. i]
+            local frame = nativeFrame(i)
             if frame then
                 local saved = nativeParents[frame] or { paused = {} }
                 saved.parent = frame:GetParent()
@@ -486,6 +517,8 @@ events:SetScript("OnEvent", function(_, event, id, success)
         updateControls()
     elseif event == "PLAYER_REGEN_ENABLED" then
         applyState()
+        -- If restoration is still blocked, refresh the active layout and controls.
+        if active and not options.enabled then queueRefresh() end
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         if issecretvalue(id) or not requestedItems[id] then return end
         requestedItems[id] = nil
