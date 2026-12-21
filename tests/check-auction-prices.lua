@@ -697,6 +697,11 @@ faction = "Horde"; close(); open()
 assert(not price(1, "Ore"), "faction markets are separate")
 faction = "Alliance"; locale = "zhCN"; close(); open()
 assert(not price(1, "Ore"), "localized full names cannot cross locales")
+do
+    local zh = {}
+    loadAddon(zh, "Locales")
+    assert(zh.L.AUCTION_PRICE == "拍卖" and zh.L.AUCTION_ESTIMATE == "拍卖参考价")
+end
 locale = "enUS"; close(); open()
 assert(price(1, "Ore").price == 120, "returning to same market restores cache")
 ns.AuctionPrices.SetEnabled(false)
@@ -891,12 +896,12 @@ do
     realPrint("PASS: vendor rejection IDs, same-name items, zero prices and Shift auction estimates")
 end
 shift = false; show("item:2:bear")
-assert(rows[3][2] == "700c", "tooltip exact suffix lookup")
+assert(rows[3][1] == "Auction" and rows[3][2] == "700c", "tooltip exact suffix lookup")
 show("item:3")
 assert(#rows == 2 and rows[2][1] == "Vendor", "bind-on-pickup items do not claim auctionability")
 metadata["item:40004"] = { name = "Unseen", vendor = 1 }
 show("item:40004")
-assert(rows[3][2] == "Unknown", "unknown item is not priced at zero")
+assert(rows[3][1] == "Auction" and rows[3][2] == "Unknown", "a missing quote is not an estimate")
 local cached = true
 C_Item.IsItemDataCachedByID = function() return cached end
 cached = false; show("item:1")
@@ -1181,8 +1186,14 @@ C_Item.GetItemInfoInstant = instantBeforeCoverage
 
 metadata["item:7021:new"] = { name = "Unseen suffix", vendor = 1, binding = 2 }
 show("item:7021:new")
-local fallbackRow = findRow("Auction")
-assert(fallbackRow and rows[fallbackRow][2] == "1c", "base gear prices use the same Auction label")
+local fallbackRow = findRow("Auction estimate")
+assert(fallbackRow and rows[fallbackRow][2] == "1c" and not findRow("Auction"),
+    "an unseen suffix must label the ID-only price as an estimate")
+shift = true; show("item:7021:new", true)
+assert(rows[fallbackRow][1] == "Auction estimate (20)" and rows[fallbackRow][2] == "20c"
+    and rows[fallbackRow + 1][1] == ns.L.AUCTION_PRICE_TIME:format(unknownVariant.updated),
+    "Shift keeps the estimate label, stack quantity and ID quote time")
+shift = false
 
 do
     local instant = C_Item.GetItemInfoInstant
@@ -1327,19 +1338,21 @@ do
         { itemKey = other, minPrice = 300, totalQuantity = 1 } }
     fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
     assert(ns.AuctionPrices.GetGearSnapshot().rows[1].price == 300, "browse estimates never replace snapshot buyouts")
-    local function browseTip(level, suffix, link)
+    local function browseTip(level, suffix, link, label)
         rows = {}
         tooltipData = { type = 0, hyperlink = link or plain, id = id }
         tooltipInfo = { getterName = "GetItemKey", getterArgs = { id, level, suffix }, tooltipData = tooltipData }
         afterItem(GameTooltip, tooltipData)
-        return rows[findRow("Auction")][2]
+        local index = findRow(label or "Auction")
+        return index and rows[index][2]
     end
     assert(browseTip(5, k.itemSuffix) == "800c", "a browse tooltip must retain its item key even with a plain sample link")
     assert(browseTip(5, 0, bonus) == "800c", "a plain key name must not hide the sample link's variant")
     assert(browseTip(5, other.itemSuffix, bonus) == "300c", "a specific selected key still wins over the sample link")
     local original = C_AuctionHouse.GetItemKeyInfo
     C_AuctionHouse.GetItemKeyInfo = function() error("restricted key passed to the auction house") end
-    assert(browseTip(secret, k.itemSuffix) == "300c" and browseTip(5, secret) == "300c")
+    assert(browseTip(secret, k.itemSuffix, plain, "Auction estimate") == "300c"
+        and browseTip(5, secret, plain, "Auction estimate") == "300c")
     C_AuctionHouse.GetItemKeyInfo = original
 
     -- Neither of two distinct non-base names can prove this listing's identity.
@@ -1505,7 +1518,12 @@ assert(reviewPrices["120020:Fixed Armor"] == fixedLegacy, "fixed armor lookup mu
 names[120021] = "Legacy Fixed Armor"
 local onlyLegacy = { price = 35, updated = time() - 50 }
 reviewPrices["120021:Legacy Fixed Armor"] = onlyLegacy
-assert(ns.AuctionPrices.GetPrice(120021, names[120021]) == onlyLegacy, "fixed armor without an ID quote still reads old name keys")
+local fixed, fixedFallback = price(120021, names[120021])
+assert(fixed == onlyLegacy and not fixedFallback, "fixed armor with only a matching name quote keeps its usual label")
+reviewPrices["120021"] = { price = onlyLegacy.price, updated = time() }
+fixed, fixedFallback = price(120021, names[120021])
+assert(fixed == reviewPrices["120021"] and not fixedFallback,
+    "a matching price for fixed armor confirms the amount even when recorded at a different time")
 names[120020] = nil
 assert(ns.AuctionPrices.GetPrice(120020, "Fixed Armor") == fixedLegacy, "an uncached base name must not be guessed")
 names[120020] = secret
@@ -1581,6 +1599,11 @@ do
     assert(current(boar) == 1200 and current(eagle) == 600 and current(base) == 550)
     local storedPlain = reviewPrices[id .. ":" .. base]
     assert(storedPlain.price == 550)
+    local plain = "item:120040"
+    metadata[plain] = { name = base, binding = 2 }
+    show(plain)
+    assert(rows[findRow("Auction")][2] == "550c" and not findRow("Auction estimate"),
+        "the matching plain ring price confirms the ID minimum")
     local stamp = time()
     local coldKey, fullKey = key(id, 10, 120046), key(id, 10, 120047)
     names[id], names[coldKey.itemSuffix], names[fullKey.itemSuffix] = nil, base, eagle
@@ -1614,8 +1637,12 @@ do
     stamp = time()
     browse = { { itemKey = late, totalQuantity = 1, minPrice = 1 } }
     fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
-    assert(price(id, base).price == 1 and current(base) == 550,
+    local quote, fallback = price(id, base)
+    assert(quote.price == 1 and fallback and current(base) == 550,
         "a suffix with only a base name can update the ID reference, never the plain bag valuation")
+    show(plain)
+    assert(rows[findRow("Auction estimate")][2] == "1c" and not findRow("Auction"),
+        "the plain ring's old name quote does not confirm a different ID price")
     itemResults[id] = {}
     fire("ITEM_SEARCH_RESULTS_UPDATED", eagleKey)
     assert(not current(eagle) and current(boar) == 1200 and current(base) == 550 and price(id, eagle).price == 650,
@@ -2084,6 +2111,9 @@ do
                 assert(native.displayMode==modes.Buy and query==base and onSearch)
             end
             searchGear()
+            fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{{itemKey=other,minPrice=3000,totalQuantity=1}})
+            assert(marker(wanted,plain)=="10500c" and rows[findRow("Auction estimate")][2]=="3000c",
+                "the Gear Finder target stays separate from the ID-only estimate")
             fire("AUCTION_HOUSE_BROWSE_RESULTS_ADDED",{{itemKey=wanted,minPrice=9900,totalQuantity=1},
                 {itemKey=other,minPrice=3000,totalQuantity=1}})
             assert(marker(wanted,plain)=="10500c" and rows[findRow("Auction")][2]=="9900c",

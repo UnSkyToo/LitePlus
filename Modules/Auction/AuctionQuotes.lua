@@ -183,9 +183,11 @@ function store.GetPrice(id, name, link, itemKey)
     local exact = exactKey and savedQuote(market.prices[exactKey])
     local base = savedQuote(market.prices[key])
     if not gear then return base or exact, false end
-    -- A gear name equal to its base name is not a suffix variant. Old name-keyed
-    -- records remain a fallback, but must not hide a newly collected ID quote.
-    if baseName and itemName(name) == baseName then return base or exact, false end
+    -- Plain gear still prefers the ID quote. Another variant can set that
+    -- minimum, so only a matching name and price confirm the amount.
+    if base and baseName and itemName(name) == baseName then
+        return base, not exact or exact.price ~= base.price
+    end
     -- While the base name is loading, a readable suffix name is a temporary
     -- tooltip reference only. Neither saved prices nor valuations use it.
     if not baseName and exactKey and pendingObservations[id] then

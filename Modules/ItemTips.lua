@@ -185,9 +185,9 @@ local function readPrices(tooltip, item)
         local target = ns.AuctionHelper.GetGearTarget(tooltip, id, link, name)
         if target then
             item.targetPrice = target.price
-            item.auction = ns.AuctionPrices.GetPrice(id, target.name)
+            item.auction, item.auctionFallback = ns.AuctionPrices.GetPrice(id, target.name)
         else
-            item.auction = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey)
+            item.auction, item.auctionFallback = ns.AuctionPrices.GetPrice(id, name, link, item.auctionKey)
         end
     end
 end
@@ -230,7 +230,7 @@ local function addPrices(tooltip, item)
         end
     end
     if item.canAuction then
-        add(L.AUCTION_PRICE, item.auction and item.auction.price)
+        add(item.auctionFallback and L.AUCTION_ESTIMATE or L.AUCTION_PRICE, item.auction and item.auction.price)
         if item.shift and item.auction then
             tooltip:AddLine(L.AUCTION_PRICE_TIME:format(date("%Y-%m-%d %H:%M", item.auction.updated)), 0.75, 0.75, 0.75)
         end

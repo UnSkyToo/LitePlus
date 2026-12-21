@@ -103,7 +103,9 @@ Item tooltips show **Vendor** and **Auction** prices per item when available. Ho
 
 The full scan records the lowest positive buyout per unit and skips bid-only listings. A stack estimate multiplies that price by the stack size. It ignores available quantity, fees and deposits. An item missing from a later scan keeps its last price and date. **Unknown** means no matching quote is available.
 
-Prices are separate by region, ruleset or realm, faction and client language. Gear with a random suffix prefers its exact name but can fall back to the base item's price under the same **Auction** label. Shopping List and Gear Finder skip listings they can identify as yours. Tooltip prices can include your listings. Unknown sellers and other characters on your account can still appear.
+For gear with a random suffix, LitePlus prefers a quote for the full name. **Auction estimate** means the price comes from the item ID and no quote for the exact name confirms that amount. A different variant may have set the price, even if your item has no suffix.
+
+Prices are separate by region, ruleset or realm, faction and client language. Shopping List and Gear Finder skip listings they can identify as yours. Tooltip prices can include your listings. Unknown sellers and other characters on your account can still appear.
 
 ### Bag Valuation
 

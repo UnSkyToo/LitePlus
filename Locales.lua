@@ -152,6 +152,7 @@ local L = {
     AUCTION_VENDOR = "商人",
     AUCTION_REJECTED = "不收购",
     AUCTION_PRICE = "拍卖",
+    AUCTION_ESTIMATE = "拍卖参考价",
     AUCTION_UNKNOWN = "未知",
     AUCTION_STACK = "%s（%d）",
     AUCTION_PRICE_TIME = "上次记录：%s",
@@ -484,6 +485,7 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_VENDOR = "Vendor"
     L.AUCTION_REJECTED = "Not accepted"
     L.AUCTION_PRICE = "Auction"
+    L.AUCTION_ESTIMATE = "Auction estimate"
     L.AUCTION_UNKNOWN = "Unknown"
     L.AUCTION_STACK = "%s (%d)"
     L.AUCTION_PRICE_TIME = "Last recorded: %s"
