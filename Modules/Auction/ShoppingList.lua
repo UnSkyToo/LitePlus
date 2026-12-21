@@ -286,20 +286,30 @@ local function allocate(row, amount)
     if before and after then return after - before end
 end
 
-function list.Summary(state, counts, includePlans)
-    local rows, plans, total = list.Quantities(state, counts), {}, counts and 0
+-- Prices can change independently of quantities. Always sum every target:
+-- a single reply can make the total unknown or restore it.
+function list.UpdatePrices(rows, counts, changed)
+    local total = counts and 0
     for id, row in pairs(rows) do
         local item = row.item
-        row.used = item.once + item.keep
-        -- Cost(0) doesn't include tiers. The editor still shows them for
-        -- met targets and alternative ingredients, without charging for one.
-        local quantity = row.need and row.need > 0 and row.need or 1
-        local cost, covered, subtotal, levels, stamp = ns.AuctionMarket.Cost(id, quantity, item.limit)
-        row.levels, row.stamp = levels, stamp
-        if row.need == 0 then row.cost = 0
-        elseif row.need then row.cost, row.covered, row.subtotal = cost, covered, subtotal end
+        if not changed or changed[tostring(id)] then
+            row.used = item.once + item.keep
+            -- Cost(0) doesn't include tiers. The editor still shows them for
+            -- met targets and alternative ingredients, without charging for one.
+            local quantity = row.need and row.need > 0 and row.need or 1
+            local cost, covered, subtotal, levels, stamp = ns.AuctionMarket.Cost(id, quantity, item.limit)
+            row.levels, row.stamp = levels, stamp
+            if row.need == 0 then row.cost = 0
+            elseif row.need then row.cost, row.covered, row.subtotal = cost, covered, subtotal end
+        end
         if item.reserved > 0 then total = total and row.cost and total + row.cost end
     end
+    return total
+end
+
+function list.Summary(state, counts, includePlans)
+    local rows, plans = list.Quantities(state, counts), {}
+    local total = list.UpdatePrices(rows, counts)
     if includePlans then
         for _, plan in ipairs(state.plans) do
             local output = plan.low * plan.crafts

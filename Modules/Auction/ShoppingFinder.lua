@@ -133,6 +133,20 @@ local function markSelection()
     end
 end
 
+local function displayRow(row, data)
+    hideTip(row)
+    row.entry = data and (data.plan or data.item)
+    row:SetShown(data ~= nil)
+    if not data then return end
+    local item = row.entry
+    local icon = C_Item.GetItemIconByID(item.id)
+    row.icon:SetTexture(not issecretvalue(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
+    local name = itemName(item)
+    row.cells[1]:SetText(name or "#" .. item.id)
+    if plans then plansText(data, row.cells) else itemsText(data, row.cells, name) end
+    if row:IsMouseOver() then showTip(row) end
+end
+
 local function display(number)
     local pages = math.max(1, math.ceil(#results / PAGE_SIZE))
     page = math.max(1, math.min(pages, number))
@@ -140,19 +154,7 @@ local function display(number)
     window.next:SetEnabled(page < pages)
     window.page:SetText(L.FINDER_PAGE:format(page, pages, #results))
     for index, row in ipairs(window.rows) do
-        local data = results[(page - 1) * PAGE_SIZE + index]
-        hideTip(row)
-        row.entry = data and (data.plan or data.item)
-        row:SetShown(data ~= nil)
-        if data then
-            local item = row.entry
-            local icon = C_Item.GetItemIconByID(item.id)
-            row.icon:SetTexture(not issecretvalue(icon) and icon or "Interface\\Icons\\INV_Misc_QuestionMark")
-            local name = itemName(item)
-            row.cells[1]:SetText(name or "#" .. item.id)
-            if plans then plansText(data, row.cells) else itemsText(data, row.cells, name) end
-            if row:IsMouseOver() then showTip(row) end
-        end
+        displayRow(row, results[(page - 1) * PAGE_SIZE + index])
     end
     markSelection()
 end
@@ -328,6 +330,20 @@ local function refreshTargets()
     return ids
 end
 
+local function updateStatus(total, changed)
+    window.total:SetText(L.SHOP_TOTAL:format(money(total)))
+    local canRefresh = ns.AuctionRefresh.IsActive()
+    if not changed and not canRefresh then window.refreshMessage = nil end
+    if rows and not canRefresh then
+        for _, row in pairs(rows) do
+            if needsPrice(row) then canRefresh = true; break end
+        end
+    end
+    window.refresh:SetEnabled(not scanning and canRefresh)
+    window.hint:SetText(scanning and L.FINDER_SCANNING or window.refreshMessage or (not state or not counts) and L.SHOP_WAIT
+        or plans and L.SHOP_ORDER or L.SHOP_EDIT_HINT)
+end
+
 function finder.Refresh(isScanning, changed)
     if not window or not window:IsShown() then return end
     if not enabled() then finder.Hide(); return end
@@ -338,17 +354,24 @@ function finder.Refresh(isScanning, changed)
             if changed[tostring(id)] then relevant = true; break end
         end
         if not relevant then return end
+        -- Item prices cannot change filtering or order. Plans share stock
+        -- and tiers, so they still need a full allocation on every reply.
+        if not plans then
+            updateStatus(list.UpdatePrices(rows, counts, changed), changed)
+            for _, row in ipairs(window.rows) do
+                if row.entry and changed[tostring(row.entry.id)] then displayRow(row, rows[row.entry.id]) end
+            end
+            if selected and changed[tostring(selected)] then describeItem() end
+            return
+        end
     end
     local previous, oldSelection = state, rows and rows[selected]
     state, scanning = nextState, isScanning
     wipe(results)
-    local allPlans, total, canRefresh
+    local allPlans, total
     if state then
         if not rows or previous.guid ~= state.guid then readBags() end
         rows, allPlans, total = list.Summary(state, counts, plans)
-        for _, row in pairs(rows) do
-            if needsPrice(row) then canRefresh = true; break end
-        end
         if plans then
             results = allPlans
         else
@@ -372,14 +395,10 @@ function finder.Refresh(isScanning, changed)
         if selected and (not rows[selected] or (listed(oldSelection) and not listed(rows[selected]))) then selected = nil end
     end
     window.plans:SetText(L.SHOP_PLANS:format(state and #state.plans or 0))
-    window.total:SetText(L.SHOP_TOTAL:format(money(total)))
     window.empty:SetShown(#results == 0)
     window.empty:SetText(not state and L.SHOP_WAIT or plans and L.SHOP_PLAN_EMPTY
         or window.missing:GetChecked() and L.SHOP_MET or L.SHOP_EMPTY)
-    if not changed and not ns.AuctionRefresh.IsActive() then window.refreshMessage = nil end
-    window.refresh:SetEnabled(not scanning and (canRefresh == true or ns.AuctionRefresh.IsActive()))
-    window.hint:SetText(scanning and L.FINDER_SCANNING or window.refreshMessage or (not state or not counts) and L.SHOP_WAIT
-        or plans and L.SHOP_ORDER or L.SHOP_EDIT_HINT)
+    updateStatus(total, changed)
     display(page)
     local first = window.rows[1].entry
     if plans then

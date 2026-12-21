@@ -491,6 +491,45 @@ do
     fire("ITEM_SEARCH_RESULTS_UPDATED", ah.MakeItemKey(gear, 0, 0))
     assert(market.Cost(gear, 2) == 120 and not refresh.IsActive())
     assert(list.SetKeep(gear, 0))
+
+    -- With two missing cloth, twelve bolts and eighteen singles, the last
+    -- reply affects the total even while the first page is still visible.
+    do
+        for id = 90001, 90018 do
+            names[id] = "Item " .. id
+            assert(list.SetKeep(id, 1))
+        end
+        bag[1].stackCount = 2
+        local before = #queries
+        start(shop.refresh)
+        click(shop.rows[1].edit)
+        shop.edit.keep:SetText("17")
+        local cost, costCalls = market.Cost, 0
+        market.Cost = function(...) costCalls = costCalls + 1; return cost(...) end
+        for i = 1, 20 do
+            local id = queries[before + i]
+            assert(id == (i == 1 and cloth or i == 2 and bolt or 90000 + i - 2))
+            if id == cloth then
+                tiers(id, tier(2, i))
+            else
+                local key = ah.MakeItemKey(id, 0, 0)
+                results = { listing(key, 12, i, false) }
+                fire("ITEM_SEARCH_RESULTS_UPDATED", key)
+            end
+            if shop.rows[i] then assert(shop.rows[i].cells[6].text == i .. "c") end
+            if i < 20 then assert(shop.total.text == L.SHOP_TOTAL:format(L.AUCTION_UNKNOWN)) end
+            clock.advance(0.65)
+        end
+        market.Cost = cost
+        assert(#queries == before + 20 and not refresh.IsActive() and shop.hint.text == L.REFRESH_DONE:format(20))
+        assert(shop.total.text == L.SHOP_TOTAL:format("233c") and shop.edit.keep.text == "17")
+        assert(costCalls == 20, "20 detail replies made " .. costCalls .. " local pricing calls")
+        click(shop.next); click(shop.next)
+        assert(shop.rows[4].cells[7].text == "20c")
+        for id = 90001, 90018 do assert(list.SetKeep(id, 0)) end
+        bag[1].stackCount = 8
+        print("PASS: 20 manual replies, 20 local pricing calls and a three-page total")
+    end
     click(tab(L.VALUATION_TITLE))
     local oldSize = C_Container.GetContainerNumSlots
     C_Container.GetContainerNumSlots = function(id) return id == 0 and 101 or 0 end

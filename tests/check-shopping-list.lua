@@ -289,8 +289,10 @@ recipeEdit.crafts:SetText("0")
 recipeEdit.save:click()
 assert(ui.hint.text == L.SHOP_BAD_CRAFTS and list.GetReserved(10) == 17)
 recipeEdit.crafts:SetText("3")
-finder.Refresh(false, { ["10"] = true })
-assert(recipeEdit.crafts.text == "3")
+publish(10, { 12, 10 })
+assert(recipeEdit.crafts.text == "3" and line.cells[7].text == "48c" and ui.rows[2].cells[7].text == "72c")
+publish(10, { 10, 3 }, { 20, 4 }, { 30, 12 }, { 50, 1 })
+assert(recipeEdit.crafts.text == "3" and line.cells[7].text == "50c" and ui.rows[2].cells[7].text == "150c")
 recipeEdit.save:click()
 assert(list.GetReserved(10) == 20 and line.cells[3].text == "6")
 recipeEdit.switch:click()
@@ -303,6 +305,24 @@ recipeEdit.next:click()
 contains(recipeEdit.material, "Bolt")
 recipeEdit.inspect:click()
 assert(edit.input.text == "20" and ui.rows[2].mark.shown)
+do
+    local cost, calls = market.Cost, 0
+    market.Cost = function(...) calls = calls + 1; return cost(...) end
+    finder.Refresh(false, { ["999"] = true })
+    assert(calls == 0)
+    serial = serial + 1
+    local batch, changed = { market = "here", stamp = 100, serial = serial }, {}
+    market.FinishSearch(10, batch, nil, false, changed)
+    market.FinishSearch(20, batch, nil, false, changed)
+    finder.Refresh(false, changed)
+    market.Cost = cost
+    assert(calls == 2 and line.cells[7].text == L.AUCTION_UNKNOWN and ui.rows[2].cells[7].text == L.AUCTION_UNKNOWN)
+    assert(edit.source.text == L.SHOP_NO_TIERS and edit.tiers[1].text == "" and edit.coverage.text == "")
+    publish(20, { 100, 4 })
+    assert(edit.tiers[1].text == "100c × 4" and ui.total.text == L.SHOP_TOTAL:format(L.AUCTION_UNKNOWN))
+    publish(10, { 5, 4 })
+    assert(ui.total.text == L.SHOP_TOTAL:format("320c") and scans == read)
+end
 ui.plans:click()
 recipeEdit.inspect:click()
 assert(edit.shown and edit.input.text == "10" and edit.once.text == "2")
