@@ -5,7 +5,8 @@ local finder = {}
 ns.ShoppingFinder = finder
 
 local PAGE_SIZE, TIER_COUNT = 8, 3
-local window, scanning, state, counts, rows, selected, plan, timer
+local window, scanning, state, counts, rows, selected, plan
+local pendingBags, bagRetry
 local plans, page, detail = false, 1, 1
 local results, requested, waiting = {}, {}, {}
 local requesting, nameTimer
@@ -299,15 +300,16 @@ local function listed(row)
         and (not window.missing:GetChecked() or row.need ~= 0)
 end
 
-local function stopRetry()
-    if timer then timer:Cancel(); timer = nil end
+local function stopBags()
+    if pendingBags then pendingBags:Cancel(); pendingBags = nil end
+    if bagRetry then bagRetry:Cancel(); bagRetry = nil end
 end
 
 local function readBags()
-    stopRetry()
-    counts, timer = list.ReadBagsWithRetry(function(updated)
+    stopBags()
+    counts, bagRetry = list.ReadBagsWithRetry(function(updated)
         if not enabled() then finder.Hide(); return end
-        counts, timer = updated, nil
+        counts, bagRetry = updated, nil
         finder.Refresh(scanning)
     end)
 end
@@ -318,8 +320,7 @@ end
 
 local function refreshTargets()
     if not active() then return end
-    readBags()
-    finder.Refresh(scanning)
+    finder.Refresh(scanning, nil, true)
     if not counts then return end
     -- Rows are already combined by ID across plans, manual targets and stacks.
     local ids = {}
@@ -344,11 +345,11 @@ local function updateStatus(total, changed)
         or plans and L.SHOP_ORDER or L.SHOP_EDIT_HINT)
 end
 
-function finder.Refresh(isScanning, changed)
+function finder.Refresh(isScanning, changed, rereadBags)
     if not window or not window:IsShown() then return end
     if not enabled() then finder.Hide(); return end
     local nextState = list.GetState()
-    if rows and nextState == state and changed and isScanning == scanning then
+    if rows and nextState == state and changed and isScanning == scanning and not rereadBags then
         local relevant
         for id in pairs(state.tracked) do
             if changed[tostring(id)] then relevant = true; break end
@@ -370,7 +371,7 @@ function finder.Refresh(isScanning, changed)
     wipe(results)
     local allPlans, total
     if state then
-        if not rows or previous.guid ~= state.guid then readBags() end
+        if rereadBags or not rows or previous.guid ~= state.guid then readBags() end
         rows, allPlans, total = list.Summary(state, counts, plans)
         if plans then
             results = allPlans
@@ -381,7 +382,7 @@ function finder.Refresh(isScanning, changed)
             table.sort(results, byID)
         end
     else
-        stopRetry()
+        stopBags()
         rows, counts = nil, nil
     end
     if previous ~= state then
@@ -424,7 +425,7 @@ local function mode(showPlans, inspectID)
     local headers = plans and planColumns or itemColumns
     for i, cell in ipairs(window.headers) do cell:SetText(headers[i]) end
     for _, row in ipairs(window.rows) do layout(row.cells, 8) end
-    finder.Refresh(scanning)
+    finder.Refresh(scanning, nil, pendingBags ~= nil)
     if not active() then return end
     if plans then return selectPlan(plan) end
     if inspectID then return selectItem(inspectID) end
@@ -592,10 +593,16 @@ local function onEvent(_, event, id, success)
         if not issecretvalue(success) and success and (requesting or not readName(id)) then return end
         finishName(id)
         if requesting then return end
-    elseif rows and state == list.GetState() then
-        readBags()
+        finder.Refresh(scanning)
+    elseif not pendingBags then
+        -- Several containers can change in one frame. Price and name
+        -- updates in between must leave this final inventory read queued.
+        stopBags()
+        pendingBags = C_Timer.NewTimer(0, function()
+            pendingBags = nil
+            finder.Refresh(scanning, nil, true)
+        end)
     end
-    finder.Refresh(scanning)
 end
 
 local function build(parent)
@@ -635,7 +642,7 @@ local function build(parent)
     end)
     window:SetScript("OnHide", function(self)
         self:UnregisterAllEvents()
-        stopRetry()
+        stopBags()
         stopNames()
         for _, row in ipairs(self.rows) do hideTip(row); row.entry = nil end
         rows, counts = nil, nil

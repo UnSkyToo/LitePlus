@@ -495,13 +495,19 @@ do
     -- With two missing cloth, twelve bolts and eighteen singles, the last
     -- reply affects the total even while the first page is still visible.
     do
+        local read, reads = list.ReadBags, 0
+        list.ReadBags = function() reads = reads + 1; return read() end
         for id = 90001, 90018 do
             names[id] = "Item " .. id
             assert(list.SetKeep(id, 1))
         end
+        fire("BAG_CONTAINER_UPDATE", 0)
+        fire("BAG_UPDATE_DELAYED")
         bag[1].stackCount = 2
         local before = #queries
-        start(shop.refresh)
+        click(shop.refresh)
+        assert(shop.rows[1].cells[5].text == "2", "manual refresh must read current stock immediately")
+        clock.advance(1)
         click(shop.rows[1].edit)
         shop.edit.keep:SetText("17")
         local cost, costCalls = market.Cost, 0
@@ -528,9 +534,13 @@ do
         assert(shop.rows[4].cells[7].text == "20c")
         for id = 90001, 90018 do assert(list.SetKeep(id, 0)) end
         bag[1].stackCount = 8
-        print("PASS: 20 manual replies, 20 local pricing calls and a three-page total")
+        fire("BAG_UPDATE_DELAYED")
+        click(tab(L.VALUATION_TITLE))
+        clock.advance(0)
+        list.ReadBags = read
+        assert(reads == 1, "a click or tab switch must not leave an extra shopping bag read")
+        print("PASS: 20 manual replies, 20 local pricing calls, one bag read and a three-page total")
     end
-    click(tab(L.VALUATION_TITLE))
     local oldSize = C_Container.GetContainerNumSlots
     C_Container.GetContainerNumSlots = function(id) return id == 0 and 101 or 0 end
     for i = 2, 101 do
@@ -816,10 +826,22 @@ assert(not valuation:IsShown() and gearVisible)
 assert(not tab(L.VALUATION_TITLE):IsShown())
 prices.SetGearFinder(false)
 assert(tab(L.SHOP_TITLE).selected)
+local function checkShoppingClosed()
+    assert(not LitePlusShoppingFinder:IsShown() and not next(LitePlusShoppingFinder.events))
+    for _, timer in ipairs(clock.pending) do
+        assert(timer.cancelled or timer.at > clock.now, "a pending bag update survived closing Shopping List")
+    end
+end
+fire("BAG_CONTAINER_UPDATE", 0)
+combat = true; fire("PLAYER_REGEN_DISABLED")
+checkShoppingClosed()
+combat = false; fire("PLAYER_REGEN_ENABLED")
 ready = false
 click(LitePlusShoppingFinder.refresh)
 assert(ns.AuctionRefresh.IsActive())
+fire("BAG_UPDATE_DELAYED")
 prices.SetShoppingList(false)
+checkShoppingClosed()
 assert(not portable.allowed() and not home:FindAction(L.CRAFT_PLAN_VIEW).allowed())
 ready = true
 fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
@@ -833,7 +855,9 @@ click(LitePlusAuctionHelperTab)
 assert(tab(L.SHOP_TITLE).selected and not LitePlusAuctionScanButton:IsShown())
 click(LitePlusShoppingFinder.refresh)
 assert(ns.AuctionRefresh.IsActive())
+fire("BAG_UPDATE_DELAYED")
 prices.SetEnabled(false)
+checkShoppingClosed()
 assert(not portable.allowed() and portable.tooltip() == L.PRICES_REQUIRED)
 assert(settings.LitePlus_ShoppingList.get() and not settings.LitePlus_ShoppingList.row.allowed())
 assert(not ns.AuctionRefresh.IsActive())

@@ -259,9 +259,27 @@ edit.save:click()
 assert(saved.shoppingList.A.items[10].limit == nil and edit.limit.text == "")
 contains(ui.total, "200c")
 print("PASS: " .. locale .. " zero price limit survives edits and reloads, only blank removes it")
+do
+    local redraws, setText = 0, ui.total.SetText
+    function ui.total:SetText(...) redraws = redraws + 1; setText(self, ...) end
+    linen.stackCount = 3
+    mock.fire("BAG_CONTAINER_UPDATE", 0)
+    mock.fire("BAG_CONTAINER_UPDATE", 2)
+    mock.fire("BAG_UPDATE_DELAYED")
+    local immediate = scans - read
+    linen.stackCount = 4
+    clock.advance(0)
+    ui.total.SetText = setText
+    assert(immediate == 0 and scans == read + 1 and redraws == 1,
+        "three bag events caused " .. (scans - read) .. " reads and " .. redraws .. " redraws")
+    assert(line.cells[3].text == "7" and line.cells[5].text == "8" and ui.total.text == L.SHOP_TOTAL:format("140c"))
+end
+linen.stackCount = 2
 edit.pending:SetText("0")
 finder.Refresh(false, { ["10"] = true })
 mock.fire("BAG_UPDATE_DELAYED")
+clock.advance(0)
+assert(line.cells[3].text == "5" and line.cells[5].text == "10")
 assert(edit.pending.text == "0" and list.GetState().items[10].pending == 2)
 read = scans
 edit.save:click()
@@ -368,15 +386,25 @@ publish(40, { 3/5, 5 })
 assert(edit.tiers[1].text == "3c / 5")
 edit.input:SetText("|cff00ff00|Hitem:50:0:0:0|h[Ring of the Owl]|h|r")
 edit.keep:SetText("2")
+read = scans
+bags[0][3] = { itemID = 50, stackCount = 1 }
+mock.fire("BAG_CONTAINER_UPDATE", 0)
 edit.save:click()
 assert(list.GetReserved(50) == 3 and loaded[50] == 1 and ui.rows[3].cells[1].text == "#50")
 local pendingRow = ui.rows[3]
 pendingRow:click()
 assert(searches == 1 and ui.hint.text == L.SHOP_NAME_WAIT)
 mock.fire("ITEM_DATA_LOAD_RESULT", secret, true)
+publish(50, { 8, 3 })
+assert(pendingRow.cells[6].text == "8c")
 names[50] = "Ring"
 mock.fire("ITEM_DATA_LOAD_RESULT", 50, true)
 assert(not ui.events.ITEM_DATA_LOAD_RESULT and pendingRow.cells[1].text == "Ring")
+bags[0][3].stackCount = 2
+clock.advance(0)
+assert(scans == read + 1 and pendingRow.cells[3].text == "2" and pendingRow.cells[5].text == "1"
+    and pendingRow.cells[7].text == "8c", "edits, quotes and item loads must leave the final bag read intact")
+bags[0][3] = nil
 pendingRow:click()
 assert(searches == 2 and search == "Ring")
 edit.input:SetText("item:999")
@@ -390,29 +418,36 @@ print("PASS: " .. locale .. " editor, drag, links, tiers, shortages, plan change
 ui.missing:toggle()
 linen.stackCount = secret
 mock.fire("BAG_UPDATE_DELAYED")
+clock.advance(0)
 assert(ui.hint.text == L.SHOP_WAIT and line.entry.id == 10)
 assert(line.cells[3].text == "?" and line.cells[5].text == "?" and line.cells[7].text == L.AUCTION_UNKNOWN)
 contains(ui.total, L.AUCTION_UNKNOWN)
 linen.stackCount, unknownSlot = 2, true
-clock.tick()
-assert(line.cells[3].text == "?", "nil info for an occupied slot is not an empty slot")
+read = scans
+clock.advance(0.5)
+assert(scans == read + 1 and line.cells[3].text == "?", "nil info for an occupied slot is not an empty slot")
 unknownSlot = false
 clock.advance(0.5)
 assert(ui.hint.text == L.SHOP_EDIT_HINT and line.entry.id == 40)
 sizes[1], occupied[1] = 0, true
 mock.fire("BAG_CONTAINER_UPDATE")
+clock.advance(0)
 assert(ui.hint.text == L.SHOP_WAIT)
 occupied[1] = false
 clock.advance()
 assert(ui.hint.text == L.SHOP_EDIT_HINT)
 sizes[0] = 0
+mock.fire("BAG_CONTAINER_UPDATE", 0)
+clock.advance(0)
 mock.fire("BAG_UPDATE_DELAYED")
+clock.advance(0)
 local attempts = scans
 clock.advance()
-assert(scans == attempts + 8 and ui.hint.text == L.SHOP_WAIT)
+assert(scans == attempts + 8 and ui.hint.text == L.SHOP_WAIT, "a new event replaces any previous bag retry")
 sizes[0] = 4
 mock.fire("BAG_UPDATE_DELAYED")
-assert(line.entry.id == 40)
+clock.advance(0)
+assert(line.entry.id == 40 and line.cells[5].text == "4")
 ui.missing:toggle()
 for id = 51, 59 do
     names[id] = "Item " .. id
@@ -421,13 +456,19 @@ end
 ui.next:click()
 local lastPage = line.entry.id
 assert(lastPage == 56)
+mock.fire("BAG_UPDATE_DELAYED")
 finder.Hide()
+for _, timer in ipairs(clock.pending) do assert(timer.cancelled, "closing left a live callback") end
+read = scans
 open()
-assert(line.entry.id == lastPage and #mock.frames == created)
+clock.advance(0)
+assert(scans == read + 1 and line.entry.id == lastPage and #mock.frames == created)
 ui.scripts.OnMouseWheel(ui, 1)
 assert(line.entry.id == 10)
 unknownSlot = secret
 mock.fire("BAG_UPDATE_DELAYED")
+clock.advance(0)
+assert(ui.hint.text == L.SHOP_WAIT)
 shopping = false
 finder.Refresh(false)
 assert(not ui.shown and not next(ui.events))
@@ -607,7 +648,11 @@ bags[0][3] = { itemID = product, stackCount = 12 }
 mock.fire("BAG_UPDATE_DELAYED")
 ui.missing:toggle()
 line.edit:click()
+read = scans
 ui.plans:click()
+assert(scans == read + 1)
+clock.advance(0)
+assert(scans == read + 1, "switching to plans must consume the queued bag read only once")
 recipeEdit.switch:click()
 ui.items:click()
 assert(ui.empty.shown and not line.entry and edit.input.text == "" and edit.name.text == "" and edit.tiers[1].text == "")
