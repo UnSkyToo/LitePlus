@@ -47,6 +47,14 @@ function methods:SetText(value)
     if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self) end
 end
 function methods:GetText() return self.text end
+-- Conservative layout check for plain text. The client supplies the actual font metrics.
+function mock.estimateTextWidth(text)
+    local _, wide = text:gsub("[\194-\244]", "")
+    local _, latin = text:gsub("[!-~]", "")
+    local _, spaces = text:gsub(" ", "")
+    return wide * 16 + latin * 7 + spaces * 4
+end
+
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetHeight(height) self.height = height end
 function methods:StartMoving() self.moving = true end

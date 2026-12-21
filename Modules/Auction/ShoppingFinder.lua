@@ -132,6 +132,8 @@ local function markSelection()
     for _, row in ipairs(window.rows) do
         if row.entry then row.mark:SetShown(plans and row.entry == plan or not plans and row.entry.id == selected) end
     end
+    local hint = plans and L.SHOP_ORDER or L.SHOP_PENDING_HINT
+    window.editHint:SetText(hint)
 end
 
 local function displayRow(row, data)
@@ -342,7 +344,7 @@ local function updateStatus(total, changed)
     end
     window.refresh:SetEnabled(not scanning and canRefresh)
     window.hint:SetText(scanning and L.FINDER_SCANNING or window.refreshMessage or (not state or not counts) and L.SHOP_WAIT
-        or plans and L.SHOP_ORDER or L.SHOP_EDIT_HINT)
+        or plans and L.SHOP_PLAN_EDIT_HINT or L.SHOP_EDIT_HINT)
 end
 
 function finder.Refresh(isScanning, changed, rereadBags)
@@ -631,8 +633,7 @@ local function build(parent)
     window.page = label(window, "", 545, 284, 128, nil, "CENTER")
     window.next = button(window, L.FINDER_NEXT, 676, 278, 90, function() display(page + 1) end)
     window.edit, window.recipe = buildItems(), buildPlans()
-    window.pendingHint = label(window, L.SHOP_PENDING_HINT, 8, 429, 756)
-    window.hint = label(window, "", 164, 452, 604, "GameFontHighlightSmall", "RIGHT")
+    window.editHint = label(window, "", 8, 429, 756)
     window:EnableMouseWheel(true)
     window:SetScript("OnMouseWheel", function(_, delta) display(page - delta) end)
     window:SetScript("OnEvent", onEvent)
@@ -650,7 +651,7 @@ local function build(parent)
         wipe(waiting)
         wipe(requested)
     end)
-    helper.CreateRefreshButton(window, false, refreshTargets)
+    helper.CreateRefreshBar(window, false, refreshTargets)
     mode(false)
 end
 

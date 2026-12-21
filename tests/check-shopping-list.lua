@@ -190,13 +190,21 @@ end
 open()
 local ui = LitePlusShoppingFinder
 local edit, recipeEdit, line = ui.edit, ui.recipe, ui.rows[1]
--- Forever 71427 MoneyFrameInset spans x=2..167, y=511..535 from the
--- auction frame's top left. Allow 15 units plus the Chinese font's shadow.
-local hint, pending = ui.hint, ui.pendingHint
-assert(14 + hint.left > 167 and hint.left + hint.width <= 772 and hint.align == "RIGHT"
-    and 61 + hint.top >= 511 and 61 + hint.top + 16 <= 535, "footer must leave native money visible")
-assert(edit.top + edit.prev.top + edit.prev.height < pending.top and 61 + pending.top + 16 < 511,
-    "Pending must fit between the tier controls and native money")
+-- Forever's money inset spans y=511..535. Its right trim ends at x=173.
+local hint, pending, refresh = ui.hint, ui.editHint, ui.refresh
+assert(14 + refresh.left >= 173 + 6 and refresh.left + refresh.width + 8 <= hint.left
+    and hint.left + hint.width <= 772 - 6 and hint.align == "RIGHT", "footer must leave native money visible")
+assert(61 + refresh.top >= 511 and refresh.top + refresh.height <= 472
+    and refresh.top <= hint.top and hint.top + 16 <= refresh.top + refresh.height)
+assert(edit.top + edit.prev.top + edit.prev.height < pending.top and pending.top + 16 + 4 <= refresh.top,
+    "editor guidance must fit between the tier controls and refresh bar")
+for _, text in ipairs({ L.SHOP_EDIT_HINT, L.SHOP_PLAN_EDIT_HINT, L.SHOP_INVALID, L.SHOP_WAIT, L.SHOP_BAD_CRAFTS,
+    L.SHOP_NAME_WAIT, L.FINDER_AWAY }) do
+    assert(mock.estimateTextWidth(text) <= hint.width, text)
+end
+for _, text in ipairs({ L.SHOP_PENDING_HINT, L.SHOP_ORDER }) do
+    assert(mock.estimateTextWidth(text) <= pending.width, text)
+end
 local created, read = #mock.frames, scans
 open()
 assert(scans == read and #mock.frames == created and ui.events.BAG_UPDATE_DELAYED and ui.events.BAG_CONTAINER_UPDATE)
@@ -204,7 +212,7 @@ assert(line.entry.id == 10 and line.cells[2].text == "17" and line.cells[3].text
 assert(line.cells[4].text == "2" and line.cells[5].text == "10" and line.cells[6].text == L.SHOP_OLD)
 contains(ui.total, L.AUCTION_UNKNOWN)
 contains(edit.reference, "T42")
-assert(edit.source.text == L.SHOP_NO_TIERS and ui.pendingHint.text == L.SHOP_PENDING_HINT)
+assert(edit.source.text == L.SHOP_NO_TIERS and pending.text == L.SHOP_PENDING_HINT)
 assert(L.SHOP_SEARCH:find(locale == "enUS" and "suffix" or "词缀", 1, true))
 assert(L.SHOP_PENDING_HINT:find(locale == "enUS" and "manually" or "手动清零", 1, true))
 publish(10, { 10, 3 }, { 20, 4 }, { 30, 12 }, { 50, 1 })

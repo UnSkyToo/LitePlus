@@ -2028,7 +2028,7 @@ do
     local controls, query, selected, searches, gearParent = {}, nil, nil, 0, nil
     mock.initiallyShown = true
     mock.methods.ClearAllPoints = noop
-    function mock.methods:SetPoint(point, target) self.point, self.anchor = point, target end
+    function mock.methods:SetPoint(point, target, y) self.point, self.anchor, self.y = point, target, y end
     function CreateFrame(kind, name, parent, template)
         local f = mock.create(kind, name, parent, template)
         if template == "AuctionHouseFrameTopTabTemplate" or template == "AuctionHouseFrameTabTemplate" then
@@ -2105,7 +2105,8 @@ do
             if f.parent==panel and f.anchor==button then stamp=f end
         end
         assert(title and title.shown and not title.scripts.OnClick and not title.selected and button.shown)
-        assert(gearParent.width==772 and gearParent.height==466)
+        assert(gearParent.point=="TOPLEFT" and gearParent.anchor==14 and gearParent.y==-61)
+        assert(gearParent.width==772 and gearParent.height==472 and gearParent.height-gearParent.y<=538-5)
         button.scripts.OnClick()
         assert(button.text==ns.L.AUCTION_SCAN_WAITING)
         replicate={auction(1,"Ore",2,100)}

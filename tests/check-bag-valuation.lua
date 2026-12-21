@@ -203,17 +203,26 @@ local function pending()
     assert(ui.status.text == L.VALUATION_PENDING or ui.empty.shown and ui.empty.text == L.VALUATION_PENDING)
 end
 assert(ui.parent == parent and ui.events.BAG_UPDATE_DELAYED and not ui.events.ITEM_DATA_LOAD_RESULT)
-assert(ui.hint.x + 14 > 167 and ui.hint.x + ui.hint.width <= 772 and ui.hint.y == -452 and ui.hint.align == "RIGHT",
-    "the bottom hint must leave room for the native auction house money frame")
+do
+    local refresh, hint = ui.refresh, ui.hint
+    assert(14 + refresh.x >= 173 + 6 and refresh.x + refresh.width + 8 <= hint.x
+        and hint.align == "RIGHT" and hint.x + hint.width <= 772 - 6, "leave room for native money and trim")
+    assert(-ui.paging.y + ui.paging.height + 4 <= -refresh.y and -ui.editor.y + ui.editor.height + 4 <= -refresh.y)
+    assert(-refresh.y + refresh.height <= 472 and hint.y <= refresh.y and -hint.y + 16 <= -refresh.y + refresh.height,
+        "the editor, refresh button and status must fit inside the page")
+    for _, text in ipairs({ L.VALUATION_SEARCH .. "  " .. L.VALUATION_EDIT, L.VALUATION_KEEP_HINT, L.VALUATION_FAILED,
+        L.FINDER_SCANNING, L.FINDER_BUSY, L.REFRESH_STOP_HINT, L.REFRESH_DONE:format(208), L.REFRESH_PARTIAL,
+        L.REFRESH_STOPPED, L.REFRESH_TIMEOUT, L.REFRESH_FAILED }) do
+        assert(mock.estimateTextWidth(text) <= hint.width, text)
+    end
+    assert(mock.estimateTextWidth(L.REFRESH_PROGRESS:format(1000, 1000)) + 24 <= refresh.width)
+end
 -- Allow 16 units per Chinese character and 7 per Latin letter, leaving
 -- room for the sort arrows and avoiding the clipping seen on 71542.
 local function checkLabel(parent, title)
     for _, frame in ipairs(mock.frames) do
         if frame.parent == parent and frame.text == title then
-            local _, wide = title:gsub("[\194-\244]", "")
-            local _, latin = title:gsub("[!-~]", "")
-            local _, spaces = title:gsub(" ", "")
-            assert(wide * 16 + latin * 7 + spaces * 4 <= frame.width, "label too wide: " .. title)
+            assert(mock.estimateTextWidth(title) <= frame.width, "label too wide: " .. title)
             return frame
         end
     end
@@ -322,7 +331,7 @@ total("1701c", 1)
 local editor = ui.editor
 find("Ore"):click("RightButton")
 assert(editor.shown and editor.input.text == "3" and not ui.paging.shown)
-assert(ui.hint.text == L.VALUATION_ALLOCATION)
+assert(ui.hint.text == L.VALUATION_KEEP_HINT)
 ui.headers.held:click()
 for _, input in ipairs({ "", "-1", "1.5", "2147483648" }) do
     editor.input:SetText(input)

@@ -157,7 +157,7 @@ local function filter(keepPage)
 end
 
 local function hint()
-    if window.editor.id then return L.VALUATION_ALLOCATION end
+    if window.editor.id then return L.VALUATION_KEEP_HINT end
     if scanning then return L.FINDER_SCANNING end
     if window.refreshMessage then return window.refreshMessage end
     return L.VALUATION_SEARCH .. (prices.GetShoppingList() and "  " .. L.VALUATION_EDIT or "")
@@ -395,7 +395,6 @@ local function build(parent)
     window.prev = button(paging, L.FINDER_PREV, 224, 0, 78, function() displayPage(page - 1) end)
     window.page = label(paging, "", 307, 5, 158, "GameFontNormal", "CENTER")
     window.next = button(paging, L.FINDER_NEXT, 470, 0, 78, function() displayPage(page + 1) end)
-    window.hint = label(window, "", 164, 452, 604, "GameFontHighlightSmall", "RIGHT")
     buildEditor()
     window:EnableMouseWheel(true)
     window:SetScript("OnMouseWheel", function(_, delta)
@@ -410,7 +409,7 @@ local function build(parent)
     end)
     window:SetScript("OnEvent", onEvent)
     window:SetScript("OnHide", stop)
-    helper.CreateRefreshButton(window, true, refreshTargets)
+    helper.CreateRefreshBar(window, true, refreshTargets)
 end
 
 function valuation.Show(parent)

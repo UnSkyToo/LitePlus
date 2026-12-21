@@ -90,8 +90,9 @@ local L = {
     VALUATION_TOTAL = "筛选后已知估值（未扣费用）  %s", VALUATION_MISSING = "未定价余量  %d 种 · %d 件（含价格筛选隐藏项）",
     VALUATION_PENDING = "背包或留用数据尚未就绪，仅显示已核实的物品，暂不合计。",
     VALUATION_EMPTY = "没有符合条件的可拍卖物品。", VALUATION_INVALID = "请输入非负的最低估值。",
-    VALUATION_SEARCH = "点击查价。估值只计本次登录在当前市场记录的匹配报价。",
-    VALUATION_EDIT = "右键设置常备数量。", VALUATION_KEEP = "常备数量（0 清除）",
+    VALUATION_SEARCH = "点击查价。仅计本市场本次登录的匹配价。",
+    VALUATION_EDIT = "右键设常备量。", VALUATION_KEEP = "常备数量（0 清除）",
+    VALUATION_KEEP_HINT = "各词缀共用留用量，按背包顺序留用可上拍物品。",
     VALUATION_SAVE = "保存", VALUATION_CANCEL = "取消", VALUATION_FAILED = "未能保存，请检查常备数量。",
     VALUATION_ELIGIBLE = "可上拍数量", VALUATION_NEED = "同物品计划及常备需求",
     VALUATION_ALLOCATION = "各词缀共用留用量。按背包顺序留用，跳过绑定、锁定等不可上拍的物品。",
@@ -168,7 +169,7 @@ local L = {
     AUCTION_SCAN_FAILED = "价格扫描未完成，保留已有记录。请在冷却结束后重试。",
     AUCTION_SCAN_CANCELLED = "价格扫描已取消，保留已有记录。",
     SHOP_REFRESH = "刷新清单", VALUATION_REFRESH = "刷新估值",
-    SHOP_REFRESH_HINT = "逐项查询缺少物品的价格和可购数量。制作计划页还会查询整批材料和成品。完整扫描冷却期间也可使用。",
+    SHOP_REFRESH_HINT = "逐项查询缺少物品的价格和可购数量，按分档估算补购花费。制作计划页还会查询整批材料和成品。完整扫描冷却期间也可使用。",
     VALUATION_REFRESH_HINT = "批量查询所有可拍卖余量的最低价，包括被筛选隐藏的物品。不更新购物清单的价格分档。",
     REFRESH_PROGRESS = "刷新中 %d/%d", REFRESH_STOP_HINT = "再次点击可停止刷新。切换页面时停止查询。",
     REFRESH_DONE = "已查询 %d 种物品。", REFRESH_PARTIAL = "部分查询未能确认，请检查各项报价时间。",
@@ -193,14 +194,14 @@ local L = {
     SHOP_REMOVE = "移除", SHOP_REMOVE_MANUAL = "移除手动设置（一次性、常备、待取和限价）",
     SHOP_ONCE = "一次性", SHOP_KEEP = "常备", SHOP_LIMIT = "最高单价(金)",
     SHOP_INPUT = "拖入物品或输入链接 / ID", SHOP_SAVE = "保存", SHOP_CLEAR = "清除一次性",
-    SHOP_EDIT_HINT = "数量填 0 可清除。限价填 0 时只接受 0 铜，留空才不限价。补购按分档估算。",
-    SHOP_PENDING_HINT = "已买未取的数量填入「待取」。收货后请手动清零，以免与背包重复抵扣。",
-    SHOP_INVALID = "检查链接或 ID、整数数量和限价（最多四位小数）。新增物品需填目标数量。",
+    SHOP_EDIT_HINT = "数量填 0 清除。限价填 0 排除付费挂单，留空不限价。",
+    SHOP_PENDING_HINT = "新增物品需填目标数量。已买未取填入「待取」，收货后请手动清零，避免重复抵扣。",
+    SHOP_INVALID = "检查链接或 ID、整数数量和限价（最多 4 位小数）。",
     SHOP_SELECTION = "计划占用 %d    #%d  %s", SHOP_OLD = "仅有参考价", SHOP_REFERENCE = "上次参考 %s  %s",
     SHOP_NO_TIERS = "分档未知。请刷新清单、扫描价格或在购买页查看完整挂单。",
     SHOP_TIERS = "分档记录 %s", SHOP_SHORT = "仅有 %d", SHOP_CAPPED = "限价内 %d",
     SHOP_COVERED = "可购 %d 件，合计 %s", SHOP_OVER = "超限", SHOP_EMPTY = "拖入物品或输入链接 / ID，保存后即可查看缺口。",
-    SHOP_MET = "已无缺少的物品。", SHOP_WAIT = "正在等待读取角色或完整背包，缺口和补购花费暂时未知。",
+    SHOP_MET = "已无缺少的物品。", SHOP_WAIT = "等待读取角色或背包，缺口和补购花费暂时未知。",
     SHOP_SEARCH = "点击物品名查价。相同 ID 合并，购买前请核对词缀。", SHOP_NAME_WAIT = "物品名称尚未就绪。",
     SHOP_CRAFTS = "次数", SHOP_OUTPUT = "产出", SHOP_MODE = "方式", SHOP_MAKE = "自制", SHOP_BUY = "买入",
     SHOP_MATERIALS = "整批材料", SHOP_PRODUCT = "整批成品", SHOP_SWITCH_BUY = "改买成品", SHOP_SWITCH_MAKE = "改为自制",
@@ -208,6 +209,7 @@ local L = {
     SHOP_RECIPE = "配方 #%d%s  ·  %s", SHOP_RANK = "  等级 %d", SHOP_BATCH = "每次 %d 件 × %d 次 = %d 件",
     SHOP_COMPARE = "整批价格按分档独立计算，不扣库存，不限价。补购按当前方式和限价计算。",
     SHOP_ORDER = "背包、待取和低价挂单先满足常备和一次性目标，再按计划顺序分配。",
+    SHOP_PLAN_EDIT_HINT = "用箭头查看材料和成品，在「物品」页填写待取。",
     SHOP_BAD_CRAFTS = "制作次数须为正整数。", SHOP_PART = "材料 %d / %d    %s × %d",
     FINDER_TITLE = "装备选购",
     FINDER_MORE = "更多筛选", FINDER_LESS = "收起筛选",
@@ -420,8 +422,9 @@ if locale == "enUS" or locale == "enGB" then
     L.VALUATION_MISSING = "Unpriced  %d types · %d items (includes hidden surplus)"
     L.VALUATION_PENDING = "Bag or reservation data is incomplete. Only verified items are shown. Total unavailable."
     L.VALUATION_EMPTY, L.VALUATION_INVALID = "No matching auctionable items.", "Enter a nonnegative minimum value."
-    L.VALUATION_SEARCH = "Click to search. Matching prices from this market and login only."
-    L.VALUATION_EDIT, L.VALUATION_KEEP = "Right-click to set stock.", "Keep in stock (0 to clear)"
+    L.VALUATION_SEARCH = "Prices here since login. Click to search."
+    L.VALUATION_EDIT, L.VALUATION_KEEP = "Right-click to set Keep.", "Keep in stock (0 to clear)"
+    L.VALUATION_KEEP_HINT = "Reserve auctionable items in bag order across variants."
     L.VALUATION_SAVE, L.VALUATION_CANCEL, L.VALUATION_FAILED = "Save", "Cancel", "Could not save. Check the quantity to keep."
     L.VALUATION_ELIGIBLE, L.VALUATION_NEED = "Auctionable", "Plans and stock to keep for this item"
     L.VALUATION_ALLOCATION = "Reserve in bag order across variants. Bound, locked and other ineligible items are skipped."
@@ -498,12 +501,12 @@ if locale == "enUS" or locale == "enGB" then
     L.AUCTION_SCAN_FAILED = "Price scan did not finish. Previous records were kept. Try again after the cooldown."
     L.AUCTION_SCAN_CANCELLED = "Price scan cancelled. Previous records were kept."
     L.SHOP_REFRESH, L.VALUATION_REFRESH = "Refresh list", "Refresh value"
-    L.SHOP_REFRESH_HINT = "Check prices and quantities for shortages. On the crafting plans page, also check ingredients and products. Available during the full scan cooldown."
+    L.SHOP_REFRESH_HINT = "Check prices and quantities for shortages. Costs use price tiers. On the crafting plans page, also check ingredients and products. Available during the full scan cooldown."
     L.VALUATION_REFRESH_HINT = "Check minimum prices for all auctionable surplus, including filtered items. Shopping List tiers stay unchanged."
-    L.REFRESH_PROGRESS, L.REFRESH_STOP_HINT = "Refreshing %d/%d", "Click again to stop. Leaving this page stops further queries."
-    L.REFRESH_DONE, L.REFRESH_PARTIAL = "Items checked %d", "Some results could not be confirmed. Check individual quote times."
+    L.REFRESH_PROGRESS, L.REFRESH_STOP_HINT = "Updating %d/%d", "Click again to stop. Leaving this page stops further queries."
+    L.REFRESH_DONE, L.REFRESH_PARTIAL = "Items checked %d", "Some results are unconfirmed. Check quote times."
     L.REFRESH_STOPPED = "Refresh stopped. Completed quotes were kept."
-    L.REFRESH_TIMEOUT = "Auction house timed out. Unchecked items keep their previous records."
+    L.REFRESH_TIMEOUT = "Timed out. Unchecked items keep their previous prices."
     L.REFRESH_FAILED = "Could not complete the query. Try again later."
     L.FINDER_SETTING = "Enable Gear Finder"
     L.FINDER_HINT = "Requires auction prices. After a full scan, open Auction Helper or type /lpgear to see gear from this session. Turning this off discards the snapshot and keeps saved prices."
@@ -523,22 +526,23 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_REMOVE, L.SHOP_REMOVE_MANUAL = "Remove", "Clear One-time, Keep, Pending and Max each"
     L.SHOP_ONCE, L.SHOP_KEEP, L.SHOP_LIMIT = "One-time", "Keep", "Max each (gold)"
     L.SHOP_INPUT, L.SHOP_SAVE, L.SHOP_CLEAR = "Drop item or enter link / ID", "Save", "Clear one-time"
-    L.SHOP_EDIT_HINT = "Enter 0 to clear a quantity. A price of 0 excludes paid listings. Leave it blank for no limit."
-    L.SHOP_PENDING_HINT = "Enter uncollected purchases under Pending. Clear it manually on pickup to avoid double counting."
-    L.SHOP_INVALID = "Check the link or ID, whole quantities and price (up to 4 decimals). New items need a target."
+    L.SHOP_EDIT_HINT = "0 clears counts. A 0 cap skips paid offers. Blank means no cap."
+    L.SHOP_PENDING_HINT = "Set Pending for uncollected items. Clear it manually on pickup to avoid double counting."
+    L.SHOP_INVALID = "Check ID/link, whole counts and cap (max 4 decimals). Set a target."
     L.SHOP_SELECTION, L.SHOP_OLD, L.SHOP_REFERENCE = "Plans %d    #%d  %s", "Reference only", "Last quote %s  %s"
     L.SHOP_NO_TIERS = "No tiers yet. Refresh the list, scan or open the full listings in Buy."
     L.SHOP_TIERS, L.SHOP_SHORT, L.SHOP_CAPPED = "Tiers as of %s", "Only %d", "In limit %d"
     L.SHOP_COVERED, L.SHOP_OVER = "%d available for %s", "Over"
     L.SHOP_EMPTY, L.SHOP_MET = "Drop an item or enter a link / ID, then save a target.", "No missing items."
-    L.SHOP_WAIT = "Waiting for your character or bags. Missing quantities and costs are unknown."
+    L.SHOP_WAIT = "Waiting for character or bags. Shortages and costs unknown."
     L.SHOP_SEARCH, L.SHOP_NAME_WAIT = "Click to search. Check gear suffixes. Counts use item IDs.", "Item name is still loading."
     L.SHOP_CRAFTS, L.SHOP_OUTPUT, L.SHOP_MODE, L.SHOP_MAKE, L.SHOP_BUY = "Crafts", "Output", "Mode", "Craft", "Buy"
     L.SHOP_MATERIALS, L.SHOP_PRODUCT, L.SHOP_SWITCH_BUY, L.SHOP_SWITCH_MAKE = "Materials", "Products", "Buy instead", "Craft instead"
     L.SHOP_REMOVE_PLAN, L.SHOP_PLAN_EMPTY = "Remove plan", "Add a fixed-yield plan in the profession window."
     L.SHOP_RECIPE, L.SHOP_RANK, L.SHOP_BATCH = "Recipe #%d%s  ·  %s", "  Rank %d", "%d per craft × %d crafts = %d items"
     L.SHOP_COMPARE = "Batch prices use all tiers before stock or limits. To buy follows your chosen mode and limits."
-    L.SHOP_ORDER = "Bags, pending items and cheap tiers go to Keep and One-time first, then to plans in order."
+    L.SHOP_ORDER = "Stock, Pending and cheaper tiers go to Keep and One-time first, then plans in order."
+    L.SHOP_PLAN_EDIT_HINT = "Use arrows to review materials and output. Set Pending in Items."
     L.SHOP_BAD_CRAFTS, L.SHOP_PART = "Enter a positive whole number of crafts.", "Material %d / %d    %s × %d"
     L.FINDER_TITLE = "Gear Finder"
     L.FINDER_MORE, L.FINDER_LESS = "More filters", "Fewer filters"

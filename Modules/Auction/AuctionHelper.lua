@@ -32,7 +32,7 @@ function helper.IsShown()
     return active == true
 end
 
-function helper.CreateRefreshButton(window, bags, collect)
+function helper.CreateRefreshBar(window, bags, collect)
     local refresh = ns.AuctionRefresh
     local title = bags and L.VALUATION_REFRESH or L.SHOP_REFRESH
     local function notify(done, value)
@@ -40,7 +40,9 @@ function helper.CreateRefreshButton(window, bags, collect)
         window.refreshMessage = done and L.REFRESH_STOP_HINT or value
         window.hint:SetText(window.refreshMessage)
     end
-    window.refresh = helper.Button(window, title, 6, 444, 150, function()
+    -- The native money inset and its right trim extend to x=173 on the auction frame.
+    window.hint = helper.Label(window, "", 326, 455, 440, "GameFontHighlightSmall", "RIGHT")
+    window.refresh = helper.Button(window, title, 166, 450, 150, function()
         if refresh.IsActive() then refresh.Cancel(); return end
         if not prices.CanRefresh() or not window:IsShown() then return end
         local targets = collect()
@@ -319,7 +321,7 @@ local function build(frame)
     stamp = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     content = CreateFrame("Frame", nil, panel)
     content:SetPoint("TOPLEFT", 14, -61)
-    content:SetSize(772, 466)
+    content:SetSize(772, 472)
     notice = helper.Label(content, "", 6, 180, 760, "GameFontHighlight", "CENTER")
     panel:SetScript("OnShow", function(self)
         if not opened or not prices.IsEnabled() then self:Hide(); return end
