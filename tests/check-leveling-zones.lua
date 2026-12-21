@@ -257,6 +257,7 @@ function methods:GetWidth() return self.width or 1000 end
 function methods:GetHeight() return self.height or 800 end
 function methods:GetSize() return self:GetWidth(), self:GetHeight() end
 function methods:SetHeight(h) self.height = h end
+function methods:SetWidth(w) self.width = w end
 function methods:SetPoint(...) self.point = { ... } end
 function methods:GetPoint()
     local p = self.point
@@ -353,15 +354,23 @@ ns.LevelingWindow.Open()
 assert(panel:IsShown() and panel.raised)
 do
     local L = ns.L
+    local close, switch = panel.close, panel.switch
+    assert(close.template == "UIPanelCloseButtonNoScripts" and close.parent == panel and close.point[1] == "TOPRIGHT")
+    assert(switch.point[1] == "RIGHT" and switch.point[2] == close and switch.point[3] == "LEFT" and switch.point[4] <= -5)
+    local previewLeft = panel.width + close.point[2] - 24 + switch.point[4] - switch.width
+    assert(panel.heading.point[2] + panel.heading.width + 8 <= previewLeft, "keep title clear of preview and close buttons")
     assert(playedRequests == 1 and panel.levelTime.text == L.ZONE_TIME_PENDING)
     mock.fire("TIME_PLAYED_MSG", secret, 240)
     mock.fire("TIME_PLAYED_MSG", 100, 240)
     assert(panel.levelTime.text == L.ZONE_TIME_PENDING)
     mock.fire("TIME_PLAYED_MSG", 3600, 240)
     assert(panel.remaining.text == L.ZONE_ESTIMATING and panel.rate.text == L.ZONE_RATE_PENDING)
-    click(button)
+    click(close)
+    assert(not panel:IsShown() and button:IsShown())
+    for _, timer in ipairs(clock.pending) do assert(timer.cancelled, "closing must stop the playtime ticker") end
     clock.advance(60)
     click(button)
+    assert(panel.close == close and panel:IsShown())
     assert(playedRequests == 1 and panel.totalTime.text == L.ZONE_TOTAL_TIME:format(L.ZONE_HOURS_MINUTES:format(1, 1)))
     assert(panel.levelTime.text == L.ZONE_LEVEL_TIME:format(16, L.ZONE_MINUTES:format(5)))
     assert(panel.rate.text == L.ZONE_XP_RATE:format("117600"))
@@ -395,9 +404,13 @@ assert(tonumber(dark.bands[1].text) + tonumber(dark.bands[2].text) + tonumber(da
 assert(dark.zone.follow > 0 and tonumber(dark.follow.text) == dark.zone.follow + dark.zone.extra)
 assert(status(tostring(dark.zone.futureXP)) and not status(ns.L.ZONE_ENOUGH_XP))
 dark.scripts.OnEnter(dark)
+assert(dark.selected:IsShown() and not panel.scroll:IsShown() and GameTooltip.lines[1][1] == ns.L.ZONE_CLICK_ALL)
 dark.scripts.OnLeave(dark)
 click(dark)
 assert(details("Quest97894") and details("Map1453"))
+dark.scripts.OnEnter(dark)
+assert(GameTooltip.lines[1][1] == ns.L.ZONE_COLLAPSE)
+dark.scripts.OnLeave(dark)
 click(panel.switch)
 assert(compares == 2 and panel.bandHeaders[3].text == "18–19" and button.badge.text == actual)
 assert(panel.levelTime.text == ns.L.ZONE_LEVEL_TIME:format(16, ns.L.ZONE_MINUTES:format(10)))
@@ -428,10 +441,14 @@ reopenWithRestrictedHeight()
 click(loch)
 assert(panel.scroll:IsShown(), "one click should reopen the list before the next refresh")
 reopenWithRestrictedHeight()
+loch.scripts.OnEnter(loch)
+assert(GameTooltip.lines[1][1] == ns.L.ZONE_CLICK_ALL, "restricted detail layout leaves a one-click retry")
 titles[224] = "Loaded"
 emit("QUEST_DATA_LOAD_RESULT", 224, true)
 emit("PLAYER_XP_UPDATE")
 assert(compares == 2 and panel.scroll:IsShown() and details("Loaded"))
+assert(GameTooltip.lines[1][1] == ns.L.ZONE_COLLAPSE, "refresh a stationary pointer after layout recovers")
+loch.scripts.OnLeave(loch)
 active, collapsed = { 224 }, true
 mock.fire("QUEST_ACCEPTED", 1, 224)
 emit("QUEST_LOG_UPDATE")
@@ -471,6 +488,14 @@ level = 60
 emit("PLAYER_LEVEL_UP", 60)
 assert(not panel.switch:IsShown())
 assert(panel.remaining.text == ns.L.ZONE_MAX_LEVEL and panel.rate.text == "")
+local short = row(zone)
+short.scripts.OnEnter(short)
+assert(not GameTooltip.inserted.rows[2].title:IsShown() and GameTooltip.lines[1][1] == ns.L.ZONE_CLICK_ALL)
+click(short)
+short.scripts.OnEnter(short)
+assert(GameTooltip.lines[1][1] == ns.L.ZONE_COLLAPSE)
+click(short)
+assert(not panel.scroll:IsShown())
 ns.LevelingWindow.SetEnabled(false)
 ns.LevelingWindow.Open()
 local before = compares

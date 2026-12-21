@@ -109,8 +109,7 @@ local function fillDetails(contents, zone, limit)
     if count == 0 then
         add(nil, HIGHLIGHT_FONT_COLOR:WrapTextInColorCode(L.ZONE_NO_TASKS))
     end
-    if limit and count > limit then return limit, true end
-    return count
+    return limit and math.min(limit, count) or count
 end
 
 local function hideTip(owner)
@@ -146,6 +145,10 @@ local function showButtonTip()
     GameTooltip:Show()
 end
 
+local function detailsOpen(row)
+    return selected == row.zone.map and panel.scroll:IsShown()
+end
+
 local function showRowTip(row)
     if not row.zone then return end
     if not tipContents then tipContents = questRows.Create(GameTooltip, "GameTooltipText") end
@@ -153,9 +156,9 @@ local function showRowTip(row)
     GameTooltip:ClearLines()
     GameTooltip:SetMinimumWidth(0)
     GameTooltip:SetText(zoneName(row.zone))
-    local count, more = fillDetails(tipContents, row.zone, 5)
+    local count = fillDetails(tipContents, row.zone, 5)
     questRows.AddToTooltip(tipContents, count, width - 56)
-    if more then GameTooltip:AddLine(L.ZONE_CLICK_ALL) end
+    GameTooltip:AddLine(detailsOpen(row) and L.ZONE_COLLAPSE or L.ZONE_CLICK_ALL)
     GameTooltip:Show()
 end
 
@@ -331,6 +334,7 @@ local function render()
         selected = selectedZone and selectedZone.map
         pinned = false
     end
+    local hovered
     for i, row in ipairs(panel.rows) do
         local zone = shown[i]
         row.zone = zone
@@ -343,7 +347,7 @@ local function render()
             row.count:SetText(valueText(#zone.todo, NORMAL_FONT_COLOR))
             row.follow:SetText(followText(zone))
             row.selected:SetShown(zone.map == selected)
-            if GameTooltip:IsOwned(row) then showRowTip(row) end
+            if GameTooltip:IsOwned(row) then hovered = row end
         end
     end
     panel.currentDivider:SetShown(appended)
@@ -356,6 +360,7 @@ local function render()
         contentHeight = questRows.Layout(panel.content, count, 4, width - 56)
     end
     panel.scroll:SetShown(contentHeight ~= nil)
+    if hovered then showRowTip(hovered) end
     if contentHeight then
         contentHeight = contentHeight + 5
         panel.content:SetHeight(contentHeight)
@@ -398,10 +403,14 @@ local function createPanel()
     panel:SetBackdrop(backdrop)
     panel:SetBackdropColor(0.06, 0.055, 0.045, 0.97)
     panel:SetBackdropBorderColor(0.72, 0.67, 0.54)
-    panel.heading = label(panel, "GameFontNormal", 15, -16, 185)
+    panel.heading = label(panel, "GameFontNormal", 15, -16, 245)
+    -- Like the round button, close this private popup directly. HideUIPanel is restricted in combat.
+    panel.close = CreateFrame("Button", nil, panel, "UIPanelCloseButtonNoScripts")
+    panel.close:SetPoint("TOPRIGHT", -7, -9)
+    panel.close:SetScript("OnClick", function() panel:Hide() end)
     panel.switch = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
     panel.switch:SetSize(126, 23)
-    panel.switch:SetPoint("TOPRIGHT", -12, -10)
+    panel.switch:SetPoint("RIGHT", panel.close, "LEFT", -7, 0)
     panel.switch:SetScript("OnClick", function()
         previewing = not previewing
         panel.scroll:SetVerticalScroll(0)
@@ -454,7 +463,7 @@ local function createPanel()
         row:SetScript("OnLeave", hideTip)
         row:SetScript("OnHide", hideTip)
         row:SetScript("OnClick", function(self)
-            pinned = selected ~= self.zone.map or not panel.scroll:IsShown()
+            pinned = not detailsOpen(self)
             selected = self.zone.map
             hideTip(self)
             panel.scroll:SetVerticalScroll(0)

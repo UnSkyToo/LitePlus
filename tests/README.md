@@ -44,7 +44,7 @@ The leveling replay uses synthetic quests for eligibility, mixed faction masks, 
 
 Played time checks cover the first request, invalid replies, time spent with the window closed, the five-minute threshold, zero or restricted XP, level previews, leveling up and reaching the cap.
 
-The same replay loads a quest level while the pointer stays over a map pin. It checks that pins and zone previews use native tooltip lines while measurements are restricted. Once measurements are readable again, aligned rows return and the scrollable list can reopen with one click or on the next refresh.
+The same replay loads a quest level while the pointer stays over a map pin. It checks that pins and zone previews use native tooltip lines while measurements are restricted. Once measurements are readable again, aligned rows return and the scrollable list can reopen with one click or on the next refresh. Check the click hint on both short and long lists, including while a previously hidden list recovers. Closing the panel must stop the playtime ticker and leave the round button available.
 
 Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 

@@ -218,7 +218,7 @@ Both options work independently of **Show leveling zone button**. The offline [q
 
 Look for the round leveling button near the left edge of the screen. Drag to move it. The red badge counts suitable local quests you can start or already have in progress. Hover for two destinations or click for up to four recommendations. A star marks your current zone, which appears at the bottom if it misses the shortlist.
 
-Hover over a row for a short quest list. Click to select that zone and pin the scrollable details. Click again to collapse them.
+Hover over a row for a short quest list. Click to select that zone and pin the scrollable details. Click again to collapse them. Close the window with the **×** at the top right or click the round leveling button again.
 
 | Column or control | Meaning |
 | --- | --- |

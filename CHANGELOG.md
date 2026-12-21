@@ -12,6 +12,7 @@
 - **Refresh list** and **Refresh value** now sit beside the auction house balance. A gold line marks the item or plan you're editing, and Shopping List tells you when that entry is off the current page.
 - Gear Finder shows the number of active filters when collapsed. Hover over the button to see which filters apply or which field needs attention.
 - Collapsed backpack and bank sections have a **+** on their icons. Hover for instructions.
+- The leveling window has a close button. Zone tooltips now tell you whether clicking will show or hide quest details.
 
 ## 0.7.0
 
