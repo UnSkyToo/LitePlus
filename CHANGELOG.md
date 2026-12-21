@@ -1,28 +1,26 @@
 # LitePlus Changelog
 
-## Unreleased
-
-### Settings and quick access
-
-- Click the minimap button to open the LitePlus home page. Use **Quick access** for Shopping List, Gear Finder, the unified backpack or leveling recommendations. The existing slash commands still toggle their windows.
-- Expand LitePlus in Blizzard's AddOns settings for seven feature pages. Search for a command or a term such as **materials** or **restock**. Your existing settings carry over.
-- Settings explains where to find Auction Helper, Shopping List and Bag Valuation at the auction house. During a scan or manual refresh, the minimap button shows a reminder and leaves the auction house open.
-- Turning off auction prices leaves unrelated checkboxes usable when switching pages. Clicking the minimap button again clears the settings search. Both **Open backpack** buttons in Settings are disabled in combat. Hover over either button for instructions.
+## 0.7.0
 
 ### Combat alerts
 
-- Added class spell alerts and gold highlights on Blizzard action bars for all nine Forever classes. Control the two displays independently under **Settings → AddOns → LitePlus → Combat alerts**. Both start enabled.
-- **Visual countdown** shrinks timed effects from both ends and starts enabled. **Numeric countdown** is independent and starts disabled. An earlier opt-out from time displays keeps both off.
-- Disabled countdowns stop receiving aura updates once restrictions lift. Toggling **Show spell alerts** ends the current preview.
-- Adjust the size and opacity of the center effects. Type `/lpproc test` outside combat to preview your countdown settings for five seconds. Type `/lpproc` to toggle native event diagnostics.
-- The preview keeps its countdown when a native alert appears and starts with the full five seconds immediately after combat and aura restrictions end.
-- Highlights follow changes to reputation tracking and Alt+Z visibility. They clear when a temporary bar hides after dragging a spell, leaving Quick Keybind mode or closing the spellbook or professions overview.
-- Ice Lance keeps its moving border until both Fingers of Frost and the target's freeze have ended.
+- Added spell alerts around your character and gold highlights on Blizzard action buttons for all nine Forever classes. Both start enabled. Control them separately under **Settings → AddOns → LitePlus → Combat alerts**, where you can also adjust alert size and opacity.
+- Timed alerts shrink from both ends as they expire. **Visual countdown** is on by default and **Numeric countdown** is off. You can use either, both, or neither. If you previously turned off time displays, both stay off.
+- Outside combat, click **Preview alerts** or type `/lpproc test` for a five-second preview. Type `/lpproc` to start or stop showing spell IDs and native highlight events in chat.
+- Highlights follow action bar visibility and layout changes. For mages, Ice Lance keeps a single gold border until both Fingers of Frost and the target's freeze have ended.
+
+### Settings and quick access
+
+- Left-click the minimap button outside combat to open the LitePlus home page and clear the settings search. **Quick access** opens the Shopping List, Gear Finder, unified backpack, or leveling recommendations.
+- Expand **LitePlus** in Blizzard's AddOns settings to browse seven feature pages. Search by command or keyword, such as `/lpshop`, **materials**, or **restock**. Your saved preferences carry over.
+- During an auction scan or manual price refresh, the minimap button shows a reminder and keeps the auction house open.
+- Both **Open backpack** shortcuts in Settings are disabled during combat. Close Settings and use your usual bag key or `/lpbags` to open a prepared unified backpack.
+- The in-game AddOns list now groups LitePlus under **Lite's AddOns** (**Lite的插件** in Simplified Chinese). The README links to a new player guide organized by settings page.
 
 ### Maps and leveling
 
-- Added quest pickup locations in Mount Hyjal, including **Skill Issue**, and corrected class restrictions and quest chains.
-- The zone database now excludes 14 Abyssal Council quests marked unavailable in Silithus and eight quests assigned to the Ruins of Lordaeron dungeon.
+- Added pickup locations for 11 Mount Hyjal quests, including **Skill Issue**, and corrected class restrictions and quest prerequisites.
+- Removed 14 unavailable Abyssal Council quests in Silithus and eight Ruins of Lordaeron dungeon quests from the leveling database.
 
 ## 0.6.1
 
