@@ -454,7 +454,6 @@ local function attach()
     search:SetParent(window)
     grid.AnchorSearch(window)
     showWaiting()
-    ns.MovableBags.Refresh()
 end
 
 local function detach()
@@ -465,7 +464,6 @@ local function detach()
     search:SetPoint(unpack(searchAnchor, 1, 5))
     bank:SetParent(UIParent)
     searchAnchor = nil
-    ns.MovableBags.Refresh()
 end
 
 local function checkFirstTab()

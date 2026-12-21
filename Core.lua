@@ -96,7 +96,6 @@ events:SetScript("OnEvent", function(self, _, loadedAddon)
     if type(LitePlusDB) ~= "table" then
         LitePlusDB = {}
     end
-    ns.MovableBags.Initialize(LitePlusDB)
     ns.Backpack.Initialize(LitePlusDB)
     ns.Bank.Initialize(LitePlusDB)
     ns.Inventory.Initialize(LitePlusDB)

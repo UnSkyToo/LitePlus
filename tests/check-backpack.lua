@@ -385,8 +385,6 @@ function CreateFrame(kind, name, parent, template)
         frame.Bg = CreateFrame("Texture", nil, frame)
         frame.CloseButton = CreateFrame("Button", nil, frame)
         frame.CloseButton:SetScript("OnClick", function() frame:Hide() end)
-    elseif template == "ContainerFramePortraitButtonRouterTemplate" then
-        frame.scripts.OnMouseDown = noop
     elseif template == "BankItemButtonBagTemplate" then
         if paginated then setupGridButton(frame,PaginatedContainerGridHeaderMixin) end
         for k,fn in pairs(BankItemButtonBagMixin) do frame[k] = fn end
@@ -587,8 +585,8 @@ local settings, _, settingsPages = dofile("tests/support/settings.lua")
 CanOpenPanels = dofile("tests/support/settings-panel.lua")(sourceRoot .. "/AddOns")
 StaticPopupDialogs, DELETE, CANCEL = {}, "Delete", "Cancel"
 loadAddon(ns, "Bank")
-for _, name in ipairs({ "MovableBags", "Inventory", "AuctionPrices", "ItemTips", "MinimapButton", "LevelingWindow", "QuestPins", "QuestDots" }) do
-    ns[name] = { defaultEnabled = true, IsEnabled = noop, SetEnabled = noop, ResetPositions = noop, Refresh = noop,
+for _, name in ipairs({ "Inventory", "AuctionPrices", "ItemTips", "MinimapButton", "LevelingWindow", "QuestPins", "QuestDots" }) do
+    ns[name] = { defaultEnabled = true, IsEnabled = noop, SetEnabled = noop,
         ShowGoldTooltip = noop, HideGoldTooltip = noop }
 end
 ns.AuctionScanner, ns.AuctionRefresh = { IsActive = noop }, { IsActive = noop }
@@ -1209,7 +1207,7 @@ for _, expanded in ipairs({ false, true }) do
     if (not db.backpackPreview.collapsed.keyring) ~= expanded then input(keyButton, "OnClick", "LeftButton") end
     ns.Backpack.SetEnabled(false)
     db.backpackPreview.enabled = true
-    local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
+    local restored = { Inventory = ns.Inventory }
     loadAddon(restored, "Core", "Locales")
     loadBackpack(restored)
     restored.Backpack.Initialize(db);tick();toggle(restored)
@@ -1272,7 +1270,7 @@ ns.Backpack.SetEnabled(false)
 for _, reagents in ipairs({ false, true }) do
     for _, keys in ipairs({ false, true }) do
         local saved = { backpackPreview = { enabled = true, showReagents = reagents, showKeyring = keys } }
-        local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
+        local restored = { Inventory = ns.Inventory }
         loadAddon(restored, "Core", "Locales")
         loadBackpack(restored)
         restored.Backpack.Initialize(saved);tick();toggle(restored)
@@ -1530,7 +1528,7 @@ assert(#menu.rows == 3 and menu.rows[3].text == "Marks: 42" and menu.rows[3].ena
 menu.rows[2].callback();assert(expandedHeader[1] == 1 and expandedHeader[2] == false)
 assert(#characterPanels == 0, "currency menu must not enter the tainted CharacterFrame show path")
 ns.Backpack.SetEnabled(false)
-local restored = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
+local restored = { Inventory = ns.Inventory }
 loadAddon(restored, "Core", "Locales")
 loadBackpack(restored)
 restored.Backpack.Initialize(db);restored.Backpack.SetEnabled(true);tick();toggle(restored)
@@ -1586,7 +1584,7 @@ local migration = { backpackPreview = { enabled = true, showReagents = false, sh
 for _, kind in ipairs({ 2, 0 }) do
     bagTypes[bagItems[5]].subclass = kind
     migration.backpackPreview.enabled = true
-    local reopened = { Inventory = ns.Inventory, MovableBags = ns.MovableBags }
+    local reopened = { Inventory = ns.Inventory }
     loadAddon(reopened, "Core", "Locales")
     loadBackpack(reopened)
     reopened.Backpack.Initialize(migration);tick()
@@ -1644,37 +1642,6 @@ for _, mode in ipairs({ false, true }) do
     CloseAllBags();tick();assertBagHighlights(false)
 end
 print("PASS: manual/NPC open-state handoff, unrelated NPC ownership, unified bag highlights, close/escape, combat toggles and native restoration")
-
--- Exercise both real modules during the handoff after combat.
-function UpdateContainerFrameAnchors() end
-BankFrame = CreateFrame("Frame", "BankFrame", UIParent)
-if not paginated then BankFrame.RefreshPageTabs = noop end
-BankFrame:Hide()
-loadAddon(ns, "MovableBags")
-ns.MovableBags.Initialize(db)
-if paginated then assert(not BankFrame.RefreshPageTabs, "no hook for the removed 1.60.1 method") end
-local function dragHandle()
-    for _, child in ipairs(ContainerFrameCombinedBags.children) do
-        if child.template == "ContainerFramePortraitButtonRouterTemplate" and child.scripts.OnDragStart then return child end
-    end
-end
-combined=true
-local drag = assert(dragHandle())
-for _,action in ipairs({"combat","toggle"}) do
-    ns.Backpack.SetEnabled(true);tick()
-    if action=="combat" then
-        combat=true;fire("PLAYER_REGEN_DISABLED");tick()
-        combat=false;fire("PLAYER_REGEN_ENABLED");tick()
-    else
-        ns.MovableBags.SetEnabled(false);ns.MovableBags.SetEnabled(true)
-    end
-    assert(not drag:IsVisible())
-    ns.Backpack.SetEnabled(false);tick()
-    ToggleBackpack();tick()
-    assert(dragHandle()==drag and drag:IsVisible() and ns.MovableBags.IsEnabled())
-    CloseAllBags();tick()
-end
-print("PASS: native drag handle restored after combat or switching mover while unified")
 
 -- Use the panel manager's actual placement and replacement code. At 1280
 -- units wide, the bank cannot move to the right of the doublewide calendar.
@@ -1753,6 +1720,9 @@ end
 
 -- Share the backpack's native bag ownership, cursor, search and item mocks.
 local function checkBank()
+    UpdateContainerFrameAnchors = noop -- Blizzard's BankFrameBaseMixin:OnHide
+    BankFrame = CreateFrame("Frame", "BankFrame", UIParent)
+    BankFrame:Hide()
     local clock = dofile("tests/support/timers.lua")
     local backpackListener = ItemEventListener
     C_QuestLog = C_QuestLog or {}

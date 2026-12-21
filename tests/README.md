@@ -27,7 +27,7 @@ lua tests/check-gear-finder.lua
 lua GearWeightSource/check-tooltips.lua
 ```
 
-The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It verifies that the real initializers register one LitePlus home page, seven child pages, 20 toggles and two sliders exactly once, with the expected search tags, shortcuts and dependencies. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
+The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It verifies that the real initializers register one LitePlus home page, seven child pages, 19 toggles and two sliders exactly once, with the expected search tags, shortcuts and dependencies. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Old `movableBags` records stay untouched and fresh profiles omit the field. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
 
 ### Settings in Forever
 
@@ -167,7 +167,7 @@ With only the built-in bank space unlocked, all eight locks open the same native
 
 Both grids hide occupied slots with incomplete container records, including after an asynchronous load. Only incomplete slots are retried. Later slots get their own retry attempts. Closing the window stops the timer and cancels pending item callbacks.
 
-The inventory replay holds the previous bag snapshot when a zero-capacity bag socket is occupied or unreadable. A confirmed empty socket lets the transfer complete.
+The inventory replay holds the previous bag snapshot when a zero-capacity bag socket is occupied or unreadable. A confirmed empty socket lets the transfer complete. In Forever, drag both unified windows, reload and check their separate positions. Disable each layout and check Blizzard's placement and title controls.
 
 The bank replay fires a layout change just before the final retry and runs the timer before the frame update. The deferred slot must still get its eighth read. Late purchases and unreadable capacities must hide stale controls and recover in the same window. The replay then deposits and withdraws an item from a newly loaded slot.
 

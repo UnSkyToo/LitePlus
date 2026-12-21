@@ -17,7 +17,6 @@ Data\GearWeights.lua
 Data\GearSets.lua
 Data\VendorRejections.lua
 
-Modules\Bags\MovableBags.lua
 Modules\Bags\BackpackLayout.lua
 Modules\Bags\BagGrid.lua
 Modules\Bags\Backpack.lua

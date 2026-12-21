@@ -122,7 +122,7 @@ ns.GearFinder = {
     Refresh = noop, Show = function() gearVisible = true end, Hide = function() gearVisible = false end,
 }
 ns.ItemTips = { Initialize = noop, RefreshPrices = noop, RefreshTooltips = noop }
-for _, name in ipairs({ "Inventory", "MovableBags", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
+for _, name in ipairs({ "Inventory", "Backpack", "Bank", "MinimapButton", "LevelingWindow",
     "QuestPins", "QuestDots", "SpellAlerts" }) do ns[name] = { Initialize = noop } end
 local settings, _, categories = dofile("tests/support/settings.lua")
 StaticPopupDialogs = {}

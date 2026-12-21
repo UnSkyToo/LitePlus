@@ -20,7 +20,7 @@ local pages = {
     { "SHOPPING_AND_CRAFTING", "ShoppingList", "CraftingCosts" },
     { "AUCTIONS_AND_VALUE", "AuctionPrices", "ShowAuctionScanButton", "BagValuation", "NeutralCut" },
     { "GEAR_AND_SCORES", "ItemTips", "GearFinder" },
-    { "BAGS_AND_BANK", "BackpackPreview", "UnifiedBank", "MovableBags" },
+    { "BAGS_AND_BANK", "BackpackPreview", "UnifiedBank" },
     { "CHARACTER_INVENTORY", "Inventory" },
     { "MAPS_AND_LEVELING", "LevelingZones", "QuestPins", "QuestDots" },
     { "COMBAT_ALERTS", "Proc_overlays", "Proc_buttons", "Proc_visualTimer", "Proc_textTimer" },
@@ -76,6 +76,7 @@ local function replay(saved)
         assert(slider.get() == (saved and 65 or default) and slider.options.format(65) == "65%")
     end
     assert(not settings.LitePlus_VendorFinder, "a legacy opt-in must not register Vendor Deals")
+    assert(not ns.MovableBags and not settings.LitePlus_MovableBags)
     for name, page in pairs(toggles) do
         local key = "LitePlus_" .. name
         local setting = assert(settings[key], key)
@@ -155,15 +156,17 @@ local function replay(saved)
 end
 
 replay(nil)
+assert(LitePlusDB.movableBags == nil, "fresh profiles must not create native window settings")
 
 -- Exercise every toggle with its non-default value, including disabled features
 -- whose existing records must survive initialization.
 local market = "1:Test:Alliance:" .. GetLocale()
+local legacy = { enabled = true, positions = { bags = { x = 0, y = 0.5 }, bank = { x = 1, y = 0 } } }
 local saved = {
     minimapButton = { enabled = false, angle = 0 }, levelingZones = { enabled = false },
     questPins = false, questDots = false, showGearScore = false,
     spellAlerts = { overlays = false, buttons = false, visualTimer = false, textTimer = true, scale = 65, opacity = 65 },
-    backpackPreview = { enabled = false }, bank = { enabled = false }, movableBags = { enabled = false },
+    backpackPreview = { enabled = false }, bank = { enabled = false }, movableBags = legacy,
     inventory = { enabled = false, characters = { Alt = { name = "Alt", money = 0 } } },
     shoppingList = { ["Player-1"] = { items = { [2589] = { keep = 3 } } } },
     auctionPrices = {
@@ -173,6 +176,8 @@ local saved = {
     },
 }
 replay(saved)
+assert(saved.movableBags == legacy and legacy.enabled and legacy.positions.bags.x == 0 and legacy.positions.bags.y == 0.5
+    and legacy.positions.bank.x == 1 and legacy.positions.bank.y == 0, "preserve legacy window positions")
 assert(saved.minimapButton.angle == 0, "zero minimap angle lost")
 assert(saved.inventory.characters.Alt.money == 0, "zero balance lost")
 assert(saved.auctionPrices.vendorFinder == true, "legacy preference lost")

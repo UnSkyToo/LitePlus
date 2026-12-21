@@ -187,7 +187,7 @@ Click any lock in the bottom row outside combat to buy the next bank bag socket.
 
 Changing **Unified backpack** during combat takes effect afterward. A prepared backpack can still open in combat with the usual keys or `/lpbags` once Settings is closed. Changes to **Unified bank** apply on the next visit outside combat. Slots stay hidden while item data loads. Reopen the window if the layout remains unavailable.
 
-Prefer Blizzard's windows? Enable **Move default backpack and bank** to drag the combined backpack and bank by their title bars outside combat. A single click on the combined backpack title toggles its bag menu. Individual bags keep their usual layout. Turning movement off restores Blizzard's layout and keeps your saved positions. **Reset positions** clears only the two Blizzard window positions.
+Turn off either unified window to use Blizzard's layout for that window. LitePlus saves positions only for its own backpack and bank.
 
 ## Character inventory
 

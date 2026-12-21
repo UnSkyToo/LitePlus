@@ -290,12 +290,6 @@ local function registerBags(category, layout)
 
     local unifiedBank = moduleSetting(category, "LitePlus_UnifiedBank", L.UNIFIED_BANK, ns.Bank)
     Settings.CreateCheckbox(category, unifiedBank, L.UNIFIED_BANK_HINT)
-
-    local bags = ns.MovableBags
-    local toggle = moduleSetting(category, "LitePlus_MovableBags", L.MOVE_BAGS, bags)
-    layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(toggle, L.RESET_POSITIONS,
-        bags.ResetPositions, nil, false, L.MOVE_BAGS_TOOLTIP .. "\n" .. L.BAG_POSITIONS_HINT))
-    note(layout, L.BAG_POSITIONS_HINT)
 end
 
 local function registerInventory(category, layout)

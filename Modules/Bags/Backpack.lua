@@ -478,7 +478,6 @@ applyState = function()
             resumeNativeEvents(frame, saved)
             if frame:GetParent() == hiddenParent then frame:SetParent(saved.parent) end
         end
-        ns.MovableBags.Refresh()
         wipe(requestedItems)
         events:SetScript("OnUpdate", nil)
     end
