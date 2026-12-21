@@ -129,10 +129,18 @@ local function plansText(row, cells)
 end
 
 local function markSelection()
+    local target = plan
+    if not plans then target = state and state.items[selected] end
+    local visible = false
     for _, row in ipairs(window.rows) do
-        if row.entry then row.mark:SetShown(plans and row.entry == plan or not plans and row.entry.id == selected) end
+        local match = target ~= nil and row.entry == target
+        row.mark:SetShown(match)
+        row.accent:SetShown(match)
+        if match then visible = true end
     end
+    -- Paging and bag changes can hide a draft. Keep its editor and identify the hidden target.
     local hint = plans and L.SHOP_ORDER or L.SHOP_PENDING_HINT
+    if target and not visible then hint = "|cffffb84d" .. L.SHOP_OFF_PAGE .. "|r    " .. hint end
     window.editHint:SetText(hint)
 end
 
@@ -574,6 +582,10 @@ local function buildRow(i)
     row.mark = row:CreateTexture(nil, "BACKGROUND")
     row.mark:SetAllPoints()
     row.mark:SetColorTexture(0.7, 0.55, 0.25, 0.23)
+    row.accent = row:CreateTexture(nil, "OVERLAY")
+    row.accent:SetSize(2, 22)
+    row.accent:SetPoint("TOPLEFT", 0, -3)
+    row.accent:SetColorTexture(1, 0.82, 0, 1)
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(22, 22)
     row.icon:SetPoint("LEFT", 4, 0)

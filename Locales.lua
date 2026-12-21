@@ -196,6 +196,7 @@ local L = {
     SHOP_INPUT = "拖入物品或输入链接 / ID", SHOP_SAVE = "保存", SHOP_CLEAR = "清除一次性",
     SHOP_EDIT_HINT = "数量填 0 清除。限价填 0 排除付费挂单，留空不限价。",
     SHOP_PENDING_HINT = "新增物品需填目标数量。已买未取填入「待取」，收货后请手动清零，避免重复抵扣。",
+    SHOP_OFF_PAGE = "编辑项不在本页",
     SHOP_INVALID = "检查链接或 ID、整数数量和限价（最多 4 位小数）。",
     SHOP_SELECTION = "计划占用 %d    #%d  %s", SHOP_OLD = "仅有参考价", SHOP_REFERENCE = "上次参考 %s  %s",
     SHOP_NO_TIERS = "分档未知。请刷新清单、扫描价格或在购买页查看完整挂单。",
@@ -528,6 +529,7 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_INPUT, L.SHOP_SAVE, L.SHOP_CLEAR = "Drop item or enter link / ID", "Save", "Clear one-time"
     L.SHOP_EDIT_HINT = "0 clears counts. A 0 cap skips paid offers. Blank means no cap."
     L.SHOP_PENDING_HINT = "Set Pending for uncollected items. Clear it manually on pickup to avoid double counting."
+    L.SHOP_OFF_PAGE = "Editing a hidden entry"
     L.SHOP_INVALID = "Check ID/link, whole counts and cap (max 4 decimals). Set a target."
     L.SHOP_SELECTION, L.SHOP_OLD, L.SHOP_REFERENCE = "Plans %d    #%d  %s", "Reference only", "Last quote %s  %s"
     L.SHOP_NO_TIERS = "No tiers yet. Refresh the list, scan or open the full listings in Buy."

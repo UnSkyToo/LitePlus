@@ -32,6 +32,8 @@ Keep **Enable auction prices** on under **Auctions and valuation**. **Enable Sho
 
 **Pending** is for purchases you have yet to collect. Enter the quantity yourself and **clear it when you pick up the items**. Otherwise LitePlus counts them twice. It does not read your mail.
 
+A gold line marks the item or plan you're editing. If paging, **Missing only** or a bag change hides that row, **Editing a hidden entry** appears below the editor. Your draft stays with the original entry. Check the name before saving.
+
 Each character has a separate list. LitePlus combines demand by item ID across stacks and equipment suffixes. It deducts your carried items once, including profession and reagent bags, and leaves bank and alt inventories out of the calculation. If bags are still loading, the missing quantities and total wait for a complete count.
 
 ### Add a crafting plan
