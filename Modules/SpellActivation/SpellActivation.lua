@@ -16,7 +16,8 @@ local barCallbacks = { "EditMode.Exit", "ActionBarShownSettingUpdated",
     "QuickKeybindFrame.QuickKeybindModeEnabled", "QuickKeybindFrame.QuickKeybindModeDisabled",
     "ProfessionsBookFrame.Show", "ProfessionsBookFrame.Hide" }
 
-alerts.defaults = { overlays = true, buttons = true, timer = true, scale = 100, opacity = 80 }
+alerts.defaults = { overlays = true, buttons = true, visualTimer = true, textTimer = false,
+    scale = 100, opacity = 80 }
 
 local function canPrepare()
     if InCombatLockdown() then return false end
@@ -68,7 +69,7 @@ local function draw(rule)
         -- action identifies one effect. Ice Lance, for example, cannot.
         local glowOnly = next(rule.glows) and not hasOverlay and not rule.stacks
         local eventOnly = hasOverlay and not rule.stacks and not rule.split
-        alerts.ShowView(rule.center, db.overlays and not native and (not preview or sample),
+        alerts.ShowView(rule.center, db.overlays and (sample or (not preview and not native)),
             sample or rule.usable or glowOnly or eventOnly, sample)
     end
     for _, view in ipairs(rule.buttons) do
@@ -114,8 +115,19 @@ local function prepareOverlays()
         rule.center = view
         view.root:SetScale(db.scale / 100)
         view.root:SetAlpha(db.opacity / 100)
-        if view.timer then view.timer:SetShown(db.timer) end
+        alerts.SetCountdown(view, db.visualTimer, db.textTimer)
     end
+end
+
+local function releaseCountdowns()
+    for _, rule in ipairs(rules) do
+        local view = rule.center
+        if view and (view.textEnabled or (view.visual and view.visual.enabled)) then
+            if not canPrepare() then return false end
+            alerts.SetCountdown(view, false, false)
+        end
+    end
+    return true
 end
 
 local function prepare()
@@ -130,6 +142,13 @@ end
 
 local function refresh()
     pending = nil
+    if not db.overlays then
+        local released = releaseCountdowns()
+        if not db.buttons then
+            if released then events:UnregisterAllEvents() end
+            return
+        end
+    end
     local allowed = canPrepare()
     if allowed then prepare() end
     if db.buttons then alerts.BindButtons(rules, allowed, useAuras) end
@@ -161,7 +180,7 @@ local function endPreview()
     if not preview then return end
     preview:Cancel()
     preview = nil
-    if rules[1] and rules[1].center then rules[1].center.direct:SetFrameStrata("LOW") end
+    if rules[1] and rules[1].center then alerts.StopSample(rules[1].center) end
     for _, rule in ipairs(rules) do draw(rule) end
 end
 
@@ -175,8 +194,17 @@ function alerts.Preview()
         return
     end
     endPreview()
-    if rules[1] and rules[1].center then rules[1].center.direct:SetFrameStrata("DIALOG") end
-    preview = C_Timer.NewTimer(5, endPreview)
+    -- Restrictions may have lifted before the queued layout pass runs.
+    local first = rules[1]
+    if pending or (db.overlays and first and not first.center) then
+        if pending then pending:Cancel() end
+        refresh()
+    end
+    local seconds = 5
+    if db.overlays and first and first.center then
+        alerts.StartSample(first.center, seconds, db)
+    end
+    preview = C_Timer.NewTimer(seconds, endPreview)
     for _, rule in ipairs(rules) do draw(rule) end
 end
 
@@ -259,6 +287,12 @@ local function configure()
             wipe(rule.glows)
             draw(rule)
         end
+        -- Hidden aura buttons can still be restricted after combat ends.
+        -- Keep only the two wakeups needed to detach their timers safely.
+        if not releaseCountdowns() then
+            events:RegisterEvent("PLAYER_REGEN_ENABLED")
+            events:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+        end
         return
     end
     for _, event in ipairs({ overlayShow, overlayHide, glowShow, glowHide, "PLAYER_ENTERING_WORLD",
@@ -285,17 +319,23 @@ end
 
 function alerts.SetOption(key, value)
     if db[key] == value then return end
+    if key == "overlays" then endPreview() end
     db[key] = value
     if key == "overlays" or key == "buttons" then
         configure()
     elseif rules and useAuras ~= nil and db.overlays and canPrepare() then
         prepareOverlays()
+        if key == "visualTimer" then
+            for _, rule in ipairs(rules) do draw(rule) end
+        end
     end
 end
 
 function alerts.Initialize(saved)
     if type(saved.spellAlerts) ~= "table" then saved.spellAlerts = {} end
     db = saved.spellAlerts
+    -- The old switch controlled whether to show time left. Keep opt-outs.
+    if db.visualTimer == nil and type(db.timer) == "boolean" then db.visualTimer = db.timer end
     for key, default in pairs(alerts.defaults) do
         if type(db[key]) ~= type(default) then db[key] = default end
     end

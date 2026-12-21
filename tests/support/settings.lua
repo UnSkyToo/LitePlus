@@ -13,7 +13,14 @@ Settings = {
         settings[key] = { category = category, kind = kind, label = label, default = default, get = get, set = set }
         return settings[key]
     end,
-    CreateCheckbox = noop,
+    CreateCheckbox = function(_, setting)
+        local row = {}
+        function row:SetParentInitializer(parent, predicate)
+            self.parent, self.allowed = parent, predicate
+        end
+        setting.row = row
+        return row
+    end,
     CreateSliderOptions = function(min, max, step)
         return { min = min, max = max, step = step,
             SetLabelFormatter = function(self, _, format) self.format = format end }
@@ -24,9 +31,10 @@ Settings = {
 }
 
 function CreateSettingsListSectionHeaderInitializer() return {} end
-function CreateSettingsCheckboxWithButtonInitializer(_, caption, callback)
+function CreateSettingsCheckboxWithButtonInitializer(setting, caption, callback)
     actions[caption] = callback
-    return {}
+    setting.row = {}
+    return setting.row
 end
 
 return settings, actions, categories

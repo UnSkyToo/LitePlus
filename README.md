@@ -25,9 +25,9 @@ Open **Settings → AddOns → LitePlus** for five groups on one page. These cov
 
 ## Combat alerts
 
-**Show spell alerts** displays class effects around your character. **Highlight triggered action buttons** highlights matching spells on Blizzard's main and extra action bars. Both settings and **Show time left on spell alerts** start enabled. You can hide the center effects if another addon provides them. Blizzard's own alerts keep their game settings.
+**Show spell alerts** displays class effects around your character. **Highlight triggered action buttons** highlights matching spells on Blizzard's main and extra action bars. Both settings and **Visual countdown** start enabled. Turn on **Numeric countdown** to see seconds beside an alert. You can hide the center effects if another addon provides them. Blizzard's own alerts keep their game settings.
 
-Outside combat, use **Preview alerts** or type `/lpproc test` to see one sample effect and the matching buttons for your class's supported triggers for five seconds. Adjust the size and opacity of the center effects under **Combat alerts**. A gold border indicates a trigger. The usual range, resource and cooldown requirements still apply.
+Outside combat, use **Preview alerts** or type `/lpproc test` to see one sample effect and the matching buttons for your class's supported triggers for five seconds. You can change either countdown during the preview. Toggling **Show spell alerts** ends the preview. Adjust the size and opacity of the center effects under **Combat alerts**. A gold border indicates a trigger. The usual range, resource and cooldown requirements still apply.
 
 | Class | Examples of triggers and highlighted actions |
 | --- | --- |
@@ -43,7 +43,9 @@ Outside combat, use **Preview alerts** or type `/lpproc test` to see one sample 
 
 Fingers of Frost shows both arcs at two charges and only the left arc at one. Ice Lance has the same moving gold border whether you have Fingers of Frost, the target is frozen, or both. The border clears when neither effect remains. The center alerts still show each effect separately. General effects such as Clearcasting have a center alert only.
 
-The game supplies countdowns and stack counts on managed aura displays. They stay visible when Blizzard highlights the corresponding button. A highlight based solely on an action becoming usable has no timer.
+**Visual countdown** shrinks timed alerts from both ends. The side arcs shrink vertically, and effects above and below your character shrink horizontally. **Numeric countdown** starts off. Use either countdown, both or neither. Turning off the numbers keeps stack counts visible. If you previously disabled **Show time left on spell alerts**, both countdowns start off.
+
+The game supplies the remaining time and stack counts. When Blizzard highlights a button, a faint outline can remain behind the shrinking effect. A highlight based solely on an action becoming usable has no timer.
 
 LitePlus matches ranks by spell ID and localized name. A macro is supported when the game identifies its current action as a spell. Duplicate buttons can light up together. New displays and changes to the center effects wait for combat and aura restrictions to end. If a page change needs more copies than were prepared, the extra copies wait as well. Unreadable button positions are skipped.
 

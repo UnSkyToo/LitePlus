@@ -17,7 +17,7 @@ TooltipDataProcessor = { AddLinePostCall = noop, AddLinePreCall = noop, AddToolt
 
 local toggles = {
     "ShowMinimapButton", "LevelingZones", "QuestPins", "QuestDots",
-    "Proc_overlays", "Proc_buttons", "Proc_timer",
+    "Proc_overlays", "Proc_buttons", "Proc_visualTimer", "Proc_textTimer",
     "BackpackPreview", "UnifiedBank", "MovableBags", "ItemTips", "AuctionPrices",
     "CraftingCosts", "NeutralCut", "ShowAuctionScanButton", "GearFinder", "ShoppingList", "BagValuation", "Inventory",
 }
@@ -50,6 +50,10 @@ local function replay(saved)
     assert(#categories == 1 and category.name == "LitePlus", "expected one LitePlus settings category")
     assert(category.count == #toggles + 2, "unexpected number of settings")
     assert(actions[ns.L.PROC_PREVIEW] == ns.SpellAlerts.Preview)
+    for _, key in ipairs({ "Proc_visualTimer", "Proc_textTimer" }) do
+        local row = settings["LitePlus_" .. key].row
+        assert(row.parent == settings.LitePlus_Proc_overlays.row and row.allowed() == (not saved), key)
+    end
     for key, default in pairs({ scale = 100, opacity = 80 }) do
         local slider = assert(settings["LitePlus_Proc_" .. key])
         assert(slider.kind == Settings.VarType.Number and slider.default == default)
@@ -62,7 +66,7 @@ local function replay(saved)
         assert(setting.category == category and setting.kind == Settings.VarType.Boolean, key)
         assert(type(setting.label) == "string" and setting.label ~= "", key)
         assert(type(setting.get) == "function" and type(setting.set) == "function", key)
-        local default = name ~= "NeutralCut"
+        local default = name ~= "NeutralCut" and name ~= "Proc_textTimer"
         assert(setting.default == default, key .. " default")
         local expected = default
         if saved then expected = not default end
@@ -83,7 +87,7 @@ local market = "1:Test:Alliance:" .. GetLocale()
 local saved = {
     minimapButton = { enabled = false, angle = 0 }, levelingZones = { enabled = false },
     questPins = false, questDots = false, showGearScore = false,
-    spellAlerts = { overlays = false, buttons = false, timer = false, scale = 65, opacity = 65 },
+    spellAlerts = { overlays = false, buttons = false, visualTimer = false, textTimer = true, scale = 65, opacity = 65 },
     backpackPreview = { enabled = false }, bank = { enabled = false }, movableBags = { enabled = false },
     inventory = { enabled = false, characters = { Alt = { name = "Alt", money = 0 } } },
     shoppingList = { ["Player-1"] = { items = { [2589] = { keep = 3 } } } },

@@ -55,7 +55,29 @@ C_Spell = {
         return cooldowns[id] or { isEnabled = true, isActive = false, startTime = secret, duration = secret }
     end,
 }
-Enum.StatusBarFillStyle = { StandardNoRangeFill = 1 }
+Enum.StatusBarFillStyle = { StandardNoRangeFill = 1, Center = 2 }
+Enum.StatusBarInterpolation = { Immediate = 0 }
+Enum.StatusBarTimerDirection = { RemainingTime = 1 }
+local demoBinding
+C_DurationUtil = {
+    CreateDuration = function()
+        return { SetTimeFromStart = function(self, start, seconds) self.expires = start + seconds end,
+            IsZero = function(self) return not self.expires end }
+    end,
+    CreateDurationTextBinding = function()
+        local binding = { SetToDefaults = noop, SetFormatter = noop, SetEnabled = methods.SetEnabled,
+            SetDuration = function(self, duration)
+                self.duration = duration
+                self.updates = (self.updates or 0) + 1
+            end,
+            SetFontString = function(self, text)
+                self.text = text
+                if text.parent.strata == "DIALOG" then demoBinding = self end
+            end }
+        return binding
+    end,
+}
+AuraContainerInbound = { GetDefaultAuraDurationFormatter = function() return {} end }
 AuraContainerSortMethod = { ExpirationOnly = 5 }
 AuraContainerSortDirection = { Reverse = 1 }
 
@@ -81,7 +103,6 @@ if ui then
     Enum.SecrecyLevel = { NeverSecret = 0, ContextuallySecret = 1 }
     C_Secrets.GetSpellAuraSecrecy = function() return 1 end
     Enum.CustomAuraButtonUpdateMode = { Assignment = 1, Update = 2 }
-    Enum.StatusBarInterpolation = { Immediate = 0 }
     Enum.SecretAspect, Enum.ForbiddenAspect = {}, {}
     EnumUtil = { IsValid = function(t, value) return t.ExpirationOnly == value or t.Reverse == value end }
     AnchorUtil, TimerUtil = {}, { CreateTimedSignalCallbackMap = function()
@@ -96,12 +117,9 @@ if ui then
     CustomAuraContainerSlotDefaultOptions = {}
     C_AuraContainerUtil = { ProcessCustomAuraButtonApplicationBarOptions = identity,
         ProcessCustomAuraButtonApplicationCountOptions = identity,
+        ProcessCustomAuraButtonDurationBarOptions = identity,
         ProcessCustomAuraButtonDurationTextOptions = identity }
     AuraButtonPrivateMixin = { OnLoad_Intrinsic = noop }
-    C_DurationUtil = { CreateDurationTextBinding = function()
-        return { SetToDefaults = noop, SetFormatter = noop, SetEnabled = noop, SetDuration = noop,
-            SetFontString = function(self, text) self.text = text end }
-    end }
     bit = { lshift = function(value, shift) return value * 2 ^ shift end }
     Flags_CreateMask, Flags_CreateMaskFromTable = noop, noop
     local private = {}
@@ -150,6 +168,7 @@ function methods:IsVisible()
     return self.shown and (not self.parent or self.parent:IsVisible())
 end
 function methods:GetFrameLevel() return 42 end
+function methods:SetFrameStrata(strata) self.strata = strata end
 function methods:GetEffectiveAlpha() return 1 end
 function methods:GetEffectiveScale() return self.scale or 1 end
 function methods:GetSize() return self.width, self.height end
@@ -163,7 +182,36 @@ function methods:SetAlpha(alpha) self.alpha = alpha end
 function methods:SetUnit(unit) self.unit = unit end
 function methods:SetAtlas(atlas) self.atlas = atlas end
 function methods:SetBlendMode(mode) self.blend = mode end
-function methods:SetTexture(texture) self.texture = texture end
+function methods:SetTexture(texture, horizontal, vertical)
+    self.texture = texture
+    if self.kind == "MaskTexture" then
+        assert(horizontal == "CLAMPTOBLACKADDITIVE" and vertical == horizontal)
+    end
+    return true
+end
+function methods:SetAllPoints(anchor) self.anchor = anchor or self.parent end
+function methods:CreateMaskTexture() return CreateFrame("MaskTexture", nil, self) end
+function methods:AddMaskTexture(mask)
+    assert(not combat and not restricted and not self.mask and mask.parent == self.parent)
+    self.mask = mask
+end
+function methods:RemoveMaskTexture(mask)
+    assert(not combat and not restricted and self.mask == mask)
+    self.mask = nil
+end
+function methods:SetStatusBarTexture(texture)
+    self.fill = self:CreateTexture()
+    return self.fill:SetTexture(texture)
+end
+function methods:GetStatusBarTexture() return self.fill end
+function methods:SetStatusBarColor(_, _, _, alpha) assert(alpha == 0) end
+function methods:SetOrientation(orientation) self.orientation = orientation end
+function methods:SetFillStyle(style) self.style = style end
+function methods:SetTimerDuration(duration, _, direction)
+    assert(direction == Enum.StatusBarTimerDirection.RemainingTime and self.style == Enum.StatusBarFillStyle.Center)
+    self.duration = duration
+    self.updates = (self.updates or 0) + 1
+end
 function methods:CreateAnimationGroup()
     local group = CreateFrame("AnimationGroup", nil, self)
     group.animations = {}
@@ -202,13 +250,19 @@ function methods:SetFlipBookColumns(value) self.columns = value end
 function methods:SetFlipBookFrames(value) self.frames = value end
 for _, method in ipairs({ "SetFrameLevel", "SetEditModePreviewEnabled",
     "SetSmoothing", "SetFromAlpha", "SetToAlpha",
-    "SetFillStyle", "SetMinMaxValues", "SetValue", "AddForbiddenAspects", "AddSecretAspect",
+    "SetMinMaxValues", "SetValue", "AddForbiddenAspects", "AddSecretAspect",
     "UpdateEventRegistrations", "AddAuraShownAnimation" }) do methods[method] = noop end
 
 function methods:SetApplicationBar(bar, options)
     self.bar, self.threshold = bar, options.minApplications
 end
 function methods:SetDurationText(font) self.timer = font end
+function methods:ClearDurationText() self.timer = nil end
+function methods:SetDurationBar(bar, options)
+    self.durationBar = { element = bar, options = options }
+    bar:SetTimerDuration(self:GetAuraDuration(), nil, options.direction)
+end
+function methods:ClearDurationBar() self.durationBar = nil end
 function methods:SetApplicationCount(font) self.stackCount = font end
 function methods:GetAuraSlot(key) return self.slots[key] end
 function methods:HasAuraSlot(key) return self.slots[key] ~= nil end
@@ -257,6 +311,10 @@ local function applySlot(self, slot)
     else
         aura:SetShown(data ~= nil)
         if aura.bar then aura.bar:SetShown(data and data.applications >= aura.threshold) end
+        aura.data = data
+        if aura.durationBar then
+            aura.durationBar.element:SetTimerDuration(aura:GetAuraDuration(), nil, aura.durationBar.options.direction)
+        end
     end
     secure = false
 end
@@ -281,6 +339,27 @@ local function count(art, x, y)
         end
     end
     return n
+end
+
+local function checkMasks(art, orientation, expected, backdrop)
+    local masked, unmasked = 0, 0
+    local fill
+    for _, texture in ipairs(mock.frames) do
+        if texture.texture == art and texture:IsVisible() then
+            if texture.mask then
+                masked = masked + 1
+                local anchor = texture.mask.anchor
+                assert(anchor.parent.fill == anchor and anchor.parent.orientation == orientation)
+                assert(anchor.parent.duration and (not fill or anchor == fill), "arcs must share the same clock")
+                fill = anchor
+            else
+                unmasked = unmasked + 1
+                if expected > 0 then assert(texture.parent.alpha < 0.5, "event obscured the managed countdown") end
+            end
+        end
+    end
+    assert(masked == expected and unmasked == (backdrop or 0), "wrong number of masks for " .. art)
+    if fill then return fill.parent.duration, fill.parent end
 end
 
 -- Count the actual source textures, then verify that every visible one is
@@ -568,17 +647,190 @@ local function traceReplay()
 end
 traceReplay()
 
+local function centerContainer(id)
+    for _, container in ipairs(containers) do
+        if container:GetParent().strata == "LOW" and container.slots.proc.candidateFilters.includeSpellIDs[id] then
+            return container
+        end
+    end
+    error("No center alert for " .. id)
+end
+
+local function countdownReplay()
+    for _, previous in ipairs({ true, false }) do
+        local saved = { spellAlerts = { timer = previous } }
+        local alerts = start("MAGE", { 5143 }, saved)
+        assert(alerts.GetOption("visualTimer") == previous and alerts.GetOption("textTimer") == false)
+        assert(saved.spellAlerts.timer == previous)
+        stop(alerts)
+    end
+    local saved = { spellAlerts = { timer = true, visualTimer = false, textTimer = true } }
+    local alerts = start("MAGE", { 5143 }, saved)
+    assert(not alerts.GetOption("visualTimer") and alerts.GetOption("textTimer"))
+    local slots = centerContainer(400589).slots
+    local slot, art = slots.proc.auraFrame, slots.art.auraFrame
+    assert(not art.durationBar, "a disabled visual timer should start unbound")
+    local label = ui and slot.durationTextBinding.text or slot.timer
+    aura(400589, 0)
+    local allocated
+    for _, visual in ipairs({ false, true }) do
+        for _, numeric in ipairs({ false, true }) do
+            alerts.SetOption("visualTimer", visual)
+            alerts.SetOption("textTimer", numeric)
+            assert((art.durationBar ~= nil) == visual and ((slot.durationText or slot.timer) ~= nil) == numeric)
+            if ui then assert(slot.durationTextBinding.enabled == numeric) end
+            assert(label:IsVisible() == numeric and count() == 1)
+            checkMasks(449486, "VERTICAL", visual and 2 or 0, not visual and 2 or nil)
+            alerts.Preview()
+            local duration = checkMasks(449489, "VERTICAL", visual and 2 or 0, not visual and 2 or nil)
+            if visual then assert(duration.expires == GetTime() + 5) end
+            if numeric then assert(demoBinding.duration.expires == GetTime() + 5) end
+            if visual and numeric then assert(duration == demoBinding.duration) end
+            assert(demoBinding.enabled == numeric and demoBinding.text:IsVisible() == numeric)
+            allocated = allocated or #mock.frames
+            assert(#mock.frames == allocated, "preview allocated extra widgets")
+            clock.advance(5)
+            assert(not demoBinding.enabled and not demoBinding.text:IsVisible() and label:IsVisible() == numeric)
+        end
+    end
+    local bar = art.durationBar.element
+    alerts.Preview()
+    alerts.SetOption("visualTimer", false)
+    alerts.SetOption("textTimer", false)
+    assert(not demoBinding.enabled and not demoBinding.text:IsVisible())
+    checkMasks(449489, "VERTICAL", 0, 2)
+    clock.advance(5)
+    assert(not art.durationBar and bar.duration:IsZero() and not slot.durationText and not slot.timer)
+    local barUpdates, textUpdates = bar.updates, ui and slot.durationTextBinding.updates
+    aura(400589, nil)
+    aura(400589, 0)
+    assert(bar.updates == barUpdates and count(449486) == 2 and count() == 1)
+    if ui then
+        assert(not slot.durationTextBinding.enabled and slot.durationTextBinding.updates == textUpdates)
+    end
+    aura(400625, 3)
+    local fireSlot = centerContainer(400625).slots.proc.auraFrame
+    local stacks = ui and fireSlot.applicationCount.element or fireSlot.stackCount
+    assert(stacks:IsVisible() and not label:IsVisible())
+    if ui then assert(stacks:GetText() == "3") end
+    alerts.SetOption("visualTimer", true)
+    assert(art.durationBar.element == bar and not bar.duration:IsZero())
+    aura(1300140, 0)
+    checkMasks(450923, "HORIZONTAL", 1)
+    assert(stacks:IsVisible() and not label:IsVisible())
+    stop(alerts)
+
+    alerts = start("WARRIOR", { 7887 })
+    usable[7887] = true
+    fire("SPELL_UPDATE_USABLE")
+    assert(#containers == 0)
+    checkMasks(449487, "HORIZONTAL", 0, 1)
+    alerts.Preview()
+    checkMasks(449487, "HORIZONTAL", 1)
+    clock.advance(5)
+    checkMasks(449487, "HORIZONTAL", 0, 1)
+    stop(alerts)
+end
+countdownReplay()
+
+local function previewToggleReplay()
+    local alerts = start("MAGE", { 5143 }, { spellAlerts = { overlays = false, textTimer = true } })
+    -- Run both before and after a sample has been allocated.
+    for i = 1, 2 do
+        alerts.Preview()
+        clock.advance(1)
+        assert(count() == 1 and count(449489) == 0)
+        alerts.SetOption("overlays", true)
+        assert(count() == 0 and count(449489) == 0, "turning on alerts must end a buttons-only preview")
+
+        alerts.Preview()
+        local duration, bar = checkMasks(449489, "VERTICAL", 2)
+        assert(demoBinding.enabled and demoBinding.duration == duration and duration.expires == GetTime() + 5)
+        clock.advance(1)
+        alerts.SetOption("overlays", false)
+        assert(count() == 0 and count(449489) == 0, "turning off alerts must end the entire preview")
+        assert(not demoBinding.enabled and bar.duration:IsZero())
+        for _, timer in ipairs(clock.pending) do assert(timer.cancelled, "preview timer left running") end
+        clock.advance(5)
+    end
+
+    alerts.SetOption("overlays", true)
+    aura(400589, 0)
+    local slots = centerContainer(400589).slots
+    local art, text = slots.art.auraFrame, slots.proc.auraFrame
+    local bar = art.durationBar.element
+    assert(count(449486) == 2 and count() == 1)
+    combat, restricted = true, true
+    alerts.SetOption("overlays", false)
+    alerts.SetOption("buttons", false)
+    assert(count(449486) == 0 and count() == 0)
+    combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    clock.advance(0)
+    assert(art.durationBar and (text.durationText or text.timer), "detached under aura restrictions")
+    restricted = false
+    fire("ADDON_RESTRICTION_STATE_CHANGED")
+    clock.advance(0)
+    assert(not art.durationBar and bar.duration:IsZero() and not text.durationText and not text.timer)
+    if ui then assert(not text.durationTextBinding.enabled) end
+    fire("PLAYER_REGEN_ENABLED")
+    fire("ADDON_RESTRICTION_STATE_CHANGED")
+    assert(not next(clock.pending), "deferred cleanup listeners still active")
+    stop(alerts)
+end
+previewToggleReplay()
+
+local function previewOrderReplay()
+    local alerts = start("MAGE", { 1240047 }, { spellAlerts = { overlays = false, textTimer = true } })
+    combat, restricted = true, true
+    alerts.SetOption("overlays", true)
+    combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    clock.advance(0)
+    alerts.Preview()
+    assert(count(449489) == 0 and count() == 0, "preview started under aura restrictions")
+
+    -- Invoke the command after restrictions lift but before the next frame.
+    restricted = false
+    fire("ADDON_RESTRICTION_STATE_CHANGED")
+    SlashCmdList.LITEPLUSPROC("test")
+    local duration = checkMasks(449489, "VERTICAL", 2)
+    assert(duration.expires == GetTime() + 5 and demoBinding.text:IsVisible())
+    local updates = demoBinding.updates
+    clock.advance(1)
+    assert(demoBinding.updates == updates, "queued refresh rebound the running preview")
+
+    -- Native events must still be recorded while the example is on top.
+    aura(400670, 1)
+    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400670, 449489)
+    assert(checkMasks(449489, "VERTICAL", 2) == duration and demoBinding.text:IsVisible())
+    clock.advance(4)
+    assert(not demoBinding.enabled and count(449489) == 0, "native alert should take over after preview")
+
+    alerts.Preview()
+    duration = checkMasks(449489, "VERTICAL", 2)
+    assert(demoBinding.text:IsVisible() and duration.expires == GetTime() + 5)
+    clock.advance(2)
+    fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400670)
+    assert(checkMasks(449489, "VERTICAL", 2) == duration and duration.expires == GetTime() + 3)
+    clock.advance(3)
+    assert(not demoBinding.enabled and count(449489) == 1, "restore the live one-charge effect")
+    aura(400670, nil)
+    stop(alerts)
+end
+previewOrderReplay()
+
 local alerts = start("MAGE", { 1240047, 5144, 12505, 5143, 999 })
-local missile = containers[3]
+local missile = centerContainer(400589)
 local center = missile:GetParent()
 alerts.SetOption("scale", 75)
 alerts.SetOption("opacity", 60)
 assert(center.scale == 0.75 and center.alpha == 0.6)
 local slot = missile.slots.proc.auraFrame
+assert(alerts.GetOption("visualTimer") and not alerts.GetOption("textTimer"))
+assert(not slot.durationText and not slot.timer, "the default numeric timer must start unbound")
+alerts.SetOption("textTimer", true)
 local timer = ui and slot.durationTextBinding.text or slot.timer
-alerts.SetOption("timer", false)
-assert(not timer:IsShown())
-alerts.SetOption("timer", true)
 assert(timer:IsShown())
 actions[4] = { "macro", 5143, "spell" }
 actions[5] = { "macro", 5143, "item" }
@@ -606,12 +858,16 @@ assert(count() == 0, "combat interrupts the preview")
 aura(400670, 2)
 local shared = checkLance(100, 1)
 assert(count(449489) == 2)
+checkMasks(449489, "VERTICAL", 2)
+assert(not demoBinding.enabled and not demoBinding.text:IsVisible())
 clock.advance(0.31)
 aura(400670, 1)
 assert(count(449489) == 1)
+checkMasks(449489, "VERTICAL", 1)
 checkLance(100, 1, shared)
 aura(122, 0, "target")
 assert(count(449489) == 1 and count(450930) == 1)
+checkMasks(450930, "HORIZONTAL", 1)
 checkLance(100, 2, shared)
 aura(122, nil, "target")
 checkLance(100, 1, shared)
@@ -661,6 +917,7 @@ assert(count(nil, 300) == 0, "a native overlay does not establish the stack coun
 fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400625)
 aura(400625, 3)
 assert(count(nil, 300) == 1)
+checkMasks(449490, "VERTICAL", 4)
 aura(400625, 1)
 assert(count(nil, 300) == 0)
 aura(12536, 0)
@@ -668,7 +925,8 @@ assert(count(450921) == 2 and count() == 2)
 native[5144] = true
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5144)
 assert(count(nil, 200) == 0 and count(nil, 400) == 1)
-assert(timer:IsVisible() and count(449486) == 2, "native glow hid the Missile Barrage timer")
+assert(timer:IsVisible(), "native glow hid the Missile Barrage timer")
+checkMasks(449486, "VERTICAL", 2, 2)
 fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589, 449486)
 assert(count(449486) == 0)
 native[5144] = nil
@@ -704,7 +962,10 @@ actions[4] = { "macro", secret, "spell" }
 fire("UPDATE_MACROS")
 clock.advance()
 assert(count() == 0 and #mock.frames == allocated)
-alerts.SetOption("timer", false)
+alerts.SetOption("textTimer", false)
+alerts.SetOption("visualTimer", false)
+assert(timer:IsShown(), "timer changes must wait until the restriction lifts")
+checkMasks(449486, "VERTICAL", 2)
 alerts.SetOption("overlays", false)
 assert(count(450921) == 0)
 combat = false
@@ -715,6 +976,7 @@ fire("ADDON_RESTRICTION_STATE_CHANGED")
 clock.advance()
 alerts.SetOption("overlays", true)
 assert(count(450921) == 2)
+assert(not timer:IsShown())
 SlashCmdList.LITEPLUSPROC("")
 local _, reports = table.concat(log):gsub("1240047", "")
 assert(reports == 1, "reported Ice Lance twice")
@@ -747,8 +1009,8 @@ assert(count() == 0)
 stop(alerts)
 assert(not first.playing)
 
-alerts = start("DRUID", { 2912 })
-local eclipse = containers[1].slots.proc.auraFrame
+alerts = start("DRUID", { 2912 }, { spellAlerts = { visualTimer = false, textTimer = true } })
+local eclipse = centerContainer(408255).slots.proc.auraFrame
 local stacks = ui and eclipse.applicationCount.element or eclipse.stackCount
 timer = ui and eclipse.durationTextBinding.text or eclipse.timer
 combat, restricted = true, true

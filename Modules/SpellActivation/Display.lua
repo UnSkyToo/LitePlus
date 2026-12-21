@@ -31,7 +31,82 @@ local function glow(parent, aura, shared)
     if not shared then play(group, aura, parent) end
 end
 
-local function arc(parent, aura, rule, position, dim)
+-- One transparent bar spans the whole effect, including both side arcs.
+-- Blizzard changes the fill geometry. No aura times are read by the addon.
+local white = "Interface\\Buttons\\WHITE8x8"
+
+local function durationBar(parent, rule)
+    local bar = CreateFrame("StatusBar", nil, parent)
+    local extra = 102 + (rule.offset or 0)
+    local x, y = rule.position and 0 or extra, rule.position and extra or 0
+    bar:SetPoint("TOPLEFT", parent, "TOPLEFT", -x, y)
+    bar:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", x, -y)
+    bar:SetOrientation(rule.position and "HORIZONTAL" or "VERTICAL")
+    bar:SetFillStyle(Enum.StatusBarFillStyle.Center)
+    if not bar:SetStatusBarTexture(white) then return end
+    bar:SetStatusBarColor(1, 1, 1, 0)
+    local fill = bar:GetStatusBarTexture()
+    if fill then return { bar = bar, fill = fill, masks = {}, enabled = false } end
+end
+
+local function maskArc(visual, parent, texture)
+    local mask = parent:CreateMaskTexture()
+    -- Outside the shrinking fill the white mask must sample transparent pixels.
+    if not mask:SetTexture(white, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE") then return end
+    mask:SetAllPoints(visual.fill)
+    visual.masks[texture] = mask
+end
+
+-- ClearDurationBar stops future assignments. Replace the last duration
+-- already held by the status bar as well, without reading its value.
+local emptyDuration
+local function setBarDuration(bar, duration)
+    if not duration then
+        emptyDuration = emptyDuration or C_DurationUtil.CreateDuration()
+        duration = emptyDuration
+    end
+    bar:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.RemainingTime)
+end
+
+function alerts.SetCountdown(view, visualTimer, textTimer)
+    local visual = view.visual
+    if visual and view.duration and visualTimer then
+        setBarDuration(visual.bar, view.duration)
+    end
+    if visual and visual.enabled ~= visualTimer then
+        if visualTimer then
+            if visual.aura then
+                visual.aura:SetDurationBar(visual.bar, { direction = Enum.StatusBarTimerDirection.RemainingTime })
+            end
+        else
+            if visual.aura then visual.aura:ClearDurationBar() end
+            setBarDuration(visual.bar, nil)
+        end
+        for texture, mask in pairs(visual.masks) do
+            if visualTimer then texture:AddMaskTexture(mask) else texture:RemoveMaskTexture(mask) end
+        end
+        visual.enabled = visualTimer
+        if view.artEnabled ~= nil then view.direct:SetAlpha(visualTimer and 0.38 or 1) end
+    end
+    if view.textAura and view.textEnabled ~= textTimer then
+        if textTimer then
+            view.textAura:SetDurationText(view.timer, {})
+        else
+            view.textAura:ClearDurationText()
+        end
+        view.textEnabled = textTimer
+        view.timer:SetShown(textTimer)
+    elseif view.binding then
+        if textTimer then view.binding:SetDuration(view.duration) end
+        view.binding:SetEnabled(textTimer)
+        view.timer:SetShown(textTimer)
+    end
+    if view.sample and view.sample.root:IsShown() then
+        alerts.SetCountdown(view.sample, visualTimer, textTimer)
+    end
+end
+
+local function arc(parent, aura, rule, position, dim, visual)
     local texture = parent:CreateTexture(nil, "ARTWORK")
     texture:SetTexture(rule.art)
     local offset = rule.offset or 0
@@ -52,6 +127,7 @@ local function arc(parent, aura, rule, position, dim)
             texture:SetTexCoord(1, 0, 0, 1)
         end
     end
+    if visual then maskArc(visual, parent, texture) end
     if dim then
         texture:SetAlpha(0.38)
         return
@@ -69,12 +145,12 @@ local function arc(parent, aura, rule, position, dim)
     play(group, aura, parent)
 end
 
-local function artwork(parent, aura, rule, dim)
+local function artwork(parent, aura, rule, dim, visual)
     if rule.position then
-        arc(parent, aura, rule, rule.position, dim)
+        arc(parent, aura, rule, rule.position, dim, visual)
     else
-        arc(parent, aura, rule, "left", dim)
-        if not rule.split or not aura then arc(parent, aura, rule, "right", dim) end
+        arc(parent, aura, rule, "left", dim, visual)
+        if not rule.split or not aura then arc(parent, aura, rule, "right", dim, visual) end
     end
 end
 
@@ -86,14 +162,65 @@ local function applicationBar(aura, minimum)
     return bar
 end
 
-local function auraArt(aura, rule)
-    artwork(aura, aura, rule, rule.stacks)
+local function auraArt(aura, view)
+    local rule = view.rule
+    local visual = durationBar(aura, rule)
+    artwork(aura, aura, rule, rule.stacks, visual)
     if rule.split then
         -- One charge keeps the left arc. Only the right arc needs a threshold.
-        arc(applicationBar(aura, 2), aura, rule, "right")
+        arc(applicationBar(aura, 2), aura, rule, "right", false, visual)
     elseif rule.stacks then
-        artwork(applicationBar(aura, rule.stacks), aura, rule)
+        artwork(applicationBar(aura, rule.stacks), aura, rule, false, visual)
     end
+    if visual then
+        visual.aura = aura
+        view.visual = visual
+    end
+end
+
+local function timerLabel(parent, rule)
+    local timer = parent:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
+    local distance = 148 + (rule.offset or 0)
+    if rule.position then
+        timer:SetPoint("CENTER", parent, "CENTER", 0, rule.position == "top" and distance or -distance)
+    else
+        timer:SetPoint("CENTER", parent, "CENTER", -distance, -48)
+    end
+    return timer, distance
+end
+
+-- A preview has its own known duration. Never repurpose a live aura's bar
+-- or leave a preview mask on a reactive alert that has no duration.
+function alerts.StartSample(view, seconds, options)
+    local sample = view.sample
+    if not sample then
+        local root = CreateFrame("Frame", nil, view.root)
+        root:Hide()
+        root:SetAllPoints()
+        root:SetFrameStrata("DIALOG")
+        local visual = durationBar(root, view.rule)
+        artwork(root, nil, view.rule, false, visual)
+        local timer = timerLabel(root, view.rule)
+        local binding = C_DurationUtil.CreateDurationTextBinding()
+        if AuraContainerInbound and AuraContainerInbound.GetDefaultAuraDurationFormatter then
+            binding:SetFormatter(AuraContainerInbound.GetDefaultAuraDurationFormatter())
+        end
+        binding:SetFontString(timer)
+        sample = { root = root, visual = visual, timer = timer, binding = binding,
+            duration = C_DurationUtil.CreateDuration() }
+        view.sample = sample
+    end
+    sample.duration:SetTimeFromStart(GetTime(), seconds)
+    alerts.SetCountdown(sample, options.visualTimer, options.textTimer)
+    sample.root:Show()
+end
+
+function alerts.StopSample(view)
+    local sample = view.sample
+    if not sample or not sample.root:IsShown() then return end
+    sample.root:Hide()
+    sample.binding:SetEnabled(false)
+    if sample.visual and sample.visual.enabled then setBarDuration(sample.visual.bar, nil) end
 end
 
 local function auraText(view, aura)
@@ -101,15 +228,9 @@ local function auraText(view, aura)
     local text = CreateFrame("Frame", nil, aura)
     text:SetAllPoints()
     text:SetFrameLevel(aura:GetFrameLevel() + 2)
-    local timer = text:CreateFontString(nil, "OVERLAY", "NumberFontNormalLarge")
-    local distance = 148 + (rule.offset or 0)
-    if rule.position then
-        timer:SetPoint("CENTER", aura, "CENTER", 0, rule.position == "top" and distance or -distance)
-    else
-        timer:SetPoint("CENTER", aura, "CENTER", -distance, -48)
-    end
-    aura:SetDurationText(timer, {})
-    view.timer = timer
+    local timer, distance = timerLabel(text, rule)
+    timer:Hide()
+    view.timer, view.textAura, view.textEnabled = timer, aura, false
     if rule.stacks or rule.showStacks then
         local count = text:CreateFontString(nil, "OVERLAY", "NumberFontNormalLargeYellow")
         count:SetPoint("CENTER", aura, "CENTER", rule.position and -52 or distance,
@@ -148,10 +269,10 @@ local function attachAura(view, rule)
         -- aura. Keep its managed text bound throughout those transitions.
         if not rule.split and not rule.stacks then
             view.artEnabled = true
-            addSlot("art", function(aura) auraArt(aura, rule) end)
+            addSlot("art", function(aura) auraArt(aura, view) end)
         end
         addSlot("proc", function(aura)
-            if view.artEnabled == nil then auraArt(aura, rule) end
+            if view.artEnabled == nil then auraArt(aura, view) end
             auraText(view, aura)
         end)
     end
@@ -193,8 +314,16 @@ function alerts.ShowView(view, visible, direct, sample)
         view.root:Hide()
         return
     end
-    if view.artEnabled ~= nil and not sample then
-        local enabled = not direct
+    if sample and view.sample then
+        if view.container then view.container:Hide() end
+        view.direct:Hide()
+        view.root:Show()
+        return
+    end
+    if view.artEnabled ~= nil then
+        -- A public glow has no duration. Keep a faint outline underneath
+        -- the managed countdown so an event alone still has a visible cue.
+        local enabled = not direct or (view.visual ~= nil and view.visual.enabled)
         if enabled ~= view.artEnabled then
             view.container:SetAuraSlotEnabled("art", enabled)
             view.artEnabled = enabled

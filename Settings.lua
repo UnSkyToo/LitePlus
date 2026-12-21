@@ -112,10 +112,16 @@ local function registerCombatAlerts(category, layout)
     end
     layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L.COMBAT_ALERTS))
     local overlays = setting("overlays", L.PROC_OVERLAYS, Settings.VarType.Boolean)
-    layout:AddInitializer(CreateSettingsCheckboxWithButtonInitializer(overlays, L.PROC_PREVIEW,
-        alerts.Preview, nil, false, L.PROC_OVERLAYS_HINT))
+    local row = CreateSettingsCheckboxWithButtonInitializer(overlays, L.PROC_PREVIEW,
+        alerts.Preview, nil, false, L.PROC_OVERLAYS_HINT)
+    layout:AddInitializer(row)
     Settings.CreateCheckbox(category, setting("buttons", L.PROC_BUTTONS, Settings.VarType.Boolean), L.PROC_BUTTONS_HINT)
-    Settings.CreateCheckbox(category, setting("timer", L.PROC_TIMER, Settings.VarType.Boolean), L.PROC_TIMER_HINT)
+    local function countdown(key, label, hint)
+        local toggle = Settings.CreateCheckbox(category, setting(key, label, Settings.VarType.Boolean), hint)
+        toggle:SetParentInitializer(row, function() return alerts.GetOption("overlays") end)
+    end
+    countdown("visualTimer", L.PROC_VISUAL_TIMER, L.PROC_VISUAL_TIMER_HINT)
+    countdown("textTimer", L.PROC_TEXT_TIMER, L.PROC_TEXT_TIMER_HINT)
     slider("scale", L.PROC_SCALE, 50, 150)
     slider("opacity", L.PROC_OPACITY, 10, 100)
 end

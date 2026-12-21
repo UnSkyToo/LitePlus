@@ -5,7 +5,10 @@
 ### Combat alerts
 
 - Added class spell alerts and gold highlights on Blizzard action bars for all nine Forever classes. Control the two displays independently under **Settings → AddOns → LitePlus → Combat alerts**. Both start enabled.
-- Adjust the size, opacity and countdown of the center effects. Type `/lpproc test` outside combat for a five-second preview. Type `/lpproc` to toggle native event diagnostics.
+- **Visual countdown** shrinks timed effects from both ends and starts enabled. **Numeric countdown** is independent and starts disabled. An earlier opt-out from time displays keeps both off.
+- Disabled countdowns stop receiving aura updates once restrictions lift. Toggling **Show spell alerts** ends the current preview.
+- Adjust the size and opacity of the center effects. Type `/lpproc test` outside combat to preview your countdown settings for five seconds. Type `/lpproc` to toggle native event diagnostics.
+- The preview keeps its countdown when a native alert appears and starts with the full five seconds immediately after combat and aura restrictions end.
 - Highlights follow changes to reputation tracking and Alt+Z visibility. They clear when a temporary bar hides after dragging a spell, leaving Quick Keybind mode or closing the spellbook or professions overview.
 - Ice Lance keeps its moving border until both Fingers of Frost and the target's freeze have ended.
 
