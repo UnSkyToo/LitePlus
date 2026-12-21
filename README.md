@@ -28,7 +28,7 @@ Outside combat, left-click the minimap button or open **Settings → AddOns → 
 
 Talk to an auctioneer and open **Auction Helper** at the bottom of the auction house. Shopping List, crafting costs, Gear Finder and Bag Valuation require **Auctions and valuation → Enable auction prices**. This setting starts on. Turning it off preserves saved prices and shopping targets.
 
-- **Shopping List** and merchant reminders work without a scan. Set quantities and price limits in the list. Clear **Pending** when you collect a purchase to avoid counting it twice.
+- **Shopping List** and merchant reminders work without a scan. Set quantities and price limits in the list. `/lpshop` shows your **Pending** total even with **Missing only** on. Clear **Pending** in Auction Helper after pickup to avoid counting a purchase twice.
 - Click **Scan prices** for a full scan. **Keep the auction house open until LitePlus finishes.** During the roughly 15-minute cooldown, **Refresh list** and **Refresh value** update shopping and surplus prices without changing Gear Finder results.
 
 **Gear Finder** checks your equipped gear and usable upgrades in your bags before recommending a purchase. Its results come from the latest full scan since login or `/reload`. Tooltip prices can come from an earlier visit. Check the variant and current buyout before buying.

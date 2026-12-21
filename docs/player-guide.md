@@ -48,6 +48,8 @@ For example, 12 bolts require 24 pieces of cloth. If you want four extra pieces 
 
 Type `/lpshop` or click **View List** in your profession window. Clear **Missing only** to include items you already have. Plans appear below the items. Drag the title to move the window and press Escape to close it.
 
+If you entered a **Pending** quantity, the reminder shows the total across all items, including rows hidden by **Missing only**. After pickup, open **Auction Helper → Shopping List**, clear **Missing only** if needed and click **Details** on each collected item. Set **Pending** to zero and click **Save**. The reminder disappears when the total reaches zero.
+
 At a merchant, **Shopping List · Sold here** lists needed items across all pages under the current filter. Check the page number and the green quantity on the shop icon. Buy through the usual shop controls. The reminder updates as items reach your bags.
 
 The estimate rounds up to whole packs. Extra costs, insufficient stock or incomplete price or availability data can leave the total unknown. Sold-out items and the Buyback tab have no reminders. The portable list and merchant reminders work without an auction scan and hide during combat.

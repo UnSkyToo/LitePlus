@@ -7,6 +7,7 @@
 - If the game prevents LitePlus from switching backpack layouts, your current bags stay usable. LitePlus checks again after combat.
 - Removed the remaining Vendor Deals code. Merchant reminders, vendor prices and **Not accepted** warnings still work.
 - Gear tooltips now show **Auction estimate** when the displayed price comes from the item ID without a matching price for that variant.
+- `/lpshop` now shows the total **Pending** quantity and a reminder to clear it after pickup, even when **Missing only** hides those items.
 - Removed the drag and reset controls for Blizzard's backpack and bank. You can still move the two LitePlus windows independently, and both remember their positions.
 
 ## 0.7.0

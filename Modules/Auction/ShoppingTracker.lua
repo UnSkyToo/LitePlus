@@ -155,9 +155,10 @@ local function drawPlan(row, plan)
 end
 
 local function showList(state, quantities)
-    local items, missing = {}, window.missing:GetChecked()
+    local items, missing, pendingCount = {}, window.missing:GetChecked(), 0
     for _, entry in pairs(quantities) do
         local item = entry.item
+        pendingCount = pendingCount + item.pending
         if (item.reserved > 0 or item.pending > 0) and (not missing or entry.need ~= 0) then
             items[#items + 1] = entry
         end
@@ -169,6 +170,12 @@ local function showList(state, quantities)
     if #items == 0 or waiting then
         window.empty:SetPoint("TOPLEFT", 12, -height - 7)
         window.empty:SetText(waiting and L.SHOP_TRACKER_WAIT or next(quantities) and L.SHOP_MET or L.SHOP_TRACKER_EMPTY)
+        height = height + 26
+    end
+    window.pendingHint:SetShown(pendingCount > 0)
+    if pendingCount > 0 then
+        window.pendingHint:SetPoint("TOPLEFT", 12, -height - 7)
+        window.pendingHint:SetText(L.SHOP_TRACKER_PENDING:format(pendingCount))
         height = height + 26
     end
     local plans = state and state.plans or {}
@@ -209,6 +216,7 @@ local function buildWindow()
         { 38, 173, 228, 278, 338, 393 }, 8, drawItem)
     window.items:SetPoint("TOPLEFT", 0, -36)
     window.empty = label(window, "", 12, 62, 378, "GameFontHighlightSmall", "CENTER")
+    window.pendingHint = label(window, "", 12, 0, 378, nil, "CENTER")
     window.plans = section(window, { "", L.SHOP_MODE, L.SHOP_CRAFTS, L.SHOP_OUTPUT },
         { 38, 194, 259, 320, 393 }, 3, drawPlan)
 end

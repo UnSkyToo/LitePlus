@@ -53,13 +53,15 @@ The manual refresh cases in the same replay check missing quantities, both craft
 
 The Shopping List replay covers per-character storage, mixed plans, shared stock, price limits, pending pickups, links, drag and drop, delayed item names and unreadable bags. It checks removal of manual entries and individual plans, stale menus and selection after the last row on a page disappears. The Bag Valuation replay covers eligibility, bound and locked copies, reservation order across interleaved variants, price sources, incomplete snapshots, the reserve editor and timer cleanup.
 
-The portable list and merchant replay checks a tailoring plan, pending pickups, purchases across pages, Buyback, duplicate offers, pack prices, limited stock, extra costs, unreadable values, combat and cleanup. It also checks that a missing offer detail suppresses the aggregate estimate and that an open list recovers when the character becomes readable. To run Blizzard's merchant page and tab updates, pass the locale and the Mainline file from a Forever checkout listed under [Backpack and bank](#backpack-and-bank).
+The portable list and merchant replay checks a tailoring plan, purchases across pages, Buyback, duplicate offers, pack prices, limited stock, extra costs, unreadable values, combat and cleanup. The **Pending** total includes hidden rows, survives bag changes and disappears on manual clearing. The replay also checks that a missing offer detail suppresses the aggregate estimate and that an open list recovers when the character becomes readable. To run Blizzard's merchant page and tab updates, pass the locale and the Mainline file from a Forever checkout listed under [Backpack and bank](#backpack-and-bank).
 
 ```sh
 lua tests/check-shopping-tracker.lua zhCN "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/MerchantFrame.lua"
 ```
 
 In Forever, open **View List** before adding a recipe. Verify that the new plan appears without reopening the list. Drag the window, toggle **Missing only** and close it with Escape. Visit a merchant selling one ingredient. Check the green quantity, native purchase controls, page changes, Buyback, a partial purchase and the final purchase. Confirm that an unrelated shop stays clear and no blocked actions or taint appear after a combat transition.
+
+Set **Pending** to cover the last missing items. With **Missing only** checked in `/lpshop`, verify that the total and pickup reminder fit above the plans in both languages. Collect the items, then clear **Pending** in Auction Helper. The reminder should stay until you clear the last quantity.
 
 The crafting replay checks native result and reagent tooltip sources, learned recipes, search filters, profession changes, Shift details, fixed and variable yields, required slots, quantity overrides and fractional prices. It also checks delayed names for competing recipes with older name-keyed quotes, synchronous loads, cancellation and failed callbacks. Bag and chat tooltips keep their normal rows with the crafting window open.
 

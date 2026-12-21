@@ -181,6 +181,7 @@ local L = {
     SHOP_DISABLED = "请先在「拍卖与估值」中启用拍卖行价格，再在「购物与制作」中启用购物清单。",
     SHOP_TRACKER_EMPTY = "可在专业界面或拍卖助手中添加物品。",
     SHOP_TRACKER_WAIT = "正在读取角色或背包，缺少数量暂时未知。",
+    SHOP_TRACKER_PENDING = "待取共 %.0f 件，收货后请到拍卖助手手动清零。",
     SHOP_MERCHANT = "购物清单 · 本店可购", SHOP_MERCHANT_PAGE = "页码",
     SHOP_MERCHANT_PRICE = "售价", SHOP_MERCHANT_PACK = "%s / %d 件",
     SHOP_MERCHANT_EXTRA = "需额外支付", SHOP_MERCHANT_TOTAL = "共缺 %d 件    预计花费 %s",
@@ -510,6 +511,7 @@ if locale == "enUS" or locale == "enGB" then
     L.SHOP_DISABLED = "Enable auction prices under Auctions and valuation and Shopping List under Shopping and crafting."
     L.SHOP_TRACKER_EMPTY = "Add items in your profession window or Auction Helper."
     L.SHOP_TRACKER_WAIT = "Waiting for character or bag data. Missing quantities are unknown."
+    L.SHOP_TRACKER_PENDING = "Pending %.0f · Set to 0 in Auction Helper after pickup."
     L.SHOP_MERCHANT, L.SHOP_MERCHANT_PAGE = "Shopping List · Sold here", "Page"
     L.SHOP_MERCHANT_PRICE, L.SHOP_MERCHANT_PACK = "Price", "%s / %d items"
     L.SHOP_MERCHANT_EXTRA, L.SHOP_MERCHANT_TOTAL = "Other costs", "%d missing    Estimated cost %s"
