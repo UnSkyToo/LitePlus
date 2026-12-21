@@ -247,7 +247,17 @@ local function checkSets()
     show(false)
     result(1, "+18.4%")
     assert(scans == before + 1, "reuse the worn set pieces across trees and hovers")
+
     level = 60
+    ns.ItemTips.SetEnabled(false)
+    local offer = assert(ns.GearScore.ReadOffer(mask.hyperlink))
+    local changes = assert(ns.GearScore.CompareOffer(offer, class, level, {}, 1))
+    assert(changes[1] > 0 and scans == before + 2, "Gear Finder rebuilds the worn set cache with tooltip scores off")
+    equipment[9] = nil -- Remove the bracers after closing Gear Finder.
+    ns.ItemTips.SetEnabled(true)
+    show(false)
+    result(1, "-34.4%")
+
     shown, worn = hat, mask
     equip({ [1] = 16698, [6] = 16702, [9] = 16703 })
     show(false)

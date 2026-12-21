@@ -349,8 +349,9 @@ function module.SetEnabled(enabled)
     local changed = db.showGearScore ~= enabled
     db.showGearScore = enabled
     updateHooks()
+    -- Gear Finder can rebuild the cache while tooltip equipment events are off.
+    gearScore.InvalidateEquipment()
     if not enabled then
-        gearScore.InvalidateEquipment()
         wipe(waiting)
         wipe(rendering)
     end

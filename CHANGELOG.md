@@ -1,5 +1,9 @@
 # LitePlus Changelog
 
+## Unreleased
+
+- Turning gear scores back on now checks the set pieces you currently wear, even if you used Gear Finder while scores were off.
+
 ## 0.7.0
 
 ### Combat alerts
