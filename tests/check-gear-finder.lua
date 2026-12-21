@@ -55,6 +55,7 @@ C_Container = {
     GetContainerNumSlots = function(b) return b == 0 and math.max(1, #bag) or 0 end,
     GetContainerItemLink = function(_, slot) return bag[slot] end,
     GetContainerItemID = function() return bagItemID end,
+    HasContainerItem = function(_, slot) return bag[slot] ~= nil end,
 }
 INVSLOT_OFFHAND = 17
 local function offer(id, price, strength, agility, required, quality, slot)
@@ -1034,6 +1035,72 @@ do
     cold[batch[3].id] = nil
     ui.Toggle()
     drain()
+end
+
+do
+    -- A false link marks an occupied slot whose contents are still loading.
+    local spare, material = offer(11408,0,30,0), offer(11409,0,0,0)
+    local first, second = panel.rows[1], panel.rows[2]
+    local instant, unknown = C_Item.GetItemInfoInstant, spare.id
+    C_Item.GetItemInfoInstant = function(ref)
+        if ref ~= unknown then return instant(ref) end
+        if ref == material.id then return ref, nil, nil, nil, nil, 7 end -- Tradegoods
+    end
+    bag, bagItemID = {false}, spare.id
+    snapshot = {rows={offers[2],offers[9]}, time=64}
+    ui.Show(embedded)
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    tick()
+    assert(not first.offer and loads[spare.id]==1 and panel.status.text:find(L.FINDER_PENDING,1,true),
+        "keep waiting for the bag ID and withhold picks until its slot is known")
+    panel.menus[1].options[L.FINDER_MODES.all]()
+    assert(first.offer.id==9 and not first.offer.gain and second.offer.id==2
+        and not second.offer.gain and not second.offer.percent and second.pick.text=="")
+    drain()
+    unknown = nil
+    mock.fire("BAG_UPDATE_DELAYED")
+    drain()
+    assert(first.offer.gain==5 and not second.offer.gain and loads[spare.id]==1,
+        "the same pending ID now identifies a chest, so release head upgrades")
+    bag, bagItemID = {spare.link}, nil
+    mock.fire("ITEM_DATA_LOAD_RESULT",spare.id,true)
+    drain()
+    assert(second.offer.gain==-10 and second.offer.alternative==spare.name
+        and not panel.status.text:find(L.FINDER_PENDING,1,true))
+    ui.Hide()
+
+    bag = {false}
+    snapshot = {rows={offers[2]}, time=64}
+    ui.Show(embedded)
+    panel.menus[1].options[L.FINDER_MODES.picks]()
+    tick()
+    assert(not first.offer and panel.status.text:find(L.FINDER_PENDING,1,true),
+        "an occupied slot without a link or ID must not be treated as empty")
+    panel.menus[1].options[L.FINDER_MODES.all]()
+    assert(first.offer.id==2 and not first.offer.gain and first.pick.text=="")
+    bag = {spare.link}
+    drain()
+    assert(first.offer.alternative==spare.name and first.offer.gain==-10,
+        "the bounded bag recheck can resolve an occupied slot without a bag event")
+    bag = {false}
+    mock.fire("BAG_UPDATE_DELAYED")
+    drain()
+    assert(not first.offer.gain and not first.offer.alternative and #timers==0)
+    bag = {spare.link}
+    mock.fire("ITEM_DATA_LOAD_RESULT",spare.id,true)
+    drain()
+    assert(first.offer.gain==-10 and not panel.status.text:find(L.FINDER_PENDING,1,true),
+        "a late load after the last recheck needs no second bag event")
+    for _, id in ipairs({4,7,material.id}) do
+        bag, bagItemID, unknown = {false}, id, id
+        mock.fire("BAG_UPDATE_DELAYED")
+        drain()
+        assert(first.offer.percent==100 and first.pick.text==L.FINDER_BOTH and not loads[id],
+            "materials and known level or class restrictions rule out bag upgrades before the slot loads")
+    end
+    ui.Hide()
+    C_Item.GetItemInfoInstant, bag, bagItemID = instant, {}, nil
+    print("PASS: unknown bag slots, per-slot recommendations and late bag item loads")
 end
 
 do

@@ -130,10 +130,15 @@ local function evaluate(offer, class, level, carried, browseStats)
     if offer.bag then return bagOffer(offer, level) end
     local _, _, subtype, loc, icon, classID, subID = C_Item.GetItemInfoInstant(offer.id)
     if issecretvalue(loc) then return end
-    if not loc then return nil, offer.id end
+    -- A bag ID without a slot can still have a known level or class restriction.
+    loc = loc or offer.loc
+    if not loc then
+        if not carried then return nil, offer.id end
+        if number(classID) and classID ~= Enum.ItemClass.Weapon and classID ~= Enum.ItemClass.Armor then return end
+    end
     local hand = gearScore.hands[loc]
     local slot = hand and hand.slot or slots[loc]
-    if not slot then return end
+    if loc and not slot then return end
     local row = { id = offer.id, name = offer.name, price = offer.price, slot = slot, hand = hand }
     if hand and hand.twoHanded then row.bothHands = true end
     if number(icon) then row.icon = icon end
@@ -184,8 +189,8 @@ local function linkItemID(link)
     return tonumber(link:match("item:(%d+)") or "")
 end
 
--- False is an empty bag slot. If the link is still loading, use the ID only
--- to identify the affected slot and wait for the actual roll.
+-- False is empty, zero is occupied without an ID. An ID alone can identify
+-- the affected slot, but only the actual link can score a particular roll.
 local function bagItem(bag, slot)
     local link = C_Container.GetContainerItemLink(bag, slot)
     if issecretvalue(link) then return end
@@ -198,7 +203,11 @@ local function bagItem(bag, slot)
     local id = C_Container.GetContainerItemID(bag, slot)
     if issecretvalue(id) then return end
     if not number(id) or id == 0 then
-        if not hasLink then return false end
+        if not hasLink then
+            local occupied = C_Container.HasContainerItem(bag, slot)
+            if issecretvalue(occupied) or occupied == nil then return end
+            return occupied and 0 or false
+        end
         id = linkItemID(link)
         if not id or id == 0 then return end
     end
@@ -217,7 +226,8 @@ end
 -- Full links retain random attributes. Only carried items can be verified
 -- here; the inventory module's bank counts do not identify individual rolls.
 local function bagGear(result)
-    local items, hands, incomplete, missingBag, smallest = {}, {}, false, false, nil
+    local items, hands, smallest = {}, {}
+    local incomplete, missingBag, missingItem = false, false, false
     for bag = Enum.BagIndex.Backpack, Enum.BagIndex.Bag_4 do
         local size = ns.GetBagSize(bag)
         -- Check every socket, even after finding an empty one. A bag whose
@@ -236,8 +246,10 @@ local function bagGear(result)
             local hand = gearScore.hands[loc]
             if id == nil then
                 incomplete = true
+            elseif id == 0 then
+                missingItem = true
             elseif id and (not loc or hand or slots[loc]) then
-                items[link or "pending:" .. id] = { id = id, link = link }
+                items[link or "pending:" .. id] = { id = id, link = link, loc = loc }
                 if link and hand and not hand.twoHanded then
                     hands[#hands + 1] = link
                 end
@@ -245,9 +257,9 @@ local function bagGear(result)
         end
     end
     table.sort(hands)
-    result.bagsPending = missingBag
+    result.bagsPending = missingBag or missingItem
     result.bagSize = not missingBag and not incomplete and smallest or nil
-    return items, table.concat(hands, "\n"), incomplete or missingBag
+    return items, table.concat(hands, "\n"), incomplete or result.bagsPending
 end
 
 -- Changes are merged by index before the next batch. Bag links and numeric
@@ -273,8 +285,9 @@ local function collectBags()
     for link in pairs(job.bags) do
         if not bags[link] then enqueue(link); changed = true end
     end
-    for link in pairs(bags) do
-        if not job.bags[link] then enqueue(link); changed = true end
+    for link, item in pairs(bags) do
+        local previous = job.bags[link]
+        if not previous or previous.loc ~= item.loc then enqueue(link); changed = true end
     end
     if partners ~= job.partners then job.refreshHands, changed = true, true end
     job.bags, job.partners, job.incomplete = bags, partners, incomplete
@@ -297,7 +310,7 @@ function gear.LoadBrowseStats()
 end
 
 local function queueItem(id, group, retry)
-    if job.bags["pending:" .. id] then job.refreshBags = true end
+    if job.result.bagsPending or job.bags["pending:" .. id] then gear.BagsChanged() end
     if retry then
         local ready = C_Item.IsItemDataCachedByID(id)
         if issecretvalue(ready) or not ready then return end
@@ -531,7 +544,7 @@ local function bagAlternatives(rows, spec)
         return row.name < current.name
     end
     local function consider(slot, row)
-        if row.pending then pending[slot] = true end
+        if row.pending then pending[slot or "all"] = true end
         local gain = row.gains and row.gains[spec]
         if row.usable and gain and gain > 0 then
             local current = best[slot]
@@ -615,7 +628,7 @@ function gear.Filter(rows, filters)
         else
             if row.gains then
                 local slot = row.bothHands and "hands" or row.slot
-                compareOwned(row, spec, alternatives[slot], rows.bagsPending or pending[slot])
+                compareOwned(row, spec, alternatives[slot], rows.bagsPending or pending.all or pending[slot])
                 row.best, row.value = nil, nil
             end
             local upgrade = row.usable and row.gain and row.gain > 0
