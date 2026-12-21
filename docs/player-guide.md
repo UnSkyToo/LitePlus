@@ -180,7 +180,7 @@ Comparisons update when your bags, equipment or level change. If you learn or dr
 ### Search, sort and move items
 
 - Type in either search box to filter the unified backpack and either bank window together. The search stays until both windows close or you clear it.
-- General bags share the top grid. Profession and ammunition bags group by type below it. The backpack also has sections for a generic reagent bag and keys. Use the bottom icons outside combat to collapse sections. Keys start collapsed. Each window remembers its own choices.
+- General bags share the top grid. Profession and ammunition bags group by type below it. The backpack also has sections for a generic reagent bag and keys. Click the bottom icons outside combat to expand or collapse sections. A **+** marks a collapsed section. Keys start collapsed. Each window remembers its own choices.
 - Hover over a bag button to highlight its slots, including empty ones. Hover over a section icon to highlight the whole group. Collapsed groups stay closed.
 - Outside combat, drop an item between slots or at a row's end to try a matching specialty bag first, even if collapsed. In the backpack, keys go to the keyring and crafting materials can use a generic reagent bag before ordinary bags. Spare bags and quivers need regular slots. If no suitable space is available or item data is loading, the item stays on the cursor.
 - Right-click to transfer at the bank, drag directly onto a slot to place an item or Shift-click to split a stack. The broom runs Blizzard's sort. The backpack's bottom-left menu shows currencies.

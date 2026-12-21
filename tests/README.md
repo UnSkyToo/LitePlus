@@ -158,7 +158,7 @@ Run the replay separately with [Forever 1.60.1.71542](https://github.com/Gethe/w
 lua tests/check-backpack.lua "../wow-ui-source/Interface/AddOns/Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua"
 ```
 
-For an optional comparison of backpack and personal bank grouping, section order and bank cooldown tint, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875 and 876.
+For an optional comparison of backpack and personal bank grouping, section order and bank cooldown tint, pass the path to a trusted Baganator addon directory as the second argument. The comparison was tested with Baganator 875 and 876. The third argument selects the locale (default `enUS`). Use `"" zhCN` after the container path for Simplified Chinese without Baganator. Check the **+** and hover text before and after expanding each section and entering combat.
 
 The backpack replay runs Forever's container events, frame generation and asynchronous item refresh in both combined and individual bag modes. It distinguishes the initial native render on open from later hidden updates. A bank-only batch should leave carried items alone. Checks include partial bag updates, shared item loads, quest markers, repeated opens, closing during a load and restoring native events after combat.
 

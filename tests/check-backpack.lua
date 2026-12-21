@@ -56,7 +56,7 @@ local combined, allowed, sortCalls, characterPanels = false, true, 0, {}
 SOUNDKIT = { IG_BACKPACK_OPEN = 1, IG_BACKPACK_CLOSE = 2 }
 function PlaySound() end
 function InCombatLockdown() return combat end
-function GetLocale() return "enUS" end
+function GetLocale() return arg[3] or "enUS" end
 function GetMoney() return money end
 function UnitName() return "Test", "Surname" end
 function GetInventoryItemID(_, slot) return bagItems[slot - 20] end
@@ -1150,10 +1150,12 @@ local key = item(-1, 1)
 assert(not key:IsShown() and keyButton.enabled)
 keyButton.scripts.OnEnter(keyButton)
 assert(GameTooltip.text == ns.L.BACKPACK_KEYRING)
+assert(keyButton.Collapsed:IsShown() and keyButton.Collapsed.text == "+" and GameTooltip.lines[1][1] == ns.L.BAG_SECTION_EXPAND)
 local oldCreated = created
 input(keyButton, "OnClick", "LeftButton")
 assert((not db.backpackPreview.collapsed.keyring) == true and key:IsVisible() and key.texture == 400)
 assert(key.BagIndicator:IsVisible(), "opening a hovered section must highlight its slots")
+assert(not keyButton.Collapsed:IsShown() and GameTooltip.lines[1][1] == ns.L.BAG_SECTION_COLLAPSE)
 keyButton.scripts.OnLeave(keyButton)
 assert(not key.BagIndicator:IsShown())
 assert(keySection.divider:IsShown() and keySection.frame:IsShown() and window.height > collapsedHeight)
@@ -1164,10 +1166,12 @@ window.Search:SetText("key");tick();assert(key.matchesSearch and not potion.matc
 window.Search:SetText("");tick()
 input(key, "OnClick", "RightButton");assert(logs[#logs][1] == "use" and logs[#logs][2] == -1)
 toggle();toggle();assert((not db.backpackPreview.collapsed.keyring) and key:IsShown())
+keyButton.scripts.OnEnter(keyButton)
 combat = true;fire("PLAYER_REGEN_DISABLED");assert(not keyButton.enabled)
+assert(GameTooltip.lines[1][1] == ns.L.BAG_SECTION_COMBAT and not keyButton.Collapsed:IsShown())
 assert(keyButton.motionWhileDisabled)
 keyButton.scripts.OnEnter(keyButton)
-assert(key.BagIndicator:IsVisible())
+assert(key.BagIndicator:IsVisible() and GameTooltip.lines[1][1] == ns.L.BAG_SECTION_COMBAT)
 keyButton.scripts.OnLeave(keyButton)
 local fullHeight = window.height
 input(keyButton, "OnClick", "LeftButton")
@@ -1176,6 +1180,7 @@ input(key, "OnClick", "RightButton");assert(logs[#logs][2] == -1)
 combat = false;fire("PLAYER_REGEN_ENABLED");tick();assert(keyButton.enabled)
 input(keyButton, "OnClick", "LeftButton")
 assert(not (not db.backpackPreview.collapsed.keyring) and not key:IsShown() and window.height == collapsedHeight)
+assert(keyButton.Collapsed:IsShown() and not reagentButton.Collapsed:IsShown())
 assert(data[-1][1].itemID == 400 and data[-1][1].stackCount == 1)
 sizes[-1] = 0;fire("BAG_CONTAINER_UPDATE");tick()
 assert(not keyButton:IsShown() and not keySection.divider:IsShown())
@@ -1289,7 +1294,7 @@ bagTypes[1001].subclass, bagTypes[1003].subclass = 2, 2
 bagTypes[1002].subclass, bagTypes[1005].subclass = 6, 6
 bagTypes[1004].subclass = 1
 ns.Backpack.SetEnabled(true);tick();toggle()
-assert(window:IsShown() and window.title == "Test Surname's Bags")
+assert(window:IsShown() and window.title == (GetLocale()=="zhCN" and "Test Surname的背包" or "Test Surname's Bags"))
 local herb, mining, soul, keys = window.Sections[2], window.Sections[6], window.Sections[1], window.Sections.keyring
 do
     local slot = bagBarButtons[3]
@@ -1349,13 +1354,13 @@ assert(herb.divider.atlas == "battlefieldminimap-border-top" and herb.divider.he
 assert(herb.label == nil and mining.label == nil and keys.label == nil, "dividers have no extra heading text")
 assert(herb.button.width == 32 and herb.button.height == 22 and herb.button.point[2] == 52
     and mining.button.point[2] == 89 and keys.button.point[2] == 163)
-herb.button.scripts.OnEnter(herb.button);assert(GameTooltip.text == "Herbalism")
-mining.button.scripts.OnEnter(mining.button);assert(GameTooltip.text == "Mining")
-keys.button.scripts.OnEnter(keys.button);assert(GameTooltip.text == "Keys")
+herb.button.scripts.OnEnter(herb.button);assert(GameTooltip.text == (GetLocale()=="zhCN" and "草药" or "Herbalism"))
+mining.button.scripts.OnEnter(mining.button);assert(GameTooltip.text == (GetLocale()=="zhCN" and "采矿" or "Mining"))
+keys.button.scripts.OnEnter(keys.button);assert(GameTooltip.text == (GetLocale()=="zhCN" and "钥匙" or "Keys"))
 
 -- Optional differential check against the installed reference; no reference code is bundled.
 local referenceGroups, referenceCooldown
-if arg[2] then
+if arg[2] and arg[2] ~= "" then
     local function sourceFile(relative)
         local file = assert(io.open(arg[2] .. "/" .. relative, "rb"))
         local source = file:read("*a"):gsub("\r\n", "\n")
@@ -1418,7 +1423,7 @@ fire("BAG_CONTAINER_UPDATE");tick()
 assert(not window:IsShown() and created == frameCount and item(2, 1).point[2] == window.Sections[0].frame)
 combat = false;fire("PLAYER_REGEN_ENABLED");tick();toggle()
 assert(item(2, 1) == miningButton and miningButton.point[2] == window.Sections.quiver.frame)
-assert(window.Sections.quiver.button.tooltipText == "Ammunition")
+assert(window.Sections.quiver.button.tooltipText == (GetLocale()=="zhCN" and "弹药" or "Ammunition"))
 
 bagItems[5] = 1505
 fire("BAG_CONTAINER_UPDATE");tick()
@@ -2231,15 +2236,17 @@ local function checkBank()
     local mining=view.Sections[6].button
     input(mining,"OnEnter")
     assert(ore.BagIndicator:IsShown() and view.buttons[8][1].BagIndicator:IsShown())
-    input(mining,"OnLeave")
+    assert(not mining.Collapsed:IsShown() and GameTooltip.lines[1][1]==ns.L.BAG_SECTION_COLLAPSE)
     local previous=db.backpackPreview.collapsed[6]
     input(mining,"OnClick","LeftButton");tick()
     assert(db.bank.collapsed[6] and db.backpackPreview.collapsed[6]==previous and not ore:IsVisible())
+    assert(mining.Collapsed:IsShown() and GameTooltip.lines[1][1]==ns.L.BAG_SECTION_EXPAND)
+    input(mining,"OnLeave")
     cursor=bankItem(200)
     input(view.Content,"OnClick","LeftButton")
     assert(not cursor and data[8][1].itemID==200)
     input(mining,"OnClick","LeftButton");tick()
-    assert(ore:IsVisible() and view.buttons[8][1].count==1)
+    assert(ore:IsVisible() and view.buttons[8][1].count==1 and not mining.Collapsed:IsShown())
     print("PASS: Forever bank template right-click, split, drag/drop, locks, shared search, socket/section highlights and folded background drops")
 
     equip(2,16,2);fire("BAG_CONTAINER_UPDATE");tick()

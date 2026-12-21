@@ -1,5 +1,5 @@
 local _, ns = ...
-local layout = ns.BackpackLayout
+local L, layout = ns.L, ns.BackpackLayout
 local GRID_WIDTH, BUTTON_SIZE = layout.gridWidth, layout.buttonSize
 local KEY_FAMILY = 256
 local grid = {}
@@ -134,10 +134,22 @@ function grid.Highlight(window, bagID, sectionKey)
     end
 end
 
+local function updateButtonTooltip(button)
+    GameTooltip:SetText(button.tooltipText)
+    if button.sectionKey then
+        local hint = InCombatLockdown() and L.BAG_SECTION_COMBAT
+            or button.Collapsed:IsShown() and L.BAG_SECTION_EXPAND or L.BAG_SECTION_COLLAPSE
+        GameTooltip:AddLine(hint, 1, 1, 1, true)
+    end
+    GameTooltip:Show()
+end
+
 function grid.EnableSections(window, enabled)
     for _, section in pairs(window.Sections) do
         if section.button then section.button:SetEnabled(enabled) end
     end
+    local hovered = window.Sections[window.highlightedSection]
+    if hovered and GameTooltip:IsOwned(hovered.button) then updateButtonTooltip(hovered.button) end
 end
 
 -- The pool can include folded sections and extra slots from an older, larger bag.
@@ -166,8 +178,7 @@ end
 local function showButtonTooltip(button)
     if button.sectionKey then grid.Highlight(button:GetParent(), nil, button.sectionKey) end
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-    GameTooltip:SetText(button.tooltipText)
-    GameTooltip:Show()
+    updateButtonTooltip(button)
 end
 
 function grid.IconButton(window, title, atlas, texture)
@@ -206,6 +217,10 @@ local function getSection(window, group)
         section.button:SetMotionScriptsWhileDisabled(true)
         section.button.Icon:SetSize(appearance.size or 17, appearance.size or 17)
         if appearance.color then section.button.Icon:SetVertexColor(unpack(appearance.color)) end
+        local collapsed = section.button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        section.button.Collapsed = collapsed
+        collapsed:SetPoint("CENTER", section.button, "RIGHT", -4, 0)
+        collapsed:SetText("+")
         section.button:SetScript("OnClick", function()
             if InCombatLockdown() then return end
             window.toggleSection(key)
@@ -376,6 +391,7 @@ function grid.Arrange(window, bags, state, padding)
         if section.button then
             section.button:ClearAllPoints()
             section.button:SetPoint("BOTTOMLEFT", group.buttonX + window.firstIconX, 6)
+            section.button.Collapsed:SetShown(group.y == nil)
             section.button:Show()
         end
         if group.y then
