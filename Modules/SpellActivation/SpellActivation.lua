@@ -85,145 +85,61 @@ local function glowState(rule, native)
     return active, standalone
 end
 
--- A restricted result is unknown. It cannot prove that a new public event
--- is the first trigger rather than a handoff from an existing aura.
-local function canQueryAuras()
-    return C_Secrets and C_Secrets.ShouldSpellAuraBeSecret and C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
-end
-
-local function matchesPublicAura(rule, id)
-    local restricted = C_Secrets.ShouldSpellAuraBeSecret(id)
-    if issecretvalue(restricted) or restricted ~= false then return end
-    local data = C_UnitAuras.GetUnitAuraBySpellID(rule.target and "target" or "player", id)
-    if issecretvalue(data) then return end
-    if not data then return false end
-    if not canaccesstable(data) then return end
-    local matches = data[rule.target and "isHarmful" or "isHelpful"]
-    if issecretvalue(matches) then return end
-    if not matches then return false end
-    if not rule.stacks then return true end
-    local stacks = data.applications
-    if not issecretvalue(stacks) and type(stacks) == "number" then return stacks >= rule.stacks end
-end
-
-local function publicAura(rule)
-    local unknown
+-- The center fade can be armed again only when every matching aura is
+-- known to be absent. The container handles visibility and stack counts.
+local function shouldResumeCenter(rule)
+    if not (C_Secrets and C_Secrets.ShouldSpellAuraBeSecret and C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID) then
+        return true
+    end
+    local unit = rule.target and "target" or "player"
+    local flag = rule.target and "isHarmful" or "isHelpful"
     for _, id in ipairs(rule.auras) do
-        local matched = matchesPublicAura(rule, id)
-        if matched then return true end
-        if matched == nil then unknown = true end
-    end
-    if not unknown then return false end
-end
-
--- A restricted aura might still be active. Keep the loop in that case,
--- and try again on the next aura update or restriction change.
-local function rearmIfClear(rule)
-    if rule.loopOnly and canQueryAuras() and publicAura(rule) == false then
-        alerts.SetLoopOnly(rule, false)
-    end
-end
-
--- A positive source is enough to light Ice Lance. Only two known negatives
--- can establish that the previous activation ended.
-local function combinedAura(player, target)
-    if player or target then return true end
-    if player == false and target == false then return false end
-end
-
--- One intro owner for the whole activation, independent of which buttons
--- are visible. An unknown source neither keeps artwork open nor re-arms it.
-local function buttonState(rule, active)
-    if not db.buttons then
-        rule.introOwner, rule.lastOff = nil, nil
-        return false, false
-    end
-    local direct = active and not rule.stacks
-    if not direct and not rule.publicAura then
-        if not (rule.targetGlow or rule.stacks) or rule.publicAura == false then
-            if rule.targetGlow and rule.introOwner then rule.lastOff = GetTime() end
-            rule.introOwner = nil
+        local restricted = C_Secrets.ShouldSpellAuraBeSecret(id)
+        if issecretvalue(restricted) or restricted ~= false then return true end
+        local data = C_UnitAuras.GetUnitAuraBySpellID(unit, id)
+        if issecretvalue(data) then return true end
+        if data then
+            if not canaccesstable(data) then return true end
+            local matches = data[flag]
+            if issecretvalue(matches) or matches then return true end
         end
-        return false, false
     end
-    if rule.introOwner then return direct and rule.introOwner == "event", false end
-
-    rule.introOwner = "event"
-    if rule.targetGlow then
-        -- A hide and show from different sources may share one frame.
-        return direct, rule.lastOff ~= GetTime()
-    end
-    if useAuras and rule.auras and not rule.stacks and rule.count and rule.count > 0 then
-        -- Keep a matching slot visible even if the public event arrives
-        -- before its first native update. Never start both animations.
-        local present = canQueryAuras() and publicAura(rule)
-        if present then
-            rule.introOwner = "aura"
-            return false, false
-        end
-        return direct, present == false
-    end
-    return direct, true
+    return false
 end
 
-local function draw(rule, reason)
+local function draw(rule)
     local hasOverlay, native = overlayState(rule)
     local glow, standalone = glowState(rule, native)
     local active = rule.usable or hasOverlay or glow
         or (rule.targetGlow and overlayState(rule.targetGlow))
     if rule.center then
         local sample = preview and rule == rules[1]
+        local visible = db.overlays and (sample or (not preview and not native))
+        -- Previews and native overlays can hide just this container. Its
+        -- OnShow also rebuilds slots, without a UNIT_AURA notification.
+        if visible and not sample and rule.center.resume and rule.center.liveShown == false then
+            alerts.ResumeCenter(rule.center, shouldResumeCenter(rule))
+        end
         local glowOnly = standalone and not hasOverlay and not rule.stacks
         local eventOnly = hasOverlay and not rule.stacks and not rule.split
-        alerts.ShowView(rule.center, db.overlays and (sample or (not preview and not native)),
-            sample or rule.usable or glowOnly or eventOnly, sample)
+        alerts.ShowView(rule.center, visible, sample or rule.usable or glowOnly or eventOnly, sample)
     end
-    if #rule.buttons == 0 then return end
-    local direct, first = buttonState(rule, active)
-    if preview then
-        direct, first = true, reason == "preview"
-    elseif reason == "refresh" then
-        first = false
-    end
-    if db.buttons and rule.loopOnly ~= nil then
-        -- A late aura must not start another intro behind an event or
-        -- preview. Do not re-arm it until the old aura is known to be gone.
-        if direct then
-            alerts.SetLoopOnly(rule, true)
-        elseif not rule.introOwner then
-            rearmIfClear(rule)
-        end
-    end
+    -- Only the managed application bar can confirm a stack threshold.
+    local direct = preview or (active and not rule.stacks)
     for _, view in ipairs(rule.buttons) do
-        alerts.ShowButton(view, db.buttons, direct, first)
+        alerts.ShowButton(view, db.buttons, direct)
     end
 end
 
-local function updateSignal(rule, unit)
-    if not rule.count or rule.count == 0 or (unit == "target" and not rule.targetGlow) then return end
-    if rule.targetGlow or rule.stacks then
-        local before = rule.publicAura
-        if not unit or unit == "player" then rule.playerAura = publicAura(rule) end
-        if rule.targetGlow then
-            if not unit or unit == "target" then rule.frozen = publicAura(rule.targetGlow) end
-            rule.publicAura = combinedAura(rule.playerAura, rule.frozen)
-        else
-            rule.publicAura = rule.playerAura
-        end
-        return before ~= rule.publicAura
-    elseif rule.introOwner == "aura" and publicAura(rule) ~= true then
-        -- The public event outlived its aura. Resume the loop alone.
-        rule.introOwner = "event"
-        return true
-    elseif unit and not preview and not rule.introOwner then
-        rearmIfClear(rule)
-    end
-end
-
-local function updateBurstSignals(unit)
+-- A full rebuild clears slot assignments even for continuing auras.
+local function updateCenters(unit, rebuilding)
+    if not db.overlays then return end
     for _, rule in ipairs(watched) do
-        -- A full refresh draws all rules once after updating the bars.
-        if updateSignal(rule, unit) and unit then draw(rule) end
+        local center = rule.center
+        if center and center.resume and (rebuilding or center.resuming)
+            and (not unit or unit == (rule.target and "target" or "player")) then
+            alerts.ResumeCenter(center, shouldResumeCenter(rule))
+        end
     end
 end
 
@@ -272,7 +188,9 @@ end
 local function releaseCountdowns()
     for _, rule in ipairs(rules) do
         local view = rule.center
-        if view and (view.textEnabled or (view.visual and view.visual.bound)) then
+        local resume = view and view.resume
+        if view and (view.textEnabled or (view.visual and view.visual.bound)
+            or (resume and resume.visual and resume.visual.bound)) then
             if not canPrepare() then return false end
             alerts.SetCountdown(view, false, false, true)
         end
@@ -301,10 +219,8 @@ local function refresh()
     end
     local allowed = canPrepare()
     if allowed then prepare() end
-    if db.buttons then
-        alerts.BindButtons(rules, allowed, useAuras)
-        updateBurstSignals()
-    end
+    if db.buttons then alerts.BindButtons(rules, allowed, useAuras) end
+    updateCenters()
     for _, rule in ipairs(rules) do
         if rule.reactive then
             local rank = alerts.KnownRank(rule.reactive)
@@ -316,7 +232,7 @@ local function refresh()
             local id = view.spellID
             if id then setGlow(rule, id, alerts.NativeGlow(id)) end
         end
-        draw(rule, "refresh")
+        draw(rule)
     end
 end
 
@@ -326,14 +242,10 @@ local function queueRefresh()
     if not pending then pending = C_Timer.NewTimer(0, refresh) end
 end
 
-local function restoreButtons()
+local function restoreUI()
     -- UIParent's OnShow runs before the containers process their pending
     -- slot resets. Restoring a frame is not a new spell activation.
-    for _, rule in ipairs(rules) do
-        if rule.loopOnly == false and (not canQueryAuras() or publicAura(rule) ~= false) then
-            alerts.SetLoopOnly(rule, true)
-        end
-    end
+    updateCenters(nil, true)
     queueRefresh()
 end
 
@@ -366,7 +278,7 @@ function alerts.Preview()
         alerts.StartSample(first.center, seconds, db)
     end
     preview = C_Timer.NewTimer(seconds, endPreview)
-    for _, rule in ipairs(rules) do draw(rule, "preview") end
+    for _, rule in ipairs(rules) do draw(rule) end
 end
 
 local function report(event, id)
@@ -413,17 +325,29 @@ local function activation(event, id)
     end
 end
 
-events:SetScript("OnEvent", function(_, event, id)
+local function isFullUpdate(info)
+    if issecretvalue(info) or type(info) ~= "table" or not canaccesstable(info) then return true end
+    local full = info.isFullUpdate
+    return issecretvalue(full) or full == true
+end
+
+events:SetScript("OnEvent", function(_, event, id, info)
     if event == overlayShow or event == overlayHide or event == glowShow or event == glowHide then
         activation(event, id)
     elseif event == "SPELL_UPDATE_USABLE" or event == "SPELL_UPDATE_COOLDOWN" then
         updateReactive(event == "SPELL_UPDATE_COOLDOWN")
     elseif event == "PLAYER_TARGET_CHANGED" then
         updateTarget()
-        if db.buttons then updateBurstSignals("target") end
+        updateCenters("target")
         updateReactive(false)
     elseif event == "UNIT_AURA" then
-        if not issecretvalue(id) and (id == "player" or id == "target") then updateBurstSignals(id) end
+        if issecretvalue(id) or (id ~= "player" and id ~= "target") then return end
+        updateCenters(id, isFullUpdate(info))
+    elseif event == "UNIT_FLAGS" or event == "UNIT_FACTION" then
+        -- A player's reaction change also invalidates the target filter.
+        if not issecretvalue(id) then
+            updateCenters(id == "target" and "target" or nil, true)
+        end
     else
         if event == "PLAYER_ENTERING_WORLD" then
             wipe(nativeOverlays)
@@ -466,10 +390,16 @@ local function configure()
         events:RegisterEvent("SPELL_UPDATE_USABLE")
         events:RegisterEvent("SPELL_UPDATE_COOLDOWN")
     end
+    if db.overlays and #watched > 0 then
+        events:RegisterUnitEvent("UNIT_AURA", unpack(auraUnits))
+        events:RegisterUnitEvent("UNIT_FLAGS", unpack(auraUnits))
+        events:RegisterUnitEvent("UNIT_FACTION", unpack(auraUnits))
+    end
+    if db.buttons or #watched > 0 then
+        EventRegistry:RegisterCallback("UI.TopLevelParentShown", restoreUI, events)
+    end
     if db.buttons then
-        if #watched > 0 then events:RegisterUnitEvent("UNIT_AURA", unpack(auraUnits)) end
         for _, event in ipairs(barEvents) do events:RegisterEvent(event) end
-        EventRegistry:RegisterCallback("UI.TopLevelParentShown", restoreButtons, events)
         for _, name in ipairs(barCallbacks) do EventRegistry:RegisterCallback(name, queueRefresh, events) end
     else
         for _, rule in ipairs(rules) do
@@ -522,9 +452,9 @@ function alerts.Initialize(saved)
         rules = alerts.GetRules(select(2, UnitClass("player")))
         for _, rule in ipairs(rules) do
             rule.buttons, rule.glows = {}, {}
-            if rule.auras and rule.spells and not rule.buttonOwner and canQueryAuras() then
+            if rule.auras then
                 watched[#watched + 1] = rule
-                if rule.targetGlow then auraUnits[2] = "target" end
+                if rule.target then auraUnits[2] = "target" end
             end
             if rule.targetGlow then rule.targetGlow.buttonOwner = rule end
             if rule.reactive then

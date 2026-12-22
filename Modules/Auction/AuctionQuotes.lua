@@ -179,6 +179,12 @@ function store.GetPrice(id, name, link, itemKey)
         if listed and listed ~= baseName then name = listed
         else name = store.GearLinkName(baseName, link, name) end
     end
+    -- Without the base name a nonzero suffix can still look like plain
+    -- gear on both sources. Only a distinct name confirms the variant.
+    if gear and (not baseName or itemName(name) == baseName) and readable(itemKey)
+        and number(itemKey.itemSuffix) and itemKey.itemSuffix ~= 0 then
+        name = nil
+    end
     local exactKey = store.VariantKey(id, name)
     local exact = exactKey and savedQuote(market.prices[exactKey])
     local base = savedQuote(market.prices[key])

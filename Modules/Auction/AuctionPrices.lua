@@ -433,6 +433,12 @@ events:SetScript("OnEvent", function(_, event, arg, success)
         if event == "ITEM_DATA_LOAD_RESULT" or event == "ITEM_KEY_ITEM_INFO_RECEIVED" then
             if event == "ITEM_DATA_LOAD_RESULT" and (issecretvalue(success) or success ~= true) then return end
             changed = store.ResolvePending(arg)
+            if changed and not next(changed) then
+                -- The hovered variant can now be identifiable even if another
+                -- key still holds up the batch. Leave market pages alone.
+                changed[tostring(arg)] = true
+                return ns.ItemTips.RefreshPrices(changed)
+            end
         elseif purchase then
             if not module.IsEnabled() or not number(arg) or arg <= 0 or arg % 1 ~= 0 then return end
             changed = {}

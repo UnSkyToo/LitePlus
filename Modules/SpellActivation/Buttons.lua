@@ -45,7 +45,6 @@ end
 -- Treat the protected action button as a read-only source of geometry.
 -- Our frames remain children of UIParent even across combat page changes.
 local function place(view, button, id)
-    view.spellID = nil
     local restricted, secret = button:IsAnchoringRestricted(), button:IsAnchoringSecret()
     if not canaccessallvalues(restricted, secret) or restricted or secret then return end
     local x, y = button:GetCenter()
@@ -57,8 +56,7 @@ local function place(view, button, id)
     if not ok or not canaccessallvalues(x, y, width, height, scale, parentScale, alpha, level)
         or not x or not y or not width or not height or width <= 0 or height <= 0
         or not alpha or alpha <= 0 or not scale or scale <= 0 or not parentScale or parentScale <= 0 then return end
-    -- Use the button's coordinate system so the template's fixed 150-unit
-    -- start texture scales with the bar, just like the relative-size loop.
+    -- Use the same coordinate system as the button when the bar is scaled.
     local ratio = scale / parentScale
     if view.scale ~= ratio then
         view.root:SetScale(ratio)
@@ -77,24 +75,27 @@ local function place(view, button, id)
         view.root:SetFrameLevel(level + 6)
         view.level = level
     end
-    view.spellID = id
+    view.source, view.spellID = button, id
 end
 
-local function bind(rule, button, id, visible, prepare, useAuras)
+-- Keep the view on the same physical button even when paging inserts a
+-- duplicate earlier in the scan. Only assign newcomers after this pass.
+local newButtons, newSpells = {}, {}
+local function bind(rule, button, id, visible, main)
     rule.capacity = rule.capacity + 1
+    if main then rule.hasMain = true end
     if not visible then return end
-    local index = rule.count + 1
-    local view = rule.buttons[index]
-    if not view then
-        if not prepare then return end
-        view = alerts.CreateView(rule, true, useAuras)
-        rule.buttons[index] = view
+    for _, view in ipairs(rule.buttons) do
+        if view.source == button then
+            place(view, button, id)
+            return
+        end
     end
-    rule.count = index
-    place(view, button, id)
+    local index = #newButtons + 1
+    newButtons[index], newSpells[index] = button, id
 end
 
-function alerts.ForEachMatchingButton(visit, ...)
+function alerts.ForEachMatchingButton(visit)
     for _, name in ipairs(barNames) do
         local bar = _G[name]
         if bar and bar.actionButtons then
@@ -103,7 +104,7 @@ function alerts.ForEachMatchingButton(visit, ...)
                 local rule = id and alerts.ButtonRule(id)
                 if rule then
                     local visible = button:IsVisible()
-                    visit(rule, button, id, not issecretvalue(visible) and visible, ...)
+                    visit(rule, button, id, not issecretvalue(visible) and visible, name == "MainActionBar")
                 end
             end
         end
@@ -111,17 +112,32 @@ function alerts.ForEachMatchingButton(visit, ...)
 end
 
 function alerts.BindButtons(rules, prepare, useAuras)
-    for _, rule in ipairs(rules) do rule.count, rule.capacity = 0, 0 end
-    alerts.ForEachMatchingButton(bind, prepare, useAuras)
     for _, rule in ipairs(rules) do
-        -- Reserve a slot for spells that only appear on a stance/bonus page.
+        rule.capacity, rule.hasMain = 0, false
+        for _, view in ipairs(rule.buttons) do view.spellID = nil end
+    end
+    alerts.ForEachMatchingButton(bind)
+    for _, rule in ipairs(rules) do
+        -- Keep one main-bar slot available for page or stance changes,
+        -- even when every current copy belongs to a side bar.
         if prepare and rule.spells and not rule.buttonOwner then
-            for i = #rule.buttons + 1, math.max(1, rule.capacity) do
+            local capacity = rule.capacity + (rule.hasMain and 0 or 1)
+            for i = #rule.buttons + 1, capacity do
                 rule.buttons[i] = alerts.CreateView(rule, true, useAuras)
             end
         end
-        for i = rule.count + 1, #rule.buttons do rule.buttons[i].spellID = nil end
     end
+    for i, button in ipairs(newButtons) do
+        local id = newSpells[i]
+        for _, view in ipairs(spells[id].buttons) do
+            if not view.spellID then
+                place(view, button, id)
+                break
+            end
+        end
+    end
+    wipe(newButtons)
+    wipe(newSpells)
 end
 
 function alerts.NativeGlow(id)

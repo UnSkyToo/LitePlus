@@ -109,7 +109,7 @@ Item tooltips show **Vendor** and **Auction** prices per item when available. Ho
 
 The full scan records the lowest positive buyout per unit and skips bid-only listings. A stack estimate multiplies that price by the stack size. It ignores available quantity, fees and deposits. An item missing from a later scan keeps its last price and date. **Unknown** means no matching quote is available.
 
-For gear with a random suffix, LitePlus prefers a quote for the full name. **Auction estimate** means the price comes from the item ID and no quote for the exact name confirms that amount. A different variant may have set the price, even if your item has no suffix.
+For gear with a random suffix, LitePlus prefers a quote for the full name. **Auction estimate** means the price comes from the item ID and no quote for the exact name confirms that amount. You may see this label while the game loads the base name or suffix. Keep the pointer over the listing to see the updated price when the names arrive. A different variant may have set the price, even if your item has no suffix.
 
 Prices are separate by region, ruleset or realm, faction and client language. Shopping List and Gear Finder skip listings they can identify as yours. Tooltip prices can include your listings. Unknown sellers and other characters on your account can still appear.
 
@@ -251,7 +251,7 @@ The bottom rows show time at your level and total playtime. Average XP per hour 
 
 **Show spell alerts** displays class effects around your character. **Highlight triggered action buttons** adds gold borders to matching spells on Blizzard's action bars. Both start enabled. You can turn either off independently and adjust the size and opacity of the center effects. Blizzard's own alert settings stay unchanged. A gold border signals a trigger. Range, resource costs and cooldowns still apply.
 
-The first highlight starts with a 0.7-second flash. Refreshing the effect, switching action bar pages or restoring the UI with **Alt+Z** keeps the moving border without repeating the flash. Ice Lance can flash again once both Fingers of Frost and the target's freeze have ended. If the game hides whether a previous effect has ended, you may see only the moving border until LitePlus can confirm a new trigger.
+LitePlus shows a moving gold border as soon as a spell triggers. If Blizzard is already highlighting that spell rank, LitePlus leaves the game's own effect visible. Restoring the UI with **Alt+Z** or turning alerts back on during a proc also restores the current center effect without repeating its fade-in.
 
 ### Preview and countdowns
 
@@ -282,6 +282,6 @@ Fingers of Frost shows both arcs at two charges and only the left arc at one. Ic
 
 ### Check a missing highlight
 
-LitePlus matches spell ranks by ID and localized name. Duplicate buttons can light up together. Macros work when the game identifies their current action as a spell. New displays and changes to center effects can wait until combat and aura restrictions end.
+LitePlus matches spell ranks by ID and localized name. Macros work when the game identifies their current action as a spell. If a spell appears only on a side bar, LitePlus reserves one highlight for a copy on another main bar page. If a page needs more highlights than are ready during combat, existing buttons keep theirs. Extra copies and changes to center effects can wait until combat and aura restrictions end.
 
 Type `/lpproc` to print matching spell IDs on visible bars and follow native events in chat. The numbers describe Blizzard's glow, so a zero can appear while LitePlus highlights a button. This also works with only **Show spell alerts** enabled. Type the command again to stop. The trace stays local and ends on reload.

@@ -6,7 +6,6 @@ local loadAddon = dofile("tests/support/load.lua")
 local methods, fire = mock.methods, mock.fire
 local ui = arg[2]
 local loopAtlas = "UI-HUD-ActionBar-Proc-Loop-Flipbook"
-local startAtlas = "UI-HUD-ActionBar-Proc-Start-Flipbook"
 local class, combat, restricted, secure, missing, enemy
 local auras, actions, native, usable, cooldowns, known, log, buttons, containers
 local messages = print
@@ -158,13 +157,14 @@ if ui then
     bit = { lshift = function(value, shift) return value * 2 ^ shift end }
     Flags_CreateMask, Flags_CreateMaskFromTable = noop, noop
     Enum.OnUpdateMode = { RunWhenVisibleOnce = 1 }
-    -- The replay has one dirty phase, which assigns the simulated aura data.
+    -- Keep slot reset separate from incremental assignment. A full rebuild
+    -- can clear and reassign the very same aura instance in a single frame.
     function CreateFlags()
         return {
             Set = function(self, flag) self[flag] = true end,
             Clear = function(self, flag) self[flag] = nil end,
             IsSet = function(self, flag) return self[flag] end,
-            IsAnySet = function(self) return self[1] == true end,
+            IsAnySet = function(self) return self[1] == true or self[2] == true end,
         }
     end
     local private = {}
@@ -174,6 +174,7 @@ if ui then
         "CustomAuraButton", "CustomAuraContainer" }) do
         assert(loadfile(ui .. "/Blizzard_AuraContainer/Blizzard_" .. file .. ".lua"))("Blizzard_AuraContainer", private)
     end
+    AuraContainerDirtyMask.FullAuraRebuild = 2
     local layout = assert(io.open(ui .. "/Blizzard_AuraContainer/Blizzard_CustomAuraContainer.xml"))
     assert(layout:read("*a"):find('<OnUpdate method="OnUpdate"', 1, true))
     layout:close()
@@ -186,22 +187,6 @@ if ui then
     dofile(ui .. "/Blizzard_ActionBar/Shared/ActionButtonUtil.lua")
     dofile(ui .. "/Blizzard_QuickKeybind/QuickKeybind.lua")
     dofile(ui .. "/Blizzard_ProfessionsBook/Blizzard_ProfessionsBook.lua")
-
-    -- Use the pinned template's actual completion callback without installing
-    -- the client manager's global action bar callbacks in this mock.
-    local path = ui .. "/Blizzard_ActionBar/Shared/ActionButtonSpellAlerts"
-    local env = { EnumUtil = { MakeEnum = function() return {} end },
-        EventRegistry = { RegisterCallback = noop }, CVarCallbackRegistry = { RegisterCallback = noop } }
-    setfenv(assert(loadfile(path .. ".lua")), env)()
-    ActionButtonSpellAlertMixin = assert(env.ActionButtonSpellAlertMixin)
-    local xml = assert(io.open(path .. ".xml"))
-    local template = xml:read("*a")
-    xml:close()
-    assert(template:find(startAtlas, 1, true) and template:find(loopAtlas, 1, true))
-    assert(template:find('childKey="ProcStartFlipbook" duration="0.7"', 1, true))
-    C_XMLUtil = { GetTemplateInfo = function(name)
-        if template:find('name="' .. name .. '"', 1, true) then return { type = "Frame" } end
-    end }
 end
 
 function CreateFrame(kind, name, parent, template)
@@ -209,17 +194,7 @@ function CreateFrame(kind, name, parent, template)
     assert(not (parent and parent.protected), "parented to an action button")
     local frame = mock.create(kind, name, parent, template)
     frame.kind = kind
-    if template == "ActionButtonSpellAlertTemplate" then
-        assert(ui and parent.parent == UIParent and not parent.protected)
-        frame:Hide()
-        frame.ProcStartFlipbook, frame.ProcLoopFlipbook = frame:CreateTexture(), frame:CreateTexture()
-        frame.ProcStartFlipbook:SetAtlas(startAtlas)
-        frame.ProcLoopFlipbook:SetAtlas(loopAtlas)
-        frame.ProcStartAnim, frame.ProcLoop = frame:CreateAnimationGroup(), frame:CreateAnimationGroup()
-        frame.ProcStartFlipbook.flip = { parent = frame.ProcStartAnim, duration = 0.7 }
-        frame.ProcLoopFlipbook.flip = { parent = frame.ProcLoop, duration = 1 }
-        ActionButtonSpellAlertMixin.OnLoad(frame)
-    elseif kind == "AuraContainer" then
+    if kind == "AuraContainer" then
         assert(template == "CustomAuraContainerTemplate")
         frame.slots = {}
         containers[#containers + 1] = frame
@@ -233,7 +208,15 @@ function CreateFrame(kind, name, parent, template)
             frame.UpdateAuraSlotFrame = CustomAuraContainerPrivateMixin.UpdateAuraSlotFrame
             frame.ClearAuraSlotFrame = CustomAuraContainerPrivateMixin.ClearAuraSlotFrame
             frame:InitDirtyPhases()
-            frame:SetDirtyPhases({ { flag = 1, handler = function() frame:ApplySlots() end } })
+            frame:SetDirtyPhases({
+                { flag = 2, handler = function()
+                    secure = true
+                    frame.auraSlotManager:ResetFrameAssignments()
+                    secure = false
+                    return 1
+                end },
+                { flag = 1, handler = function() frame:ApplySlots() end },
+            })
             frame:SetScript("OnUpdate", CustomAuraContainerPrivateMixin.OnUpdate)
             frame.editModePreviewEnabled = false
             frame.auraSlotManager = CreateFromMixins(AuraContainerAuraSlotManagerMixin)
@@ -268,8 +251,13 @@ end
 function methods:SetOrigin(point, x, y)
     assert(point == "CENTER" and x == 0 and y == 0)
 end
-function methods:SetAlpha(alpha) self.alpha = alpha end
+local alphaWrites = 0
+function methods:SetAlpha(alpha)
+    alphaWrites = alphaWrites + 1
+    self.alpha = alpha
+end
 function methods:SetAlphaFromBoolean(value, yes, no)
+    alphaWrites = alphaWrites + 1
     assert(self.kind == "Frame" and self:GetParent().strata == "LOW")
     if value == secret then
         assert(no == secret, "secret duration result did not reach the widget")
@@ -279,7 +267,10 @@ function methods:SetAlphaFromBoolean(value, yes, no)
     end
 end
 function methods:SetUnit(unit) self.unit = unit end
-function methods:SetAtlas(atlas) self.atlas = atlas end
+function methods:SetAtlas(atlas)
+    assert(atlas == loopAtlas, "unexpected action button atlas")
+    self.atlas = atlas
+end
 function methods:SetBlendMode(mode) self.blend = mode end
 function methods:SetTexture(texture, horizontal, vertical, filter)
     self.texture = texture
@@ -331,7 +322,7 @@ function methods:SetTarget(target)
     self.target = target
     if self.animationType == "FlipBook" then target.flip = self end
     if self.animationType == "Scale" then target.pulse = self.parent end
-    if self.animationType == "Alpha" and not target.atlas then
+    if self.animationType == "Alpha" then
         assert(target.kind == "AuraButton" or target.strata == "DIALOG")
         target.fade = self.parent
     end
@@ -348,11 +339,6 @@ function methods:GetDebugName() return self.kind end
 function methods:Play()
     self.playing = true
     self.starts = (self.starts or 0) + 1
-end
-function methods:Finish()
-    assert(self.playing)
-    self.playing = false
-    if self.scripts.OnFinished then self.scripts.OnFinished(self) end
 end
 function methods:Stop() self.playing = false end
 function methods:GetAuraDuration()
@@ -417,12 +403,14 @@ function methods:RegisterAuraSlot(key, description)
         description.dirtyAuraInstanceIDs = {}
         description.candidates = { Clear = function() description.preferred = nil end }
         description.GetPreferredAuraData = function(slot) return slot.preferred end
+        table.insert(self.auraSlotManager.auraSlots, description)
     end
     self.slots[key] = description
 end
 function methods:AddAuraSlot(key, filter, options)
     self:RegisterAuraSlot(key, { auraFrame = self:CreateAuraSlotFrame(options),
         candidateFilters = options.candidateFilters, filterString = filter })
+    self:UpdateAllAuras()
 end
 local function applySlot(self, slot)
     local aura, data = slot.auraFrame
@@ -458,22 +446,48 @@ end
 function methods:ApplySlots()
     for _, slot in pairs(self.slots) do applySlot(self, slot) end
 end
-function methods:UpdateAllAuras()
-    if self.unit == "target" then targetUpdates = targetUpdates + 1 end
-    if not ui then return self:ApplySlots() end
-    self:MarkDirty(1)
+local function flushSlots(self)
     assert(self.scheduled, "missing native aura update")
     self.scheduled = nil
     self:GetScript("OnUpdate")(self, 0.016)
     assert(not self:IsDirty(), "native aura update did not process its dirty phase")
 end
+function methods:UpdateAllAuras()
+    if self.unit == "target" then targetUpdates = targetUpdates + 1 end
+    if not ui then return self:ApplySlots() end
+    self:MarkDirty(AuraContainerDirtyMask.FullAuraRebuild)
+    -- RunWhenVisibleOnce defers setup until the wrapper is actually shown.
+    if self:IsVisible() then flushSlots(self) end
+end
+local advance = clock.advance
+function clock.advance(...)
+    advance(...)
+    for _, container in ipairs(containers) do
+        if container.scheduled and container:IsVisible() then flushSlots(container) end
+    end
+end
 local function sync()
-    for _, container in ipairs(containers) do container:UpdateAllAuras() end
+    for _, container in ipairs(containers) do
+        if ui then
+            container:MarkDirty(1)
+            flushSlots(container)
+        else
+            container:ApplySlots()
+        end
+    end
 end
 local function aura(id, count, unit)
     auras[unit or "player"][id] = count
     sync()
-    fire("UNIT_AURA", unit or "player")
+    fire("UNIT_AURA", unit or "player", { isFullUpdate = false })
+end
+
+local function checkLoop(texture)
+    local flip = assert(texture.flip)
+    assert(flip.target == texture and flip.rows == 6 and flip.columns == 5 and flip.frames == 30)
+    assert(flip.order == 1 and flip.duration == 1 and flip.parent.loop == "REPEAT")
+    if ui then assert(flip.parent.playing, "visible border has no running animation") end
+    return flip.parent
 end
 
 local function count(art, x, y)
@@ -483,11 +497,13 @@ local function count(art, x, y)
             local root, covered = frame, false
             while root.parent ~= UIParent do
                 root = assert(root.parent)
-                -- A transparent button container stays registered while
-                -- Blizzard owns this slot, but paints no second border.
+                -- A public event can temporarily cover the managed layer.
                 if not art and root.kind == "AuraContainer" and root.alpha == 0 then covered = true end
             end
-            if not covered and (not x or x == root.x) and (not y or y == root.y) then n = n + 1 end
+            if not covered and (not x or x == root.x) and (not y or y == root.y) then
+                if not art then checkLoop(frame) end
+                n = n + 1
+            end
         end
     end
     return n
@@ -560,13 +576,10 @@ local function checkLance(x, sources, previous)
             while root.parent ~= UIParent do root = assert(root.parent) end
             if root.x == x then
                 n = n + 1
-                assert(texture.atlas == "UI-HUD-ActionBar-Proc-Loop-Flipbook" and texture.blend == "ALPHAKEY")
-                local flip = assert(texture.flip)
-                assert(flip.rows == 6 and flip.columns == 5 and flip.frames == 30)
-                assert(flip.order == 1 and flip.duration == 1)
-                group = group or flip.parent
-                assert(group == flip.parent and group.parent == root and root.width > 36)
-                assert(group.playing and group.loop == "REPEAT")
+                assert(texture.blend == "ALPHAKEY")
+                local loop = checkLoop(texture)
+                group = group or loop
+                assert(group == loop and group.parent == root and root.width > 36 and group.playing)
             end
         end
     end
@@ -617,374 +630,146 @@ local function stop(alerts)
     assert(size == #mock.frames)
 end
 
--- Find the burst actually attached to a button. Never count the hidden
--- start atlas as a second copy of its looping border.
-local function buttonBurst(x, managed)
-    for _, texture in ipairs(mock.frames) do
-        if texture.atlas == startAtlas then
-            local root = texture.parent
-            while root.parent and root.parent ~= UIParent do root = root.parent end
-            if root.parent == UIParent and root.x == x and (texture.parent.kind == "AuraButton") == managed then
-                local flip = texture.flip
-                assert(flip.duration == 0.7 and not flip.parent.loop)
-                if managed or not ui then
-                    assert(flip.frames == 30 and flip.rows == 6 and flip.columns == 5)
-                    assert(texture.alpha == 0 and not flip.parent.scripts.OnFinished)
-                    local _, show, cover = flip.parent:GetAnimations()
-                    assert(show.target == texture and show.from == 1 and show.to == 1 and show.duration == 0.7)
-                    if managed then
-                        assert(cover.target.atlas == loopAtlas and cover.from == 0 and cover.to == 0)
-                        assert(cover.duration == 0.7 and cover.order == flip.order)
-                    end
-                else
-                    assert(texture.parent.template == "ActionButtonSpellAlertTemplate")
-                end
-                return flip.parent, root
-            end
+local function buttonContainer(x)
+    for _, container in ipairs(containers) do
+        local root = container:GetParent()
+        if root.strata == "MEDIUM" and root.x == x and root:IsVisible() then
+            assert(container.slots.proc and not container.slots.resume, "expected one slot per button source")
+            return container
         end
     end
-    error("Missing burst at " .. x)
+    error("Missing button container at " .. x)
 end
 
-local function burstReplay()
+local function reactiveLoopReplay()
     local alerts = start("WARRIOR", { 7887 })
-    local birth, root = buttonBurst(100, false)
-    assert(not birth.starts)
-    buttons[1].scale = 0.75
-    fire("UI_SCALE_CHANGED")
-    clock.advance(0)
-    assert(root.scale == 0.75 and not birth.starts)
     combat, restricted = true, true
     usable[7887] = true
     fire("SPELL_UPDATE_USABLE")
-    assert(birth.playing and birth.starts == 1)
-    fire("ACTIONBAR_PAGE_CHANGED")
+    assert(count(nil, 100) == 1)
     fire("SPELL_UPDATE_USABLE")
-    clock.advance(0.35)
-    assert(birth.starts == 1 and count() == 1)
-    birth:Finish()
-    if ui then
-        local template = birth.parent
-        assert(template.ProcLoop.playing)
-        template.scripts.OnHide(template) -- parent hidden by Alt+Z
-        assert(not template.ProcLoop.playing)
-        EventRegistry:TriggerEvent("UI.TopLevelParentShown")
-        clock.advance(0)
-        assert(template.ProcLoop.playing and birth.starts == 1 and template.ProcStartFlipbook.alpha == 0)
-    end
+    fire("SPELL_UPDATE_COOLDOWN")
+    clock.advance(0.25)
+    assert(count() == 1)
     usable[7887] = false
     fire("SPELL_UPDATE_USABLE")
-    if ui then assert(not birth.parent.ProcLoop.playing) end
     assert(count() == 0)
-    usable[7887] = true
-    fire("SPELL_UPDATE_USABLE")
-    assert(birth.starts == 2)
-    usable[7887] = false
-    fire("SPELL_UPDATE_USABLE")
-    assert(not birth.playing and count() == 0, "early end left a burst behind")
     combat, restricted = false, false
     alerts.Preview()
-    assert(birth.starts == 3)
+    assert(count() == 1)
     clock.advance(5)
-    assert(not birth.playing and count() == 0)
-    stop(alerts)
-
-    alerts = start("MAGE", { 5143 })
-    local managed = buttonBurst(100, true)
-    local public = buttonBurst(100, false)
-    combat, restricted = true, true
-    aura(400589, 0)
-    aura(400589, 0)
-    assert(not public.starts and count() == 1)
-    if ui then assert(managed.playing and managed.starts == 1, "refresh replayed the birth") end
-    local container = managed.parent.parent
-    native[5143] = true
-    fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
-    assert(container:IsVisible() and container.alpha == 0 and count() == 0)
-    native[5143] = false
-    fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5143)
-    assert(container:IsVisible() and container.alpha == 1 and count() == 1)
-    assert(not public.starts and (not ui or managed.starts == 1))
-    aura(400589, nil)
-    assert(not managed.playing and count() == 0)
-    native[5143] = true
-    fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
-    assert(not public.starts and count() == 0, "duplicate native burst")
-    native[5143] = false
-    fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5143)
-    publicSpells[400589] = true -- The client can confirm there is no matching aura.
-    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589)
-    assert(public.playing and public.starts == 1)
-    fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400589)
-    assert(not public.playing)
-    stop(alerts)
-end
-burstReplay()
-
-local function lateSignalReplay(readable, event, id)
-    local alerts = start("MAGE", { 5143, 5144 })
-    local public = buttonBurst(200, false)
-    local managed = buttonBurst(200, true)
-    combat, restricted = true, true
-    publicSpells[400589] = readable
-    aura(400589, 0)
-    clock.advance(0.8)
-    if ui then
-        assert(managed.starts == 1)
-        managed:Finish()
-    end
-    fire(event, id)
-    assert(not public.starts, "a late native event replayed the burst on a second spell rank")
-    assert(count(nil, 200) == 1 and (not ui or managed.starts == 1))
-    stop(alerts)
-end
-for _, readable in ipairs({ true, false }) do
-    lateSignalReplay(readable, "SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
-    lateSignalReplay(readable, "SPELL_ACTIVATION_OVERLAY_SHOW", 400589)
-end
-
--- The aura may already be queryable before Blizzard updates the slot.
--- Count the actually visible intro, including its container's alpha.
-local function overlappingIntroReplay(order, eventEndsFirst)
-    local alerts = start("MAGE", { 5143 })
-    local public, managed = buttonBurst(100, false), buttonBurst(100, true)
-    local container = managed.parent.parent
-    combat, restricted = true, true
-    publicSpells[400589] = true
-    if order == "before slot" then auras.player[400589] = 0 end
-    if order ~= "after slot" then fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589) end
-    aura(400589, 0)
-    if order == "after slot" then fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589) end
-    local shown = public.playing and public.parent:IsVisible() and 1 or 0
-    if managed.playing and container:IsVisible() and container.alpha ~= 0 then shown = shown + 1 end
-    assert(shown == 1 and count() == 1, "overlapping sources lost or doubled the visible intro")
-    clock.advance(0.8)
-    if public.playing then public:Finish() end
-    if managed.playing then managed:Finish() end
-    local function endEvent() fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400589) end
-    if eventEndsFirst then endEvent() else aura(400589, nil) end
-    assert(count() == 1 and not public.playing and not managed.playing, "handoff restarted the intro")
-    if eventEndsFirst then aura(400589, nil) else endEvent() end
     assert(count() == 0)
     stop(alerts)
 end
+reactiveLoopReplay()
 
--- End the public alert after its own intro but in the middle of a later
--- aura's intro. Waiting for both animations to finish would mask a replay.
-local function staggeredIntroReplay()
-    local alerts = start("MAGE", { 5143 })
-    local public, managed = buttonBurst(100, false), buttonBurst(100, true)
+-- A public overlay and a managed aura can describe the same highlight.
+-- Either one must keep the border visible alone, in either event order.
+local function overlappingSourcesReplay(eventFirst, eventEndsFirst)
+    local alerts = start("MAGE", { 5143, 5144 }, { spellAlerts = { overlays = false } })
     combat, restricted = true, true
-    publicSpells[400589] = true
-    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589)
-    assert(public.playing and public.starts == 1)
+    local function overlay(on)
+        fire(on and "SPELL_ACTIVATION_OVERLAY_SHOW" or "SPELL_ACTIVATION_OVERLAY_HIDE", 400589)
+    end
+    local function proc(on) aura(400589, on and 0 or nil) end
+    local first, second = eventFirst and overlay or proc, eventFirst and proc or overlay
+    first(true)
+    assert(count() == 2)
     clock.advance(0.5)
-    aura(400589, 0)
-    clock.advance(0.2)
-    public:Finish()
-    assert(public.parent.ProcLoop.playing)
-    clock.advance(0.1)
-    fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400589)
-    assert(count() == 1 and not public.playing and not managed.playing, "handoff exposed a second intro")
-    clock.advance(0.4)
-    aura(400589, 0)
-    assert(count() == 1 and not managed.starts)
-    aura(400589, nil)
+    second(true)
+    assert(count(nil, 100) == 1 and count(nil, 200) == 1, "overlapping sources doubled a border")
+    native[5143] = true
+    fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
+    assert(count() == 1 and count(nil, 200) == 1)
+    native[5143] = false
+    fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5143)
+    assert(count() == 2)
+    if eventEndsFirst then overlay(false) else proc(false) end
+    assert(count() == 2, "the remaining source lost its highlight")
+    if eventEndsFirst then proc(false) else overlay(false) end
     assert(count() == 0)
-    aura(400589, 0)
-    assert(managed.starts == 1 and managed.playing, "fresh aura failed to re-arm")
     stop(alerts)
 end
-
-local function restoreUIReplay(readable)
-    local alerts = start("MAGE", { 5143 })
-    local public, managed = buttonBurst(100, false), buttonBurst(100, true)
-    local container = managed.parent.parent
-    dofile(ui .. "/Blizzard_UIParent/UIParent.lua")
-    combat, restricted = true, true
-    publicSpells[400589] = readable
-    aura(400589, 0)
-    clock.advance(1)
-    managed:Finish()
-    for _ = 1, 2 do
-        UIParent:Hide()
-        assert(count() == 0)
-        clock.advance(0.25)
-        UIParent:Show()
-        -- OnShow requests a full rebuild before the next visible frame.
-        secure = true
-        for _, slot in pairs(container.slots) do
-            container.auraSlotManager:ResetFrameAssignmentForSlot(slot)
-        end
-        secure = false
-        container:UpdateAllAuras()
-        clock.advance(0)
-        assert(managed.starts == 1 and not public.starts and count() == 1, "Alt+Z replayed an existing intro")
-    end
-    aura(400589, nil)
-    assert(count() == 0)
-    if not readable then
-        aura(400589, 0)
-        assert(count() == 1 and managed.starts == 1, "unconfirmed reset replayed an intro")
-        aura(400589, nil)
-        combat, restricted = false, false
-        fire("ADDON_RESTRICTION_STATE_CHANGED")
-        clock.advance(0)
-    end
-    aura(400589, 0)
-    assert(managed.starts == 2 and count() == 1, "confirmed expiry did not re-arm the intro")
-    stop(alerts)
+for _, eventFirst in ipairs({ true, false }) do
+    overlappingSourcesReplay(eventFirst, true)
+    overlappingSourcesReplay(eventFirst, false)
 end
 
-local function activePageReplay()
-    local alerts = start("MAGE", { 5143 })
-    local managed = buttonBurst(100, true)
-    local container = managed.parent.parent
-    local slot = container.slots.proc
-    combat, restricted = true, true
+-- New main-bar copies must leave the existing side bar binding in place.
+local function duplicatePageReplay(locked)
+    local alerts = start("MAGE", { 133, 133, 5143 })
+    MultiBarBottomLeft.actionButtons[1] = table.remove(buttons)
+    actions[4], actions[5] = { "spell", 5143 }, { "macro", 5144, "spell" }
+    fire("ACTIONBAR_SLOT_CHANGED", 3)
+    clock.advance(0)
+    local allocated = #mock.frames
+    combat, restricted = locked, locked
     aura(400589, 0)
-    managed:Finish()
-    assert(slot:HasAssignedAura())
-    local function page(action)
-        buttons[1].action = action
+    local original = buttonContainer(300)
+    MultiBarBottomLeft.actionButtons[1].scale = 0.75
+    fire("UI_SCALE_CHANGED")
+    clock.advance(0)
+    assert(original:GetParent().scale == 0.75 and count(nil, 300) == 1)
+    local function page(first, second)
+        buttons[1].action, buttons[2].action = first, second
         fire("ACTIONBAR_PAGE_CHANGED")
         clock.advance(0)
+        assert(count(nil, 300) == 1 and buttonContainer(300) == original,
+            "a page change displaced the existing side bar glow")
     end
-    page(2)
-    assert(count() == 0)
-    local hidden = not container:IsVisible()
-    page(1)
-    if hidden then
-        -- The native OnShow requests a full rebuild, including a slot reset.
-        secure = true
-        container.auraSlotManager:ResetFrameAssignmentForSlot(slot)
-        secure = false
-        container:UpdateAllAuras()
+    page(4, 2)
+    local main = buttonContainer(100)
+    assert(count(nil, 100) == 1)
+    page(1, 2)
+    assert(count() == 1)
+    page(4, 2)
+    assert(buttonContainer(100) == main and #mock.frames == allocated)
+    page(4, 5)
+    if locked then
+        assert(#mock.frames == allocated and count() == 2 and count(nil, 100) == 1)
+        combat, restricted = false, false
+        fire("PLAYER_REGEN_ENABLED")
+        clock.advance(0)
     end
-    assert(count() == 1 and managed.starts == 1, "paging replayed an existing aura's intro")
-    page(2)
+    assert(count() == 3 and count(nil, 200) == 1 and buttonContainer(300) == original)
     aura(400589, nil)
-    page(1)
-    assert(count() == 0, "the proc expired while the spell was off the bar")
+    assert(count() == 0)
     aura(400589, 0)
-    assert(count() == 1 and managed.starts == 2)
+    assert(count() == 3)
     stop(alerts)
 end
+duplicatePageReplay(false)
+duplicatePageReplay(true)
 
-if ui then
-    staggeredIntroReplay()
-    restoreUIReplay(true)
-    restoreUIReplay(false)
-    for _, order in ipairs({ "before data", "before slot", "after slot" }) do
-        overlappingIntroReplay(order, true)
-        overlappingIntroReplay(order, false)
-    end
-    activePageReplay()
-end
-
-local function revealLanceAuras(alerts, unit)
-    for _, rule in ipairs(alerts.GetRules("MAGE")) do
-        if rule.targetGlow then
-            local source = unit == "player" and rule or rule.targetGlow
-            for _, id in ipairs(source.auras) do publicSpells[id] = true end
-        end
-    end
-end
-
-local function lanceBurstReplay()
-    local alerts = start("MAGE", { 1240047 })
-    local birth, root = buttonBurst(100, false)
-    for _, texture in ipairs(mock.frames) do
-        if texture.atlas == startAtlas and texture.parent.kind == "AuraButton" then
-            assert(texture.parent.parent.parent ~= root, "an Ice Lance aura slot has its own burst")
+local function lanceSourcesReplay(frozenFirst)
+    local alerts = start("MAGE", { 1240047 }, { spellAlerts = { overlays = false } })
+    for _, frame in ipairs(mock.frames) do
+        if frame.kind == "Frame" then
+            assert(not frame.events.UNIT_AURA and not frame.events.UNIT_FLAGS and not frame.events.UNIT_FACTION,
+                "button highlights should leave aura updates to Blizzard")
         end
     end
     combat, restricted = true, true
-    -- With no public signal each slot may paint its loop but neither can
-    -- claim to be the first source.
-    aura(400670, 1)
-    aura(122, 0, "target")
-    aura(400670, nil)
-    aura(122, nil, "target")
-    assert(not birth.starts)
-    -- All ranks of both sources must be readable to confirm a full reset.
-    revealLanceAuras(alerts, "player")
-    revealLanceAuras(alerts, "target")
-    fire("UNIT_AURA", "target")
-    aura(400670, 2)
-    assert(birth.starts == 1)
-    local shared = checkLance(100, 1)
-    clock.advance(0.2)
-    aura(122, 0, "target")
-    aura(400670, 1)
-    aura(400670, nil)
-    checkLance(100, 1, shared)
-    assert(birth.playing and birth.starts == 1)
-    birth:Finish()
-    clock.advance(1)
-    aura(400670, 1)
-    aura(122, nil, "target")
-    checkLance(100, 1, shared)
-    assert(birth.starts == 1)
-    aura(400670, nil)
-    checkLance(100, 0)
-    clock.advance(0.1)
-    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 122)
-    assert(birth.starts == 2)
-    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400670)
-    fire("SPELL_ACTIVATION_OVERLAY_HIDE", 122)
-    fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400670)
-    fire("SPELL_ACTIVATION_OVERLAY_SHOW", 122)
-    assert(birth.starts == 2, "source handoff replayed Ice Lance")
-    fire("PLAYER_TARGET_CHANGED")
-    clock.advance(0.1)
-    aura(122, 0, "target")
-    assert(birth.starts == 3)
-    aura(400670, 2)
-    auras.target = {}
-    fire("PLAYER_TARGET_CHANGED")
-    assert(birth.starts == 3 and birth.playing)
-    checkLance(100, 1, shared)
-    alerts.SetOption("buttons", false)
-    assert(not birth.playing and not shared.playing)
-    aura(400670, nil)
-    aura(400670, 1)
-    alerts.SetOption("buttons", true)
-    assert(birth.starts == 3, "enabling a bar replayed an existing trigger")
-    stop(alerts)
-end
-lanceBurstReplay()
-
-local function mixedLanceReplay(visibleID, visibleUnit, hiddenID, hiddenUnit)
-    local alerts = start("MAGE", { 1240047 })
-    local birth = buttonBurst(100, false)
-    combat, restricted = true, true
-    revealLanceAuras(alerts, visibleUnit)
-    aura(visibleID, 1, visibleUnit)
-    assert(birth.starts == 1)
+    local function fingers(on) aura(400670, on and 1 or nil) end
+    local function frozen(on) aura(122, on and 0 or nil, "target") end
+    local first, second = frozenFirst and frozen or fingers, frozenFirst and fingers or frozen
+    first(true)
     local ring = checkLance(100, 1)
-    clock.advance(1)
-    birth:Finish()
-    aura(hiddenID, 1, hiddenUnit)
-    checkLance(100, 2, ring)
-    aura(visibleID, nil, visibleUnit)
-    checkLance(100, 1, ring)
     clock.advance(0.25)
-    aura(visibleID, 1, visibleUnit)
-    assert(birth.starts == 1, "an unreadable source was treated as absent")
+    second(true)
     checkLance(100, 2, ring)
-    aura(hiddenID, nil, hiddenUnit)
-    aura(visibleID, nil, visibleUnit)
-    checkLance(100, 0)
+    first(false)
+    checkLance(100, 1, ring)
     combat, restricted = false, false
-    fire("ADDON_RESTRICTION_STATE_CHANGED")
-    clock.advance(0.1)
-    aura(visibleID, 1, visibleUnit)
-    assert(birth.starts == 2, "a confirmed end did not re-arm Ice Lance")
+    fire("ADDON_RESTRICTION_STATE_CHANGED", 0, 0)
+    clock.advance(0)
+    checkLance(100, 1, ring)
+    second(false)
+    checkLance(100, 0)
     stop(alerts)
 end
-mixedLanceReplay(122, "target", 400670, "player")
-mixedLanceReplay(400670, "player", 122, "target")
+lanceSourcesReplay(true)
+lanceSourcesReplay(false)
 
 -- The button's spell can stay the same when the game moves or hides the bar.
 local function layoutReplay(alerts, extra)
@@ -1118,6 +903,13 @@ local function temporaryGridReplay(extra)
     aura(400625, nil)
 end
 
+local function checkCenterOnlyCallbacks()
+    assert(callbacks["UI.TopLevelParentShown"], "center alerts need to resume when the UI returns")
+    for event in pairs(callbacks) do
+        assert(event == "UI.TopLevelParentShown", "disabled button highlights kept " .. event)
+    end
+end
+
 -- Changing a bar in Settings sends a registry callback, not a slot event.
 local function barSettingReplay()
     local alerts = start("MAGE", { 5143 })
@@ -1175,7 +967,7 @@ local function barSettingReplay()
     layoutReplay(alerts, extra)
     temporaryGridReplay(extra)
     alerts.SetOption("buttons", false)
-    assert(not next(callbacks), "bar callbacks should stop with button highlights")
+    checkCenterOnlyCallbacks()
     fire("ACTIONBAR_SHOWGRID")
     fire("ACTIONBAR_HIDEGRID")
     assert(#clock.pending == 0, "disabled highlights queued a grid refresh")
@@ -1190,7 +982,7 @@ local function traceReplay()
     actions[5] = { "macro", secret, "spell" }
     buttons[4].shown = false
     local size = #mock.frames
-    assert(not next(callbacks))
+    checkCenterOnlyCallbacks()
     combat, restricted = true, true
     SlashCmdList.LITEPLUSPROC("")
     local text = table.concat(log)
@@ -1199,7 +991,8 @@ local function traceReplay()
     assert(#log == 3, "expected the trace message and two distinct spell IDs")
     fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589)
     assert(#log == 5 and log[4]:find("400589") and log[5]:find("5144"))
-    assert(#mock.frames == size and not next(callbacks) and count() == 0)
+    checkCenterOnlyCallbacks()
+    assert(#mock.frames == size and count() == 0)
     SlashCmdList.LITEPLUSPROC("")
     fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400589)
     assert(#log == 6, "stopped tracing must stay silent")
@@ -1216,6 +1009,108 @@ local function centerContainer(id)
     error("No center alert for " .. id)
 end
 
+local function fullAuraUpdate(unit)
+    local info = { isFullUpdate = true }
+    fire("UNIT_AURA", unit, info)
+    for _, container in ipairs(containers) do
+        if container.unit == unit and container:IsVisible() then
+            ManagedAuraContainerPrivateMixin.ProcessUnitAuraUpdate(container, unit, info)
+            flushSlots(container)
+        end
+    end
+end
+
+local function rebuildReplay(readable, event)
+    local alerts = start("MAGE", { 5143 }, { spellAlerts = { textTimer = true } })
+    local button = buttonContainer(100)
+    local center = centerContainer(400589)
+    local fade = center.slots.proc.auraFrame.fade
+    combat, restricted = true, true
+    publicSpells[400589] = readable
+    aura(400589, 0)
+    clock.advance(1)
+    fade:Stop()
+    local allocated = #mock.frames
+    for pass = 1, 2 do
+        if event == "options" then
+            alerts.SetOption("buttons", false)
+            alerts.SetOption("overlays", false)
+            assert(count() == 0 and count(449486) == 0)
+            alerts.SetOption("overlays", true)
+            alerts.SetOption("buttons", true)
+            button:UpdateAllAuras()
+            center:UpdateAllAuras()
+        elseif event == "UNIT_AURA" then
+            fullAuraUpdate("player")
+        else
+            fire(event, "player")
+            button:UpdateAllAuras()
+            center:UpdateAllAuras()
+        end
+        assert(count() == 1 and count(449486) == 2, "a rebuild dropped the alert")
+        assert(fade.starts == 1, "a rebuild faded in an existing aura")
+        assert(#mock.frames == allocated, "recovery allocated new widgets")
+        local duration = checkMasks(449486, "VERTICAL", 2)
+        assert(duration == center.parent.fadeDuration and not duration:IsZero())
+    end
+    aura(400589, nil)
+    assert(count() == 0 and count(449486) == 0)
+    combat, restricted = false, false
+    fire("ADDON_RESTRICTION_STATE_CHANGED")
+    clock.advance(0)
+    aura(400589, 0)
+    assert(count() == 1 and fade.starts == 2, "a new aura did not recover its center fade")
+    stop(alerts)
+end
+if ui then
+    for _, readable in ipairs({ true, false }) do
+        for _, event in ipairs({ "UNIT_AURA", "UNIT_FLAGS", "UNIT_FACTION", "options" }) do
+            rebuildReplay(readable, event)
+        end
+    end
+end
+
+local function centerRestoreReplay(action)
+    local alerts = start("MAGE", { 5143 }, { spellAlerts = { buttons = false, textTimer = true } })
+    local center = centerContainer(400589)
+    local fade = center.slots.proc.auraFrame.fade
+    aura(400589, 0)
+    fade:Stop()
+    if action == "preview" then
+        alerts.Preview()
+        clock.advance(5)
+    elseif action == "native" then
+        fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589)
+        assert(count(449486) == 0)
+        fire("SPELL_ACTIVATION_OVERLAY_HIDE", 400589)
+    else
+        EventRegistry:TriggerEvent("UI.TopLevelParentShown")
+        clock.advance(0)
+    end
+    center:UpdateAllAuras()
+    assert(fade.starts == 1 and count(449486) == 2, action .. " replayed the center fade")
+    local slot = center.slots.resume.auraFrame
+    assert(slot.durationTextBinding.text:IsVisible() and slot.durationBar.element.duration == center.parent.fadeDuration)
+    aura(400589, nil)
+    aura(400589, 0)
+    assert(fade.starts == 2, "a confirmed end must restore the next fade")
+    stop(alerts)
+end
+if ui then
+    centerRestoreReplay("preview")
+    centerRestoreReplay("native")
+    centerRestoreReplay("Alt+Z")
+    local alerts = start("MAGE", { 5143 }, { spellAlerts = { buttons = false, overlays = false } })
+    aura(400589, 0)
+    alerts.SetOption("buttons", true)
+    alerts.SetOption("overlays", true)
+    sync()
+    local center = centerContainer(400589)
+    assert(count() == 1 and count(449486) == 2)
+    assert(not center.slots.proc.auraFrame.fade.starts, "first enable faded in an existing aura")
+    stop(alerts)
+end
+
 local function countdownReplay()
     for _, previous in ipairs({ true, false }) do
         local saved = { spellAlerts = { timer = previous } }
@@ -1230,7 +1125,13 @@ local function countdownReplay()
     local slot = centerContainer(400589).slots.proc.auraFrame
     local bar = slot.durationBar.element
     assert(bar.duration == slot:GetAuraDuration(), "center fade needs the live aura clock")
+    local resumed = centerContainer(400589).slots.resume.auraFrame
     local label = ui and slot.durationTextBinding.text or slot.timer
+    local resumeLabel = ui and resumed.durationTextBinding.text or resumed.timer
+    local function hasTimer()
+        assert(not (label:IsVisible() and resumeLabel:IsVisible()), "duplicate countdown labels")
+        return label:IsVisible() or resumeLabel:IsVisible()
+    end
     aura(400589, 0)
     local allocated
     for _, visual in ipairs({ false, true }) do
@@ -1238,8 +1139,11 @@ local function countdownReplay()
             alerts.SetOption("visualTimer", visual)
             alerts.SetOption("textTimer", numeric)
             assert(slot.durationBar.element == bar and ((slot.durationText or slot.timer) ~= nil) == numeric)
-            if ui then assert(slot.durationTextBinding.enabled == numeric) end
-            assert(label:IsVisible() == numeric and count() == 1)
+            if ui then
+                local active = slot:IsVisible() and slot or resumed
+                assert(active.durationTextBinding.enabled == numeric)
+            end
+            assert(hasTimer() == numeric and count() == 1)
             checkMasks(449486, "VERTICAL", visual and 2 or 0, not visual and 2 or nil)
             alerts.Preview()
             local duration = checkMasks(449489, "VERTICAL", visual and 2 or 0, not visual and 2 or nil)
@@ -1250,7 +1154,7 @@ local function countdownReplay()
             allocated = allocated or #mock.frames
             assert(#mock.frames == allocated, "preview allocated extra widgets")
             clock.advance(5)
-            assert(not demoBinding.enabled and not demoBinding.text:IsVisible() and label:IsVisible() == numeric)
+            assert(not demoBinding.enabled and not demoBinding.text:IsVisible() and hasTimer() == numeric)
         end
     end
     alerts.Preview()
@@ -1273,13 +1177,15 @@ local function countdownReplay()
     aura(400625, 3)
     local fireSlot = centerContainer(400625).slots.proc.auraFrame
     local stacks = ui and fireSlot.applicationCount.element or fireSlot.stackCount
-    assert(stacks:IsVisible() and not label:IsVisible())
+    assert(stacks:IsVisible() and not hasTimer())
     if ui then assert(stacks:GetText() == "3") end
     alerts.SetOption("visualTimer", true)
-    assert(slot.durationBar.element == bar and not bar.duration:IsZero())
+    assert(slot.durationBar.element == bar and bar.duration:IsZero())
+    assert(not resumed.durationBar.element.duration:IsZero() and resumed:IsVisible())
+    assert(checkMasks(449486, "VERTICAL", 2) == resumed.durationBar.element.duration)
     aura(1300140, 0)
     checkMasks(450923, "HORIZONTAL", 1)
-    assert(stacks:IsVisible() and not label:IsVisible())
+    assert(stacks:IsVisible() and not hasTimer())
     stop(alerts)
 
     alerts = start("WARRIOR", { 7887 })
@@ -1302,6 +1208,39 @@ local function directArt(art)
     error("Missing direct artwork " .. art)
 end
 
+local function tickExpiry(elapsed)
+    local calls = 0
+    for _, frame in ipairs(mock.frames) do
+        if frame.kind == "Frame" and (frame.parent == UIParent or frame.fadeDuration)
+            and frame.scripts.OnUpdate and frame:IsVisible() then
+            frame.scripts.OnUpdate(frame, elapsed)
+            calls = calls + 1
+        end
+    end
+    return calls
+end
+
+local function idleReplay()
+    local alerts = start("MAGE", { 5143 })
+    local before, calls = alphaWrites, 0
+    for i = 1, 60 do calls = calls + tickExpiry(1 / 60) end
+    assert(calls == 60 and alphaWrites == before,
+        ("idle mage ran %d callbacks and wrote alpha %d times"):format(calls, alphaWrites - before))
+    combat, restricted = true, true
+    aura(400589, 0)
+    local live = centerContainer(400589).parent
+    live.fadeDuration.remaining = secret
+    tickExpiry(0.05)
+    assert(live.alpha == secret)
+    aura(400589, nil)
+    tickExpiry(0.05)
+    assert(live.alpha == 1)
+    alerts.SetOption("overlays", false)
+    assert(tickExpiry(0.05) == 0, "hidden overlays kept the fade clock running")
+    stop(alerts)
+end
+idleReplay()
+
 local function fadeReplay()
     local alerts = start("MAGE", { 5143 }, { spellAlerts = { visualTimer = false, textTimer = false } })
     local container = centerContainer(400589)
@@ -1315,7 +1254,7 @@ local function fadeReplay()
     aura(400589, 0)
     local function remaining(seconds, expected)
         live.fadeDuration.remaining = seconds
-        live.scripts.OnUpdate(live, 0.05)
+        tickExpiry(0.05)
         assert(live.alpha == expected, "incorrect expiry alpha")
     end
     remaining(1, 1)
@@ -1386,7 +1325,7 @@ local function glowHandoffReplay()
     combat, restricted = true, true
     aura(400589, 0)
     duration.remaining = 2
-    live.scripts.OnUpdate(live, 0.05)
+    tickExpiry(0.05)
     local starts = art.fade.starts
     fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5143)
     assert(art:IsVisible() and live.alpha == 1 and not duration:IsZero(), "glow dropped the live art and clock")
@@ -1397,7 +1336,7 @@ local function glowHandoffReplay()
     assert(direct.alpha == 0.38, "event art covered the live alert")
     assert(container.slots.proc.auraFrame == art and (not ui or art.fade.starts == 1))
     duration.remaining = 0.02
-    live.scripts.OnUpdate(live, 0.05)
+    tickExpiry(0.05)
     assert(math.abs(live.alpha - 0.2) < 0.0001, "a late glow disabled the expiry fade")
     fire("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE", 5143)
     assert(art:IsVisible() and art.fade.starts == starts and live.fadeDuration == duration)
@@ -1415,7 +1354,7 @@ local function expiryHandoffReplay(visual, glowFirst, fps)
     local direct = directArt(449486)
     direct.scripts.OnUpdate(direct, 0.2)
     local function tick(elapsed)
-        live.scripts.OnUpdate(live, elapsed)
+        tickExpiry(elapsed)
         if direct.scripts.OnUpdate then direct.scripts.OnUpdate(direct, elapsed) end
         if not direct:IsVisible() then return 0 end
         local alpha, frame = 1, direct
@@ -1448,27 +1387,23 @@ end
 
 local function stackPulseReplay(token, spell, buff, threshold, art, orientation, arcs)
     local alerts = start(token, { spell })
-    local birth = buttonBurst(100, false)
     combat, restricted = true, true
-    publicSpells[buff] = true
     aura(buff, threshold - 1)
-    assert(not birth.starts)
+    assert(count() == 0)
     local _, _, group = checkMasks(art, orientation, arcs)
     local starts = group.starts
     clock.advance(0.5)
     aura(buff, threshold)
     aura(buff, threshold)
-    assert(birth.playing and birth.starts == 1)
     local _, _, bright = checkMasks(art, orientation, arcs * 2)
     assert(bright == group and group.starts == starts and count() == 1)
     aura(buff, threshold - 1)
-    assert(not birth.playing)
     local _, _, dim = checkMasks(art, orientation, arcs)
     assert(dim == group and group.starts == starts and count() == 0)
     aura(buff, threshold)
-    assert(birth.starts == 2)
+    assert(count() == 1)
     aura(buff, nil)
-    assert(not birth.playing and not group.playing and count(art) == 0)
+    assert(count() == 0 and not group.playing and count(art) == 0)
     stop(alerts)
 end
 stackPulseReplay("MAGE", 11366, 400625, 3, 449490, "VERTICAL", 2)
@@ -1762,6 +1697,8 @@ assert(count(450921) == 2 and count() == 2)
 native[5144] = true
 fire("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW", 5144)
 assert(count(nil, 200) == 0 and count(nil, 400) == 1)
+local liveSlot = missile.slots.proc.enabled and slot or missile.slots.resume.auraFrame
+timer = ui and liveSlot.durationTextBinding.text or liveSlot.timer
 assert(timer:IsVisible(), "native glow hid the Missile Barrage timer")
 checkMasks(449486, "VERTICAL", 2, 2)
 fire("SPELL_ACTIVATION_OVERLAY_SHOW", 400589, 449486)
@@ -1942,6 +1879,7 @@ for _, case in ipairs({
     alerts.SetOption("buttons", false)
     assert(count() == 0)
     alerts.SetOption("buttons", true)
+    clock.advance(0)
     assert(count() == 1)
     aura(buff, nil)
     assert(count() == 0)

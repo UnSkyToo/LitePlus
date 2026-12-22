@@ -59,7 +59,7 @@ Played time checks cover the first request, invalid replies, time spent with the
 
 The same replay loads a quest level while the pointer stays over a map pin. It checks that pins and zone previews use native tooltip lines while measurements are restricted. Once measurements are readable again, aligned rows return and the scrollable list can reopen with one click or on the next refresh. Check the click hint on both short and long lists, including while a previously hidden list recovers. Closing the panel must stop the playtime ticker and leave the round button available.
 
-Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
+Other checks cover inventory snapshots and gold, auction scans and price ordering, Gear Finder recommendations and native search, and gear comparisons and tooltip layout. The auction replay checks seller filtering separately from tooltip prices. With a nonzero suffix, a matching plain name and price must still show **Auction estimate** until the base and variant names are known. The same tooltip must refresh in either loading order, even when the ID minimum stays unchanged. Gear Finder uses synthetic weights to exercise hand placement, bag pairings, localized variants and late item loads. The tooltip check uses the bundled weights and sets.
 
 The auction workflow replay loads the participating modules in TOC order. It adds a recipe through the profession button, prices the combined deficit, switches to buying the output, edits a reserve from Bag Valuation and searches in Buy. It also checks grouped item buyouts, mixed sellers, incomplete search rows, partial, failed and cancelled scans, late pages, purchase invalidation, market changes, combat and disabling several pages in sequence.
 
@@ -148,13 +148,15 @@ Keep scenario data and checks such as whole-copper prices and bank retry limits 
 
 ## Combat alerts
 
-The replay runs the native spell alert template's completion callback with the pinned UI and exercises the flipbook fallback without it. It checks early cancellation, bar scale, paging, restoring the UI, native takeover, stack thresholds and both orders of Ice Lance triggers. A restricted aura must not be queried to play a flash.
+The replay checks that every visible LitePlus highlight uses the same looping 30-frame atlas at one cycle per second. It exercises both arrival and end orders for a public event and a managed aura. Each spell rank should have one border while either source is active. Blizzard can take over one rank independently.
 
-The pinned replay runs Blizzard's one-shot container update, dirty phases, slot assignment and aura button methods with simulated data. The tests check the visible animation when a public event arrives before the aura data, before the slot update or afterward. Both end orders must leave the remaining source visible. Returning to an action page must preserve an existing glow, and a proc that ended on another page must stay gone.
+The duplicate page replay keeps Arcane Missiles on a side bar and adds another copy and a spell macro on the main bar. Existing buttons must keep their own highlights. If the main page needs more controls than are ready in combat, the missing copy should appear when restrictions lift.
 
-The delayed handoff case starts Missile Barrage half a second after the public event. When the event ends at 0.8 seconds, only the loop should remain. The Alt+Z replay resets the native slots twice with the same aura, checks both readable and restricted states, then verifies a new intro after confirmed expiry.
+The Ice Lance cases check both trigger orders, target changes and a shared animation group through overlapping effects. With only button highlights enabled, the managed containers handle aura updates directly.
 
-The Ice Lance cases cover both sources being readable, neither being readable and each mixed combination. The fade replay checks the backdrop's effective opacity at 24, 40, 60 and 144 FPS with the visual countdown on and off. It must never brighten during removal.
+The pinned replay runs Blizzard's container update, dirty phases, slot assignment and aura button methods with simulated data. It exercises a full `UNIT_AURA` update, `UNIT_FLAGS`, `UNIT_FACTION`, Alt+Z and toggling alerts. A continuing center effect must keep its countdown without repeating its fade-in. The next trigger should fade in normally. The center-only cases also cover returning from preview and native overlays.
+
+The fade replay checks the backdrop's effective opacity at 24, 40, 60 and 144 FPS with the visual countdown on and off. It must never brighten during removal. With all six mage timers publicly empty, 60 simulated frames should run 60 shared callbacks and make no alpha writes.
 
 The replay checks the alpha gradients in both mask files and the pulse of every visible layer. Heating Up and Maelstrom Weapon must keep the dim and bright layers in sync across stack changes. For Missile Barrage, the aura and button glow start half a second apart in either order. The pulse must keep running through a retrigger during fade-out.
 
@@ -171,14 +173,15 @@ lua tests/check-spell-activation.lua enUS "../wow-ui-source/Interface/AddOns"
 
 For a short mage check in Forever, disable other spell alert addons for the test, enable `/console scriptErrors 1`, then `/reload`.
 
-Watch for a single 0.7-second flash at the start of the preview and a moving border afterward. Check the flash stays centered on differently scaled bars. On Ice Lance, try both trigger orders and a target swap. The second source should not restart the flash. Once both conditions have ended, a new trigger can flash again. The border alone is expected when the client restricts the necessary aura data.
+Check that preview and live highlights start directly with a moving border. On differently scaled bars the border should stay centered. When Blizzard highlights a spell rank, check for a single visible effect on that rank.
 
 1. Place a learned spell such as Arcane Missiles on two bars. Run `/lpproc test` out of combat with each combination of **Visual countdown** and **Numeric countdown**. Over five seconds the bright area should shrink toward the center, leaving faint ends. The artwork should pulse gently in size while the digits stay still. Turn both off and confirm that the full effect stays bright. Toggle **Show spell alerts** during both a buttons-only preview and a full preview. Each should stop immediately. Start another preview and check that it runs for five seconds. Toggle the extra bar in Blizzard Settings during the preview. Only visible buttons should have borders.
 2. Check that Missile Barrage keeps its countdown if the game highlights Arcane Missiles. Let the aura expire and then try consuming it early. Neither should flash the full arcs again. Heating Up should show stacks even with digits off and light Pyroblast only at three stacks. Check vertical dimming on the side arcs and horizontal dimming above the character. Check refresh, a spell macro, bar paging and returning from combat.
 3. On a frost mage, spend one of two Fingers of Frost charges. Only the left arc should remain. Freeze the target, spend the last charge, then switch to an unfrozen target. Repeat with the freeze ending first. Ice Lance should have one moving border until both effects are gone. Check for a jump in animation, doubled brightness, clipped edges or a lingering glow. The replay checks the shared animation group and the visible sources. The client renders the actual pixels.
 4. Toggle reputation tracking on the default layout and check the vertical position of the bottom bar's highlights. Hide the UI with Alt+Z, change action pages, restore the UI and preview again. Drag a spell onto a combat-only bar with the spellbook open. Close the book out of combat and check for stray highlights.
 5. With a combat-only bar, switch pages while dragging a spell, then release it. Resize the window while in Quick Keybind mode and exit. Open and close the professions overview. In each case the highlight should follow the temporary bar and disappear with it.
-6. With only center alerts enabled, use `/lpproc` to check visible spell IDs and native events. Duplicate placements of one spell ID should produce one line. Stop tracing and verify that messages stop. Watch for blocked clicks, taint or secret-value errors. The preview only checks drawing and button matching.
+6. Put Arcane Missiles on a side bar and on page two of the main bar. Trigger Missile Barrage on page one. Switch between pages while it lasts. The side bar should stay lit, and the main bar copy should light up only on page two. Check that both clear together.
+7. With only center alerts enabled, use `/lpproc` to check visible spell IDs and native events. Duplicate placements of one spell ID should produce one line. Stop tracing and verify that messages stop. Watch for blocked clicks, taint or secret-value errors. The preview only checks drawing and button matching.
 
 ## Backpack and bank
 

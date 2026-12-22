@@ -1364,6 +1364,55 @@ do
     snapshot = ns.AuctionPrices.GetGearSnapshot()
     assert(snapshot.partial and #snapshot.rows == 0, "unproven variant minima must not be recommended")
 
+    -- A matching plain quote cannot confirm a known suffix while the key
+    -- and sample link both still show the unsuffixed name.
+    local pendingKey = key(id, 5, 81784)
+    local function refreshBrowseTip(label, amount)
+        assert(GameTooltip.pending, "the hovered listing did not request a refresh")
+        GameTooltip.pending = nil
+        rows = {}
+        afterItem(GameTooltip, tooltipData)
+        local index = findRow(label)
+        assert(index and rows[index][2] == amount, "unexpected quote after a name loaded")
+        assert(not (findRow("Auction") and findRow("Auction estimate")))
+    end
+    names[pendingKey.itemSuffix] = base
+    replicate = { auction(id, base, 1, 550), auction(id, eagle, 1, 1200) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    names[id] = nil
+    browse = { { itemKey = key(id, 5), minPrice = 550, totalQuantity = 1 },
+        { itemKey = pendingKey, minPrice = 1200, totalQuantity = 1 } }
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(browseTip(5, pendingKey.itemSuffix, plain, "Auction estimate") == "550c" and not findRow("Auction"),
+        "a cold base name must not let a suffix use the historical plain quote as exact")
+    GameTooltip.pending = nil
+    fire("ITEM_DATA_LOAD_RESULT", id, false)
+    fire("ITEM_DATA_LOAD_RESULT", id + 1, true)
+    assert(not GameTooltip.pending, "a failed or unrelated load refreshed the browse tooltip")
+    names[id] = base
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    refreshBrowseTip("Auction estimate", "550c")
+    names[pendingKey.itemSuffix] = eagle
+    fire("ITEM_KEY_ITEM_INFO_RECEIVED", id)
+    refreshBrowseTip("Auction", "1200c")
+    assert(browseTip(5, 0, plain) == "550c", "a confirmed plain quote should stay exact")
+
+    -- The suffix may arrive first. Wait for the base before confirming
+    -- that it really is a different name, even with a matching saved price.
+    names[id] = nil
+    fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED")
+    assert(browseTip(5, pendingKey.itemSuffix, plain, "Auction estimate") == "550c")
+    GameTooltip.pending = nil
+    names[id] = base
+    fire("ITEM_DATA_LOAD_RESULT", id, true)
+    refreshBrowseTip("Auction", "1200c")
+
+    names[pendingKey.itemSuffix] = base
+    assert(browseTip(5, pendingKey.itemSuffix, bonus) == "800c", "a complete sample link still resolves its variant")
+    assert(browseTip(5, pendingKey.itemSuffix, plain, "Auction estimate") == "550c" and not findRow("Auction"),
+        "a pending suffix must not borrow the plain quote's certainty")
+    names[pendingKey.itemSuffix] = eagle
+
     -- A name can be available before extended item info, or only on a complete listing.
     local robe, falcon = "item:6538::::::::::::1:12735", "item:6538::::::::::::1:12724"
     names[6538], names[robe] = "Robe", "Robe of Healing"

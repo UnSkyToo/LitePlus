@@ -14,27 +14,21 @@ local function play(group, aura, parent)
     end
 end
 
-local function flipbook(group, texture, seconds)
+local function glow(parent, aura, shared)
+    local texture = parent:CreateTexture(nil, "OVERLAY")
+    texture:SetAllPoints()
+    texture:SetAtlas("UI-HUD-ActionBar-Proc-Loop-Flipbook")
+    -- Ice Lance's player and target layers paint the same texels in phase.
+    if shared then texture:SetBlendMode("ALPHAKEY") end
+    local group = shared or texture:CreateAnimationGroup()
     local flip = group:CreateAnimation("FlipBook")
     flip:SetTarget(texture)
     flip:SetOrder(1)
     flip:SetFlipBookRows(6)
     flip:SetFlipBookColumns(5)
     flip:SetFlipBookFrames(30)
-    flip:SetDuration(seconds)
-end
-
-local function glow(parent, aura, shared)
-    local texture = parent:CreateTexture(nil, "OVERLAY")
-    texture:SetAllPoints()
-    texture:SetAtlas("UI-HUD-ActionBar-Proc-Loop-Flipbook")
-    -- Keep the player's and target's frames in lockstep. With binary alpha,
-    -- painting the same texel twice cannot brighten a partially transparent edge.
-    if shared then texture:SetBlendMode("ALPHAKEY") end
-    local group = shared or texture:CreateAnimationGroup()
-    flipbook(group, texture, 1)
+    flip:SetDuration(1)
     if not shared then play(group, aura, parent) end
-    return texture
 end
 
 local function alphaAnimation(group, target, from, to, duration, order)
@@ -47,93 +41,18 @@ local function alphaAnimation(group, target, from, to, duration, order)
     return alpha
 end
 
--- A managed aura cannot depend on a Lua OnFinished callback. Its one-shot
--- temporarily covers the running loop, then both textures regain base alpha.
-local function burst(parent, loop)
-    local texture = parent:CreateTexture(nil, "OVERLAY")
-    texture:SetAtlas("UI-HUD-ActionBar-Proc-Start-Flipbook")
-    texture:SetSize(150, 150)
-    texture:SetPoint("CENTER", parent, "CENTER", 0, 0)
-    texture:SetAlpha(0)
-    local group = parent:CreateAnimationGroup()
-    flipbook(group, texture, 0.7)
-    alphaAnimation(group, texture, 1, 1, 0.7, 1)
-    if loop then alphaAnimation(group, loop, 0, 0, 0.7, 1) end
-    return group
-end
-
-local alertTemplate = "ActionButtonSpellAlertTemplate"
-local function prepareButton(view)
-    local gated = view.rule.targetGlow or view.rule.stacks
-    if ActionButtonSpellAlertMixin and C_XMLUtil and C_XMLUtil.GetTemplateInfo
-        and C_XMLUtil.GetTemplateInfo(alertTemplate) then
-        -- Own the frame, never Blizzard's actionButton.SpellActivationAlert.
-        local alert = CreateFrame("Frame", nil, view.root, alertTemplate)
-        alert:SetAllPoints()
-        alert:EnableMouse(false)
-        alert:HookScript("OnHide", function(self)
-            self.ProcStartAnim:Stop()
-            self.ProcLoop:Stop()
-            -- A parent hide (Alt+Z) must also clear the template's shown flag.
-            if self:IsShown() then self:Hide() end
-        end)
-        view.alert = alert
-        if not gated then return end
-        -- Ice Lance and stack thresholds keep their independently gated loop.
-        alert.ProcLoopFlipbook:Hide()
-        alert.ProcStartAnim:SetScript("OnFinished", function() alert:Hide() end)
-    end
-    local loop = glow(view.direct, nil, view.shared)
-    if not view.alert then view.start = burst(view.root, not gated and loop or nil) end
-end
-
--- A slot can be assigned an existing aura after a UI rebuild. Select a
--- loop-only slot before that happens, without querying the protected button.
-function alerts.SetLoopOnly(rule, enabled)
-    if rule.loopOnly == nil or rule.loopOnly == enabled then return end
-    rule.loopOnly = enabled
-    for _, view in ipairs(rule.buttons) do
-        local container = view.container
-        container:SetAuraSlotEnabled(enabled and "proc" or "resume", false)
-        container:SetAuraSlotEnabled(enabled and "resume" or "proc", true)
-    end
-end
-
-function alerts.ShowButton(view, enabled, direct, first)
-    local alert = view.alert
-    local visible = enabled and view.spellID
-    local native = visible and view.rule.glows[view.spellID]
-    local managed = view.container and not view.shared and not view.rule.stacks
-    if managed then
-        -- Hiding a placed container rebuilds its slot and replays the intro
-        -- on return. Keep it subscribed but transparent across page changes.
-        view.container:SetAlpha(visible and not native and not direct and 1 or 0)
-    end
-    if not visible or native or (not direct and not view.container) then
-        if alert then alert:Hide() else view.start:Stop() end
+function alerts.ShowButton(view, enabled, direct)
+    local visible = enabled and view.spellID and not view.rule.glows[view.spellID]
+    if not visible or (not direct and not view.container) then
         view.direct:Hide()
-        view.root:SetShown(not not (managed and enabled and view.width))
+        view.root:Hide()
         return
     end
-    if view.container and view.rule.stacks then view.container:SetShown(not direct) end
+    -- Let the container keep tracking its aura behind a public overlay.
+    -- Ice Lance already combines its layers on a single animation group.
+    if view.container and not view.shared then view.container:SetAlpha(direct and 0 or 1) end
     view.direct:SetShown(not not direct)
     view.root:Show()
-    local active = direct or view.rule.publicAura
-    if not alert then
-        if first then view.start:Play() elseif not active then view.start:Stop() end
-    elseif first then
-        alert.ProcLoop:Stop()
-        alert.ProcStartAnim:Stop()
-        alert.ProcStartFlipbook:SetAlpha(1)
-        alert:Show()
-        alert.ProcStartAnim:Play()
-    elseif not active then
-        alert:Hide()
-    elseif not alert:IsShown() and not view.rule.targetGlow and not view.rule.stacks then
-        alert.ProcStartFlipbook:SetAlpha(0)
-        alert:Show()
-        alert.ProcLoop:Play()
-    end
 end
 
 -- Only public, untimed center alerts use this transition. Keep the current
@@ -208,54 +127,90 @@ local function setBarDuration(bar, duration)
     bar:SetTimerDuration(duration, Enum.StatusBarInterpolation.Immediate, Enum.StatusBarTimerDirection.RemainingTime)
 end
 
--- The native container needs its own one-shot OnUpdate for dirty phases.
--- Apply the duration curve only to the artwork and text it controls.
-local expiryCurve
-local fadeStep = 1 / 40
-local function updateExpiry(live, elapsed)
-    local time = live.fadeElapsed + elapsed
-    if time < fadeStep then
-        live.fadeElapsed = time
-        return
+-- Share one clock across visible center alerts. The native containers need
+-- their own one-shot OnUpdate for dirty phases.
+local expiryDriver, expiryCurve
+local fading = {}
+local fadeStep, elapsedTime = 1 / 40, 0
+local function updateExpiry(_, elapsed)
+    elapsedTime = elapsedTime + elapsed
+    if elapsedTime < fadeStep then return end
+    elapsedTime = elapsedTime % fadeStep
+    for live in pairs(fading) do
+        local duration = live.fadeDuration
+        local zero = duration:IsZero()
+        -- Only a public zero can skip the curve. Always pass secret values
+        -- through to the widget, including an opaque zero test.
+        if issecretvalue(zero) or not zero then
+            live.idle = false
+            live:SetAlphaFromBoolean(zero, 1, duration:EvaluateRemainingDuration(expiryCurve))
+        elseif not live.idle then
+            live.idle = true
+            live:SetAlpha(1)
+        end
     end
-    live.fadeElapsed = time % fadeStep
-    -- Both results can be secret. Pass them straight to the alpha setter.
-    local duration = live.fadeDuration
-    live:SetAlphaFromBoolean(duration:IsZero(), 1, duration:EvaluateRemainingDuration(expiryCurve))
+end
+
+local function trackExpiry(view)
+    local live = view.live
+    local active = view.liveShown and live.fadeDuration and true or nil
+    if fading[live] == active then return end
+    fading[live] = active
+    expiryDriver:SetShown(next(fading) ~= nil)
 end
 
 -- The countdown mask and the final fade share one bar. The aura button
 -- updates the same duration object even when a proc is refreshed.
-local function bindClock(view, enabled)
-    local visual, live = view.visual, view.live
+local function bindClock(visual, enabled)
     if visual.bound == enabled then return end
     visual.bound = enabled
     if not enabled then
-        live:SetScript("OnUpdate", nil)
-        live.fadeDuration = nil
-        live:SetAlpha(1)
+        visual.clock = nil
         visual.aura:ClearDurationBar()
         setBarDuration(visual.bar, nil)
         return
     end
     visual.aura:SetDurationBar(visual.bar, { direction = Enum.StatusBarTimerDirection.RemainingTime })
     local duration = visual.bar.GetTimerDuration and visual.bar:GetTimerDuration()
-    if not issecretvalue(duration) and duration and C_CurveUtil and live.SetAlphaFromBoolean then
-        if not expiryCurve then
-            expiryCurve = C_CurveUtil.CreateCurve()
-            expiryCurve:SetType(Enum.LuaCurveType.Linear)
-            expiryCurve:AddPoint(0, 0)
-            expiryCurve:AddPoint(fadeOut, 1)
-        end
-        live.fadeDuration, live.fadeElapsed = duration, 0
-        live:SetScript("OnUpdate", updateExpiry)
+    if issecretvalue(duration) or not duration or not C_CurveUtil then return end
+    visual.clock = duration
+    if not expiryDriver then
+        expiryCurve = C_CurveUtil.CreateCurve()
+        expiryCurve:SetType(Enum.LuaCurveType.Linear)
+        expiryCurve:AddPoint(0, 0)
+        expiryCurve:AddPoint(fadeOut, 1)
+        expiryDriver = CreateFrame("Frame", nil, UIParent)
+        expiryDriver:Hide()
+        expiryDriver:SetScript("OnUpdate", updateExpiry)
     end
+end
+
+local function selectClock(view)
+    local live = view.live
+    local visual = (view.resuming and view.resume or view).visual
+    local duration = visual and visual.clock
+    if duration and live.SetAlphaFromBoolean then
+        if not live.fadeDuration then live.idle = true end
+        live.fadeDuration = duration
+    else
+        live.fadeDuration = nil
+        live:SetAlpha(1)
+    end
+    trackExpiry(view)
+end
+
+function alerts.ResumeCenter(view, resume)
+    if not view or not view.resume or view.resuming == resume then return end
+    view.resuming = resume
+    view.container:SetAuraSlotEnabled(resume and "proc" or "resume", false)
+    view.container:SetAuraSlotEnabled(resume and "resume" or "proc", true)
+    selectClock(view)
 end
 
 function alerts.SetCountdown(view, visualTimer, textTimer, release)
     local visual = view.visual
     if visual and visual.aura then
-        bindClock(view, not release)
+        bindClock(visual, not release)
     elseif visual and view.duration and visualTimer then
         setBarDuration(visual.bar, view.duration)
     end
@@ -278,6 +233,10 @@ function alerts.SetCountdown(view, visualTimer, textTimer, release)
         if textTimer then view.binding:SetDuration(view.duration) end
         view.binding:SetEnabled(textTimer)
         view.timer:SetShown(textTimer)
+    end
+    if view.resume then
+        alerts.SetCountdown(view.resume, visualTimer, textTimer, release)
+        selectClock(view)
     end
     if view.sample and view.sample.root:IsShown() then
         alerts.SetCountdown(view.sample, visualTimer, textTimer)
@@ -444,31 +403,31 @@ local function attachAura(view, rule)
         sortMethod = AuraContainerSortMethod.ExpirationOnly,
         sortDirection = AuraContainerSortDirection.Reverse,
     }
-    local ordinary = view.button and not view.rule.stacks and not view.rule.targetGlow
-    local function initialize(aura, withIntro)
+    local function initialize(aura, slot)
         aura:EnableMouse(false)
         aura:SetAllPoints(view.live)
         if view.button then
-            local loop = glow(rule.stacks and applicationBar(aura, rule.stacks) or aura, aura, view.shared)
-            if withIntro then aura:AddAuraShownAnimation(burst(aura, loop)) end
+            glow(rule.stacks and applicationBar(aura, rule.stacks) or aura, aura, view.shared)
         else
-            -- A button glow can arrive mid-aura. Keep the original art,
-            -- text and clock on the same slot for the whole effect.
-            local fade = aura:CreateAnimationGroup()
-            alphaAnimation(fade, aura, 0, 1, fadeIn, 1)
-            aura:AddAuraShownAnimation(fade)
-            auraArt(aura, view)
-            auraText(view, aura)
+            -- Each slot keeps its art, text and clock together.
+            if slot == view then
+                local fade = aura:CreateAnimationGroup()
+                alphaAnimation(fade, aura, 0, 1, fadeIn, 1)
+                aura:AddAuraShownAnimation(fade)
+            end
+            auraArt(aura, slot)
+            auraText(slot, aura)
         end
     end
-    options.initializeFrame = function(aura) initialize(aura, ordinary) end
+    options.initializeFrame = function(aura) initialize(aura, view) end
     container:AddAuraSlot("proc", filter, options)
-    if ordinary then
-        -- Both slots are allocated out of combat. Only one can be active.
-        if rule.loopOnly == nil then rule.loopOnly = false end
-        options.initializeFrame = function(aura) initialize(aura, false) end
+    if not view.button then
+        -- A center alert can already be active when its frame is shown.
+        view.resuming = true
+        view.resume = { rule = rule, shared = view.shared }
+        options.initializeFrame = function(aura) initialize(aura, view.resume) end
         container:AddAuraSlot("resume", filter, options)
-        container:SetAuraSlotEnabled(rule.loopOnly and "proc" or "resume", false)
+        container:SetAuraSlotEnabled("proc", false)
     end
     container:SetEnabled(true)
     return container
@@ -508,7 +467,7 @@ function alerts.CreateView(rule, button, useAuras)
         view.shared = root:CreateAnimationGroup()
     end
     if button then
-        prepareButton(view)
+        glow(direct, nil, view.shared)
     else
         -- A public event can overlap a live aura. Keep its backdrop faint
         -- independently of whether the countdown mask is enabled.
@@ -524,6 +483,10 @@ end
 -- Plain layers are used for public spell events, reactive abilities and
 -- previews. They never query a managed aura button or its descendants.
 function alerts.ShowView(view, visible, direct, sample)
+    if view.resume then
+        view.liveShown = visible and not sample
+        trackExpiry(view)
+    end
     if not visible then
         showDirect(view.direct, false, true)
         view.root:Hide()

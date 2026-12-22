@@ -6,7 +6,7 @@
 - Gear Finder waits for unidentified items in your bags before recommending upgrades. You can still browse listings. Once the slot is known, recommendations for unrelated slots resume.
 - If the game prevents LitePlus from switching backpack layouts, your current bags stay usable. LitePlus checks again after combat.
 - Removed the remaining Vendor Deals code. Merchant reminders, vendor prices and **Not accepted** warnings still work.
-- Gear tooltips now show **Auction estimate** when the displayed price comes from the item ID without a matching price for that variant.
+- Gear tooltips now show **Auction estimate** when only the item ID confirms the price. If the base name or suffix is still loading, the tooltip updates as the names arrive.
 - `/lpshop` now shows the total **Pending** quantity and a reminder to clear it after pickup, even when **Missing only** hides those items.
 - Removed the drag and reset controls for Blizzard's backpack and bank. You can still move the two LitePlus windows independently, and both remember their positions.
 - **Refresh list** and **Refresh value** now sit one row below **Scan prices**, clear of your gold balance. Shopping List shows **Total to buy** below the list, next to the page controls.
@@ -18,7 +18,8 @@
 - Spell alerts now pulse gently in size. The visual countdown dims the ends of each effect and keeps its outline visible until it expires.
 - Fixed a brief flash when an aura and Blizzard's button glow end together or in quick succession.
 - Center alerts fade in over 0.2 seconds. Timed alerts fade out in the last 0.1 seconds of the aura. Button highlights still respond immediately.
-- Action buttons now flash once for 0.7 seconds when a proc begins. The moving border continues without another flash when a late aura takes over, you switch action bars or you restore the UI with Alt+Z. Ice Lance keeps one continuous glow when Fingers of Frost and a frozen target overlap. If the game hides the information needed to confirm a new trigger, the gold border still works without the flash.
+- Action button highlights now use only a moving gold border. Switching pages keeps existing highlights in place, and a second copy of the spell gets its own border. Ice Lance keeps one continuous border when Fingers of Frost and a frozen target overlap.
+- A full aura refresh, Alt+Z or turning alerts back on restores the current center effect without repeating its fade-in.
 
 ## 0.7.0
 
