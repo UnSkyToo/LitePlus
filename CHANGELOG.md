@@ -1,25 +1,34 @@
 # LitePlus Changelog
 
-## Unreleased
+## 0.7.1
 
-- Turning gear scores back on now checks the set pieces you currently wear, even if you used Gear Finder while scores were off.
-- Gear Finder waits for unidentified items in your bags before recommending upgrades. You can still browse listings. Once the slot is known, recommendations for unrelated slots resume.
-- If the game prevents LitePlus from switching backpack layouts, your current bags stay usable. LitePlus checks again after combat.
-- Removed the remaining Vendor Deals code. Merchant reminders, vendor prices and **Not accepted** warnings still work.
-- Gear tooltips now show **Auction estimate** when only the item ID confirms the price. If the base name or suffix is still loading, the tooltip updates as the names arrive.
-- `/lpshop` now shows the total **Pending** quantity and a reminder to clear it after pickup, even when **Missing only** hides those items.
-- Removed the drag and reset controls for Blizzard's backpack and bank. You can still move the two LitePlus windows independently, and both remember their positions.
-- **Refresh list** and **Refresh value** now sit one row below **Scan prices**, clear of your gold balance. Shopping List shows **Total to buy** below the list, next to the page controls.
-- A gold line marks the item or plan you're editing, and Shopping List tells you when that entry is off the current page.
-- Gear Finder shows the number of active filters when collapsed. Hover over the button to see which filters apply or which field needs attention.
-- Collapsed backpack and bank sections have a **+** on their icons. Hover for instructions.
-- The leveling window has a close button. Zone tooltips now tell you whether clicking will show or hide quest details.
-- Fixed Lua errors when opening LitePlus settings or searching for the **Open backpack** shortcut.
-- Spell alerts now pulse gently in size. The visual countdown dims the ends of each effect and keeps its outline visible until it expires.
-- Fixed a brief flash when an aura and Blizzard's button glow end together or in quick succession.
-- Center alerts fade in over 0.2 seconds. Timed alerts fade out in the last 0.1 seconds of the aura. Button highlights still respond immediately.
-- Action button highlights now use only a moving gold border. Switching pages keeps existing highlights in place, and a second copy of the spell gets its own border. Ice Lance keeps one continuous border when Fingers of Frost and a frozen target overlap.
-- A full aura refresh, Alt+Z or turning alerts back on restores the current center effect without repeating its fade-in.
+### Bags, bank, and settings
+
+- **LitePlus has removed the drag and reset controls for Blizzard's backpack and bank.** To save a window's position, enable **Unified backpack** or **Unified bank** under **Settings → AddOns → LitePlus → Bags and bank**. Drag each title bar outside combat to position the windows independently.
+- A **+** now marks collapsed sections in both unified windows. Hover over a section icon for instructions.
+- If the game blocks a backpack layout change, your current bags stay usable and LitePlus retries after combat.
+- Fixed Lua errors when opening LitePlus settings or searching for **Open backpack**.
+
+### Auction Helper and shopping
+
+- Gear tooltips now show **Auction estimate** when the price comes from the item ID and may belong to a different variant. Keep the pointer over the listing to see the price update as the full name loads.
+- Gear Finder waits for unidentified items in your bags before recommending upgrades. You can still browse listings. Once the equipment slot is known, recommendations for other slots resume. Turning gear scores back on also refreshes your equipped set bonuses.
+- Collapsed Gear Finder filters show how many are active. Hover over the button to review them or identify an invalid field.
+- A gold line marks the Shopping List item or crafting plan you're editing. If a filter or page change hides it, the editor keeps your draft and shows **Editing a hidden entry**.
+- `/lpshop` shows the total **Pending** quantity even with **Missing only** checked. Clear collected quantities in Auction Helper after pickup.
+- **Refresh list** and **Refresh value** now sit below **Scan prices**, clear of the gold balance. **Total to buy** appears beside the page controls.
+- Shopping List combines rapid bag changes into one refresh. When new quotes arrive, it recalculates costs for the affected items. Full scans skip an extra pass when all listings are readable.
+- Removed the retired **Vendor Deals** feature. Merchant reminders, vendor prices, and **Not accepted** warnings remain available.
+
+### Combat alerts
+
+- Spell alerts pulse gently and fade in over 0.2 seconds. The visual countdown dims the ends while keeping the outline visible. Timed alerts fade out over the final 0.1 seconds.
+- Action buttons now use a moving gold border without the initial burst. Highlights stay in place across page changes, and duplicate spell buttons get their own borders. Ice Lance keeps one continuous border while Fingers of Frost and a frozen target overlap.
+- Fixed a brief flash when an aura and Blizzard's highlight end close together. Active alerts resume without repeating the fade-in after a full aura refresh, toggling the UI with Alt+Z, or re-enabling alerts.
+
+### Leveling zones
+
+- Added a close button to the leveling window. Zone tooltips now tell you whether clicking will show or hide quest details.
 
 ## 0.7.0
 
