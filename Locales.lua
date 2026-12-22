@@ -38,7 +38,7 @@ local L = {
     PROC_BUTTONS = "高亮触发的动作条技能",
     PROC_BUTTONS_HINT = "在暴雪动作条上高亮对应技能和能识别当前技能的宏。金色边框表示触发了效果，技能仍可能受冷却、距离或资源限制。",
     PROC_VISUAL_TIMER = "视觉倒计时",
-    PROC_VISUAL_TIMER_HINT = "随光环剩余时间缩短，角色周围的特效从两端向中间收缩。可与数字倒计时同时使用。",
+    PROC_VISUAL_TIMER_HINT = "随着光环时间减少，特效的亮区从两端向中间收缩，两端保留半透明轮廓。可与数字倒计时同时使用。",
     PROC_TEXT_TIMER = "数字倒计时",
     PROC_TEXT_TIMER_HINT = "在特效旁显示光环剩余时间。关闭数字倒计时仍会显示层数。压制等仅依据技能可用状态的提示没有倒计时。",
     PROC_SCALE = "特效大小",
@@ -376,7 +376,7 @@ if locale == "enUS" or locale == "enGB" then
     L.PROC_BUTTONS = "Highlight triggered action buttons"
     L.PROC_BUTTONS_HINT = "Highlight matching spells and macros with an identifiable current spell on Blizzard bars. The gold border marks a proc. Cooldowns, range and resource costs still apply."
     L.PROC_VISUAL_TIMER = "Visual countdown"
-    L.PROC_VISUAL_TIMER_HINT = "Shrink spell alerts from both ends as the aura runs out. You can also show the numeric countdown."
+    L.PROC_VISUAL_TIMER_HINT = "As the aura runs out, the bright area shrinks toward the center. The ends stay faintly visible. You can also show the numeric countdown."
     L.PROC_TEXT_TIMER = "Numeric countdown"
     L.PROC_TEXT_TIMER_HINT = "Show time left beside the spell alert. Stack counts stay visible when this is off. Abilities tracked by usability alone, such as Overpower, have no countdown."
     L.PROC_SCALE = "Spell alert size"

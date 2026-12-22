@@ -251,11 +251,15 @@ The bottom rows show time at your level and total playtime. Average XP per hour 
 
 **Show spell alerts** displays class effects around your character. **Highlight triggered action buttons** adds gold borders to matching spells on Blizzard's action bars. Both start enabled. You can turn either off independently and adjust the size and opacity of the center effects. Blizzard's own alert settings stay unchanged. A gold border signals a trigger. Range, resource costs and cooldowns still apply.
 
+The first highlight starts with a 0.7-second flash. Refreshing the effect, switching action bar pages or restoring the UI with **Alt+Z** keeps the moving border without repeating the flash. Ice Lance can flash again once both Fingers of Frost and the target's freeze have ended. If the game hides whether a previous effect has ended, you may see only the moving border until LitePlus can confirm a new trigger.
+
 ### Preview and countdowns
 
 Outside combat, click **Preview alerts** or type `/lpproc test` for a five-second sample of enabled effects and matching buttons. You can change either countdown during the preview. Toggling **Show spell alerts** ends it.
 
-- **Visual countdown** starts on. Timed effects shrink from both ends as they expire.
+Center alerts fade in over 0.2 seconds. Timed effects fade out during the last 0.1 seconds, even with both countdowns off. Consuming the aura early clears its effect immediately. The preview includes both fades within its five seconds. The gold border on your action bar changes immediately.
+
+- **Visual countdown** starts on. The bright part of the alert shrinks toward the center as time runs out. The ends stay faintly visible until the effect expires.
 - **Numeric countdown** starts off. Turn it on to see seconds beside an alert. Stack counts stay visible either way.
 
 Use either countdown, both or neither. If you previously disabled **Show time left on spell alerts**, both start off. A highlight based only on an action becoming usable has no timer.
@@ -278,6 +282,6 @@ Fingers of Frost shows both arcs at two charges and only the left arc at one. Ic
 
 ### Check a missing highlight
 
-LitePlus matches spell ranks by ID and localized name. Duplicate buttons can light up together. Macros work when the game identifies their current action as a spell. New displays and changes to center effects can wait until combat and aura restrictions end. Blizzard's own highlight can leave a faint outline behind a shrinking effect.
+LitePlus matches spell ranks by ID and localized name. Duplicate buttons can light up together. Macros work when the game identifies their current action as a spell. New displays and changes to center effects can wait until combat and aura restrictions end.
 
 Type `/lpproc` to print matching spell IDs on visible bars and follow native events in chat. The numbers describe Blizzard's glow, so a zero can appear while LitePlus highlights a button. This also works with only **Show spell alerts** enabled. Type the command again to stop. The trace stays local and ends on reload.

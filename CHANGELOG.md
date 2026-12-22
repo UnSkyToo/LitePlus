@@ -15,6 +15,10 @@
 - Collapsed backpack and bank sections have a **+** on their icons. Hover for instructions.
 - The leveling window has a close button. Zone tooltips now tell you whether clicking will show or hide quest details.
 - Fixed Lua errors when opening LitePlus settings or searching for the **Open backpack** shortcut.
+- Spell alerts now pulse gently in size. The visual countdown dims the ends of each effect and keeps its outline visible until it expires.
+- Fixed a brief flash when an aura and Blizzard's button glow end together or in quick succession.
+- Center alerts fade in over 0.2 seconds. Timed alerts fade out in the last 0.1 seconds of the aura. Button highlights still respond immediately.
+- Action buttons now flash once for 0.7 seconds when a proc begins. The moving border continues without another flash when a late aura takes over, you switch action bars or you restore the UI with Alt+Z. Ice Lance keeps one continuous glow when Fingers of Frost and a frozen target overlap. If the game hides the information needed to confirm a new trigger, the gold border still works without the flash.
 
 ## 0.7.0
 

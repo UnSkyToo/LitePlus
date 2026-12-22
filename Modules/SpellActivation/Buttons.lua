@@ -56,9 +56,14 @@ local function place(view, button, id)
     local ok, alpha = pcall(button.GetEffectiveAlpha, button)
     if not ok or not canaccessallvalues(x, y, width, height, scale, parentScale, alpha, level)
         or not x or not y or not width or not height or width <= 0 or height <= 0
-        or not alpha or alpha <= 0 or parentScale <= 0 then return end
+        or not alpha or alpha <= 0 or not scale or scale <= 0 or not parentScale or parentScale <= 0 then return end
+    -- Use the button's coordinate system so the template's fixed 150-unit
+    -- start texture scales with the bar, just like the relative-size loop.
     local ratio = scale / parentScale
-    x, y, width, height = x * ratio, y * ratio, width * ratio, height * ratio
+    if view.scale ~= ratio then
+        view.root:SetScale(ratio)
+        view.scale = ratio
+    end
     if view.x ~= x or view.y ~= y then
         view.root:ClearAllPoints()
         view.root:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x, y)
