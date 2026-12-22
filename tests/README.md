@@ -7,6 +7,7 @@ lua tests/check-load.lua
 lua tests/check-load.lua enUS
 lua tests/check-spell-activation.lua
 lua tests/check-spell-activation.lua enUS
+lua tests/check-quest-import.lua
 lua tests/check-leveling-zones.lua
 lua tests/check-leveling-zones.lua enUS
 lua tests/check-inventory-gold.lua
@@ -27,6 +28,8 @@ lua tests/check-gear-finder.lua
 lua tests/check-gear-finder.lua enUS
 lua GearWeightSource/check-tooltips.lua
 ```
+
+The quest import replay feeds a small Camelot category to the offline adapter. It compares legacy and packed coordinates, single IDs and lists, and faction overrides without downloading either upstream database.
 
 The load replay executes every Lua file in [LitePlus.toc](../LitePlus.toc) in order, then fires `ADDON_LOADED` for another addon and twice for LitePlus. It verifies that the real initializers register one LitePlus home page, seven child pages, 19 toggles and two sliders exactly once, with the expected search tags, shortcuts and dependencies. It runs with fresh defaults and again with each toggle set to its non-default value, checking that saved zero values, shopping targets, prices and the scan cooldown survive. Old `movableBags` records stay untouched and fresh profiles omit the field. Player login and deferred Blizzard UI callbacks stay pending. See the [module guide](../docs/modules.md) for ownership and dependencies.
 

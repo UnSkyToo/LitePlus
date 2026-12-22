@@ -34,6 +34,37 @@ local function copy(t)
     return result
 end
 
+-- Keep one list representation for the ATT fields used by the merger.
+local idLists = {qg="qgs", qs="qss", sourceQuest="sourceQuests"}
+local function expandIDs(t)
+    for single, list in pairs(idLists) do
+        if t[single] then
+            t[list] = t[list] or {t[single]}
+            t[single] = nil
+        end
+    end
+end
+
+-- ATT only disambiguates the map. QuestieDB supplies the actual pickup points.
+local function singleCoordMap(coords)
+    if not coords then return end
+    if type(coords) == "number" then coords = {coords} end
+    local map
+    for key, point in pairs(coords) do
+        local id
+        if type(point) == "number" then
+            id = math.floor(point / 1e10) -- Two five-digit coordinate fields follow the map ID.
+        elseif type(point[1]) == "table" then
+            id = key -- Older exports group {x, y} pairs by map.
+        else
+            id = point[3] -- Unpacked {x, y, mapID} in a flat list.
+        end
+        if not id or id <= 0 or (map and id ~= map) then return end
+        map = id
+    end
+    return map
+end
+
 local function att()
     local quests, hidden = {}, {}
     local skipped = {NeverImplemented=true, HiddenQuestTriggers=true, Unsorted=true}
@@ -44,7 +75,10 @@ local function att()
             OnTooltipDB={}, OnUpdateDB={}, asset=function() return "" end,
         }
         function app.ResolveQuestData(t)
-            for k, v in pairs(t[side] or {}) do t[k] = v end
+            local faction = t[side] or {}
+            -- A faction's single ID must override a shared list of the same field.
+            expandIDs(faction)
+            for k, v in pairs(faction) do t[k] = v end
             return t
         end
         setmetatable(app, {__index=function(self, key)
@@ -88,6 +122,7 @@ local function att()
                 if node.kind == "CreateHQT" or (node.kind == "CreateQuest" and skipped[category]) then
                     hidden[node.id] = true
                 elseif node.kind == "CreateQuest" then
+                    expandIDs(node)
                     local row = copy(ctx)
                     row.side, row.category = side, category
                     local objectiveItems = {}
@@ -108,15 +143,13 @@ local function att()
                         row[key] = node[key]
                     end
                     -- A shared starter's spawns can belong to different quests on different maps.
-                    if node.coords then
-                        local map, points = next(node.coords)
-                        if map and next(points) and not next(node.coords, map) then
-                            if not node.qgs and node.providers and #node.providers == 1
-                                    and node.providers[1][1] == "o" then
-                                row.objectStart = {node.providers[1][2], map}
-                            elseif node.qgs and #node.qgs == 1 and not node.providers then
-                                row.npcStartMap = map
-                            end
+                    local map = singleCoordMap(node.coords)
+                    if map then
+                        if not node.qgs and node.providers and #node.providers == 1
+                                and node.providers[1][1] == "o" then
+                            row.objectStart = {node.providers[1][2], map}
+                        elseif node.qgs and #node.qgs == 1 and not node.providers then
+                            row.npcStartMap = map
                         end
                     end
                     local rows = quests[node.id] or {}

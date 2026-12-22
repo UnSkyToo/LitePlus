@@ -32,6 +32,8 @@ At runtime, `mapID` becomes `map`, `minLv` becomes `min`, and `maxLv` becomes `m
 python -B QuestDBSource/update.py --questie-zip /path/to/questie.zip --att /path/to/AllTheThings
 ```
 
+The ATT adapter reads both the older map-indexed coordinates and the newer packed numbers or flat lists. It uses a map only when all points agree. Pickup positions come from QuestieDB. The adapter expands `qg`, `qs` and `sourceQuest` to the list fields `qgs`, `qss` and `sourceQuests` in the evidence. Faction-specific values override shared values in either format.
+
 The importer verifies both snapshots, reads QuestieDB's corrected quest table in memory with `loadForever(true)`, and reads both ATT faction variants. The refresh stops before replacing outputs if either quest catalog is empty, all faction-specific NPC starter data is missing, or either NPCs or objects yield no regional pickup points. The importer uses the pinned upstream Lua executable on Windows or Linux x64. On other systems pass `--lua /path/to/lua5.1`. Review `docs/quest-db-state.json` for counts, competing field values and the first reason each withheld ID was held. Update the license notices for the selected commits.
 
 ## Interpreting fields

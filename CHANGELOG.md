@@ -1,5 +1,13 @@
 # LitePlus Changelog
 
+## Unreleased
+
+### Maps and leveling
+
+- Seven repeatable Mount Hyjal quests no longer appear as one-time map pickups or count toward leveling recommendations.
+- Removed 24 hidden quests from the original Tier 0.5 sets and four unavailable Silithyst quests in Silithus.
+- Corrected faction restrictions for **Armaments of War**. Having **Chief Engineer Scooty** in your log no longer hides **Rig Wars**.
+
 ## 0.7.1
 
 ### Bags, bank, and settings

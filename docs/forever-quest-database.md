@@ -91,6 +91,15 @@ ns.QuestDB = {
 
 两库分别选取含已确认 Forever 数据的最新适用提交。记录不可变 SHA，核对使用的文件、许可和构建。`QuestDBSource/snapshot.json` 是本次输入的依据。完整更新分别检查两库的任务主表、NPC 区域接取点、物件区域接取点和 NPC 单阵营标记（`A` 或 `H`）。任一类整体缺失时，更新器报错并保留旧库。若上游格式改变，先调整和验证适配器，再替换已有数据。
 
+### ATT 导入格式
+
+[提取脚本](../QuestDBSource/extract.lua)按 [ATT 的字段定义](https://github.com/ATTWoWAddon/AllTheThings/blob/a4f860f6ff98add13ed75fcc02acabf5a6008d80/lib/Table.lua#L15-L103)兼容两种导出格式。
+
+- 单个 NPC、起始物品、前置任务的 `qg`、`qs`、`sourceQuest` 分别转为 `qgs`、`qss`、`sourceQuests` 列表。阵营分支覆盖同类公共字段，同一层同时有两种写法时优先取列表。
+- 旧版 `coords` 按地图 ID 分组。新版可用一个压缩数字或点位列表，列表内可混用数字和 `{x, y, mapID}`。数字的最后十位保存坐标，向下取整 `point / 10^10` 即为地图 ID。仅当所有点都指向同一张图时才用于筛选发放者的刷新点，实际坐标仍取自 QuestieDB。
+
+修改适配器后运行 `lua tests/check-quest-import.lua`，再用旧版和新版 Camelot 分类分别提取，核对原快照能否复现。仅执行 `--verify-included` 会复用已保存的证据，无法检验上游格式读取。
+
 ## 转换与取舍
 
 QuestieDB 明确值优先，ATT 的分歧进入报告。按以下顺序决定取值。
