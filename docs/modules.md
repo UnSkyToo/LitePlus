@@ -23,6 +23,23 @@
 
 `ItemTips` 和 `BagValuationData` 通过 `AuctionPrices.IsVendorRejected` 查询[商人拒收名单](../Data/VendorRejections.lua)，也会检查背包格的 `hasNoValue` 标记。
 
+### 全量扫描性能
+
+每批最多执行 250 轮，每轮最多读取 4 条新挂单、补读 1 条已收到加载通知的挂单。每轮结束检查 4 毫秒预算，因此一次较慢的 API 调用仍可能使本批超时。首轮遍历结束后，未解决的挂单沿用 2 秒宽限期。到期只遍历仍待处理的行，包括已排队但尚未补读的行。
+
+`LitePlusDB.auctionPrices.lastScanAttempt` 只保留最近一次尝试。收到有效的挂单总数后，扫描结束或取消时会写入 `performance`，不保存逐行或逐批明细。外层 `received - started` 是等待服务器的秒数，只观察到回包时没有 `started`。下表的耗时单位均为毫秒。
+
+| 字段 | 含义 |
+| --- | --- |
+| `reads`、`retryReads`、`finalReads` | 读取挂单总次数、加载通知后的补读次数、宽限期结束后的最终读取次数。总次数等于外层 `visited` 加后两项，和最终未解决的 `skipped` 含义不同。 |
+| `firstPassBatches`、`firstPassMs` | 从收到数据到首轮遍历结束的批次和耗时，包括穿插的补读与批间等待。提前中断时可能没有这两项。 |
+| `batches`、`scanMs` | 到读取停止为止的总批次与耗时，包含首轮。两段耗时之差是首轮结束后等待和补读的时间。 |
+| `workMs`、`maxBatchMs`、`budgetBatches` | 所有读取批次的执行时间之和、最慢一批的耗时、达到时间预算的批次数。`workMs` 已计入 `scanMs`。 |
+| `maxGapMs` | 首轮中相邻两批之间最长的等待，不含末尾的名称宽限期。 |
+| `saveMs`、`publishMs` | 筛选并提交报价的耗时，随后生成购物价档和装备快照、同步刷新界面的耗时。另行调度的装备评分不计入。取消时没有这两项。 |
+
+比较两次扫描时，先核对 `visited`、`skipped` 和 `saved`，再看首轮每秒读取条数、补读次数和批间等待。回包后的总耗时约为 `scanMs + saveMs + publishMs`。
+
 ## 背包、银行与物品提示
 
 - [Bags/](../Modules/Bags/) 中的 `BackpackLayout` 负责分类和排列，`BagGrid` 复用窗口拖动、控件与格子更新逻辑。`Backpack` 和 `Bank` 各自保存统一窗口的位置，管理与原生界面的交接。

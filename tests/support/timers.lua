@@ -2,6 +2,7 @@ local clock = { now = 0, pending = {}, maxCalls = 5000 }
 local pending = clock.pending
 local sequence = 0
 function GetTime() return clock.now end
+function GetTimePreciseSec() return clock.now end
 
 -- Repeating timers keep their original registration order when deadlines tie.
 local function enqueue(timer)

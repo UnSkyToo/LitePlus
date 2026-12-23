@@ -249,9 +249,12 @@ local function saveScan(state)
 end
 
 local function finishScan(scan, status)
-    local changed
+    local changed, publishStart
     if not status then
+        local started = GetTimePreciseSec()
         status, changed = saveScan(scan)
+        publishStart = GetTimePreciseSec()
+        scan.performance.saveMs = (publishStart - started) * 1000
     elseif status == "timeout" and not scan.total then
         -- Only the initial wait can resume. Never reuse partially read listings.
         pendingReply = { market = scan.market, stamp = scan.stamp, serial = scan.serial, timedOut = true }
@@ -263,7 +266,7 @@ local function finishScan(scan, status)
         unread = scan.total and (scan.total - scan.done), pending = scan.pendingCount,
         stalled = math.floor(GetTime() - scan.lastProgress), skipped = scan.skipped,
         excludedItems = scan.excludedItems, missingVariants = scan.missingVariants,
-        baseItems = scan.baseItems, saved = scan.saved }
+        baseItems = scan.baseItems, saved = scan.saved, performance = scan.performance }
     db.lastScanAttempt.phase = status == "complete" and "complete" or
         (not scan.total and "response" or (scan.cursor < scan.total and "reading" or "item_names"))
     if status ~= "complete" then
@@ -293,6 +296,7 @@ local function finishScan(scan, status)
     gearListings, shoppingListings, playerAliases = nil, nil, nil
     refreshHelper()
     if changed and next(changed) then ns.ItemTips.RefreshPrices(changed) end
+    if publishStart then scan.performance.publishMs = (GetTimePreciseSec() - publishStart) * 1000 end
 end
 
 local function beginScan(request, responseTimeout)

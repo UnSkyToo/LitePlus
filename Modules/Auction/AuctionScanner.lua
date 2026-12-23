@@ -2,7 +2,8 @@ local _, ns = ...
 local scanner = { stallTimeout = 60 }
 ns.AuctionScanner = scanner
 
-local BATCH_SIZE, NAME_GRACE, LOAD_INTERVAL = 250, 2, 0.4
+local BATCH_MS, MAX_ROUNDS, NEW_PER_ROUND = 4, 250, 4
+local NAME_GRACE, LOAD_INTERVAL = 2, 0.4
 local itemEvents = CreateFrame("Frame")
 local scan
 
@@ -17,6 +18,11 @@ end
 local function finish(failure)
     local state = scan
     state.pendingCount = state.cursor - state.done - state.skipped
+    local stats = state.performance
+    if stats then
+        stats.reads = state.cursor + stats.retryReads + stats.finalReads
+        stats.scanMs = (GetTimePreciseSec() - state.readStarted) * 1000
+    end
     scan = nil
     itemEvents:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     if state.timer then state.timer:Cancel() end
@@ -95,32 +101,62 @@ local function readRow(state, index, final)
     else state.excluded[id] = true end
 end
 
+-- A single item load can release thousands of listings. Give each round
+-- separate slots for new rows and one retry, under one shared time budget.
+local function readBatch(state, final, deadline)
+    local ready, stats = state.ready, state.performance
+    for _ = 1, MAX_ROUNDS do
+        for _ = 1, NEW_PER_ROUND do
+            local index
+            if final then
+                -- The pending set is fixed, including any retries still queued.
+                index = next(state.pending, state.lastPending)
+                if not index then return end
+                state.lastPending = index
+                stats.finalReads = stats.finalReads + 1
+            elseif state.cursor < state.total then
+                index = state.cursor
+                state.cursor = state.cursor + 1
+            else
+                break
+            end
+            readRow(state, index, final)
+        end
+        if not final and #ready > 0 then
+            local group = ready[#ready]
+            local index = table.remove(group)
+            if #group == 0 then table.remove(ready) end
+            state.pending[index] = nil
+            stats.retryReads = stats.retryReads + 1
+            -- A load event can precede the link. Rejoin the same pending
+            -- set on failure without extending the grace period.
+            readRow(state, index, false)
+        elseif not final and state.cursor == state.total then
+            return
+        end
+        if GetTimePreciseSec() >= deadline then return end
+    end
+end
+
 local function processScan(state)
     if scan ~= state then return end
     state.timer = nil
-    -- A load event can precede the auction link. Use the same read path so
-    -- unresolved names keep listening without extending the grace period.
     local final = state.finalAt and GetTime() >= state.finalAt
-    local ready = state.ready
-    for _ = 1, BATCH_SIZE do
-        local index
-        if final then
-            -- The pending set is fixed during the final pass. Visit only live indices.
-            index = next(state.pending, state.lastPending)
-            if not index then break end
-            state.lastPending = index
-        elseif #ready > 0 then
-            local group = ready[#ready]
-            index = table.remove(group)
-            if #group == 0 then table.remove(ready) end
-            state.pending[index] = nil
-        elseif state.cursor < state.total then
-            index = state.cursor
-            state.cursor = state.cursor + 1
-        else
-            break
-        end
-        readRow(state, index, final)
+    local stats, started = state.performance, GetTimePreciseSec()
+    if state.batchEnd and state.cursor < state.total then
+        stats.maxGapMs = math.max(stats.maxGapMs, (started - state.batchEnd) * 1000)
+    end
+    local deadline = started + BATCH_MS / 1000
+    readBatch(state, final, deadline)
+    state.batchEnd = GetTimePreciseSec()
+    local elapsed = (state.batchEnd - started) * 1000
+    stats.batches = stats.batches + 1
+    stats.workMs = stats.workMs + elapsed
+    stats.maxBatchMs = math.max(stats.maxBatchMs, elapsed)
+    if state.batchEnd >= deadline then stats.budgetBatches = stats.budgetBatches + 1 end
+    if state.cursor == state.total and not stats.firstPassMs then
+        stats.firstPassMs = (state.batchEnd - state.readStarted) * 1000
+        stats.firstPassBatches = stats.batches
     end
     state.lastProgress = GetTime()
     if state.done + state.skipped == state.total then
@@ -129,7 +165,7 @@ local function processScan(state)
         local delay = 0.01
         if state.cursor == state.total then
             state.finalAt = state.finalAt or state.lastProgress + NAME_GRACE
-            if #ready == 0 then delay = math.max(delay, state.finalAt - state.lastProgress) end
+            if #state.ready == 0 then delay = math.max(delay, state.finalAt - state.lastProgress) end
         end
         state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
         state.onProgress()
@@ -171,6 +207,9 @@ function scanner.Receive(total)
     if not total then finish("invalid_count"); return end
     if scan.timeout then scan.timeout:Cancel() end
     scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
+    scan.readStarted = GetTimePreciseSec()
+    scan.performance = { batches = 0, retryReads = 0, finalReads = 0,
+        workMs = 0, maxBatchMs = 0, budgetBatches = 0, maxGapMs = 0 }
     checkScanTimeout(scan)
     processScan(scan)
 end

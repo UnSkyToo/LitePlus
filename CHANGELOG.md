@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Auction Helper
+
+- Full scans can read up to 1,000 new listings per batch when time allows. LitePlus keeps reading new listings while it retries items whose names arrived late.
+
 ### Maps and leveling
 
 - Seven repeatable Mount Hyjal quests no longer appear as one-time map pickups or count toward leveling recommendations.

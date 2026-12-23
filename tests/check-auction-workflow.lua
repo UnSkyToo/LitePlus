@@ -803,7 +803,7 @@ end
 click(LitePlusAuctionScanButton)
 assert(not valuation.refresh:IsEnabled())
 replicate = {}
-for i = 1, 300 do replicate[i] = lot(herb, 2, 4) end
+for i = 1, 1001 do replicate[i] = lot(herb, 2, 4) end
 fire("REPLICATE_ITEM_LIST_UPDATE")
 assert(ns.AuctionScanner.IsActive() and market.Cost(herb, 7) == 61)
 fire("AUCTION_HOUSE_CLOSED")

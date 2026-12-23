@@ -153,6 +153,7 @@ advance(61)
 assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown ticks while open")
 ns.AuctionPrices.Initialize(saved)
 assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown survives initialization with saved data")
+assert(saved.auctionPrices.lastScanAttempt.performance.reads == #replicate, "scan timings survive reinitialization")
 names[1] = "Ore"
 browse = { { itemKey = key(1), minPrice = 30, totalQuantity = 50 } }
 fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.2)
@@ -219,21 +220,50 @@ advance(1)
 assert(price(1, "Ore").price == 80, "cold item data is retried")
 
 replicate = {}
-for i = 1, 401 do replicate[i] = auction(1, "Ore", 1, 90) end
+for i = 1, 1001 do replicate[i] = auction(1, "Ore", 1, 90) end
 start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+assert(ns.AuctionScanner.GetProgress() == 1000, "fast reads still have a fixed upper bound")
 assert(price(1, "Ore").price == 80, "first batch does not publish partial snapshot")
 advance(1)
 assert(price(1, "Ore").price == 90, "multi-batch complete snapshot is published")
+do
+    local stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(stats.batches == 2 and stats.reads == 1001 and stats.firstPassBatches == 2 and stats.budgetBatches == 0)
+    assert(math.abs(stats.firstPassMs - 10) < 0.01 and math.abs(stats.maxGapMs - 10) < 0.01)
+    assert(stats.saveMs == 0 and stats.publishMs == 0 and stats.workMs == 0, "timer waits are not active work")
+    for _, value in pairs(stats) do assert(type(value) == "number", "only aggregate numbers belong in saved statistics") end
+end
 
 -- A large valid response can arrive late and still be making steady progress
 -- when the old request-to-finish 60-second deadline would discard it.
 replicate = {}
 local largeRow = auction(7010, "Large scan ore", 1, 100)
 for i = 1, 200000 do replicate[i] = largeRow end
-start(); advance(55); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(6)
-assert(saved.auctionPrices.lastScanAttempt.status ~= "timeout" and not price(7010, "Large scan ore"),
-    "a large scan must continue beyond 60 seconds while batches are progressing")
-advance(10)
+do
+    -- Simulate 16 microseconds of API work per listing, independent of the timer queue.
+    local precise, get, reads = GetTimePreciseSec, C_AuctionHouse.GetReplicateItemInfo, 0
+    local commit, publish, extra = ns.AuctionQuotes.Commit, ns.AuctionMarket.FinishScan, 0
+    function GetTimePreciseSec() return GetTime() + reads / 62500 + extra end
+    C_AuctionHouse.GetReplicateItemInfo = function(index)
+        reads = reads + 1
+        return get(index)
+    end
+    ns.AuctionQuotes.Commit = function(...) extra = extra + 0.012; return commit(...) end
+    ns.AuctionMarket.FinishScan = function(...) extra = extra + 0.003; return publish(...) end
+    start(); advance(55); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(reads == 252, "stop at the first group crossing the 4 ms budget")
+    advance(6)
+    assert(ns.AuctionScanner.IsActive() and not price(7010, "Large scan ore"),
+        "a large scan must continue beyond 60 seconds while batches are progressing")
+    advance(10)
+    GetTimePreciseSec, C_AuctionHouse.GetReplicateItemInfo = precise, get
+    ns.AuctionQuotes.Commit, ns.AuctionMarket.FinishScan = commit, publish
+    local stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(stats.reads == 200000 and stats.batches == math.ceil(200000 / 252) and stats.budgetBatches == stats.batches - 1)
+    assert(math.abs(stats.workMs - 3200) < 0.01 and math.abs(stats.maxBatchMs - 4.032) < 0.01)
+    assert(math.abs(stats.scanMs - stats.workMs - (stats.batches - 1) * 10) < 0.01)
+    assert(math.abs(stats.saveMs - 12) < 0.01 and math.abs(stats.publishMs - 3) < 0.01)
+end
 assert(price(7010, "Large scan ore") and price(7010, "Large scan ore").price == 100,
     "the complete large snapshot is committed after its last batch")
 local largeAttempt = saved.auctionPrices.lastScanAttempt
@@ -242,9 +272,12 @@ assert(largeAttempt.received - largeAttempt.started == 55 and largeAttempt.visit
 replicate = {}
 local coldRow = auction(7011, nil, 1, 101)
 for i = 1, 50000 do replicate[i] = coldRow end
-start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(2.5)
+start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1.5)
+assert(ns.AuctionScanner.GetProgress() == #replicate, "names arrive during grace after all rows have been visited")
 coldRow[1] = "Loaded large scan ore"
 advance(7)
+assert(saved.auctionPrices.lastScanAttempt.status == "complete"
+    and saved.auctionPrices.lastScanAttempt.performance.finalReads == 50000)
 assert(price(7011, coldRow[1]) and price(7011, coldRow[1]).price == 101,
     "large pending queues drain in batches as soon as their names become readable")
 assert(not requests[7011], "a missing auction name alone must not request cached data")
@@ -312,8 +345,26 @@ do
     advance(3)
     assert(reads[0] == 2 and reads[1] == 2 and reads[2] == 2 and reads[3] == 2, "resolved rows must skip the final pass")
 
-    -- A single popular ID can release many rows. The callback itself must
-    -- stay cheap, and each scheduler tick must respect the normal batch size.
+    -- An event with hundreds of rows must neither run them in the callback
+    -- nor displace any of the new rows in a cheap batch.
+    reads, replicate = {}, {}
+    local burst = auction(7107, nil, 1, 600, false)
+    for i = 1, 5000 do replicate[i] = i <= 800 and burst or ore end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(ns.AuctionScanner.GetProgress() == 1000)
+    burst[1] = "Burst armor"
+    fire("ITEM_DATA_LOAD_RESULT", 7107, true)
+    assert(reads[799] == 1 and requests[7107] == 1)
+    advance(0.015)
+    local visited, _, waiting = ns.AuctionScanner.GetProgress()
+    assert(visited == 2000 and waiting == 550 and not price(7107, burst[1]))
+    advance(0.1)
+    local mixed = saved.auctionPrices.lastScanAttempt.performance
+    assert(mixed.firstPassBatches == 5 and mixed.batches == 5 and mixed.reads == 5800
+        and mixed.retryReads == 800 and mixed.finalReads == 0 and price(7107, burst[1]).price == 600)
+    for i = 0, 4999 do assert(reads[i] == (i < 800 and 2 or 1)) end
+
+    -- A cancelled grace-period retry still respects the retry cap.
     reads, replicate = {}, {}
     local many = auction(7103, nil, 1, 600, false)
     for i = 1, 800 do replicate[i] = many end
@@ -326,6 +377,20 @@ do
     close(); advance(3); fire("ITEM_DATA_LOAD_RESULT", 7103, true)
     assert(not listening() and not price(7103, many[1]) and saved.auctionPrices.lastScanAttempt.pending == 550,
         "closing while loaded groups are queued discards the scan and its callbacks")
+    assert(saved.auctionPrices.lastScanAttempt.performance.retryReads == 250)
+
+    -- A large queue can straddle the grace deadline. Final reads only visit
+    -- the remaining rows, even if they were already queued by a load event.
+    reads = {}
+    many[1] = nil
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1.985)
+    many[1] = "Late burst armor"
+    fire("ITEM_DATA_LOAD_RESULT", 7103, true)
+    advance(0.1)
+    local late = saved.auctionPrices.lastScanAttempt.performance
+    assert(late.retryReads == 250 and late.finalReads == 550 and late.reads == 1600)
+    assert(price(7103, many[1]).price == 600 and not listening())
+    for i = 0, 799 do assert(reads[i] == 2) end
 
     -- A synchronous success need not mean that replicate links are ready.
     -- Neither duplicate rows nor the notification may restart the retry clock.
@@ -355,7 +420,7 @@ do
         "unresolved rows still get a final pass without a second notification")
     C_AuctionHouse.GetReplicateItemInfo = get
     C_Item.IsItemDataCachedByID = originalCached
-    realPrint("PASS: load events target pending auction rows, share the batch limit and keep the final pass")
+    realPrint("PASS: load events share a time budget with new rows and keep the final pass")
 end
 
 local retryRow = auction(7012, nil, 1, 102)
@@ -460,6 +525,7 @@ realPrint("Large unresolved-tail replay: " .. partial.visited .. " visited, " ..
 start(); advance(61)
 assert(saved.auctionPrices.lastScanAttempt.status == "timeout" and saved.auctionPrices.lastScanAttempt.phase == "response",
     "a server that never responds still times out")
+assert(not saved.auctionPrices.lastScanAttempt.performance, "a missing response has no local scan timing")
 
 replicate = { auction(1, nil, 1, 100, false) }
 start(); fire("REPLICATE_ITEM_LIST_UPDATE")
@@ -1852,8 +1918,8 @@ do
     show("item:1", true)
     GameTooltip.pending = nil
     replicate = { auction(3, nil, 1, 50), auction(5, nil, 1, 60), auction(2, "Sword of the Bear", 1, 123) }
-    for i = 4, 251 do replicate[i] = auction(1, nil, 20, 500) end
-    replicate[251] = auction(1, nil, 10, 190)
+    for i = 4, 1000 do replicate[i] = auction(1, nil, 20, 500) end
+    replicate[1001] = auction(1, nil, 10, 190)
     local before = #messages
     fire("REPLICATE_ITEM_LIST_UPDATE")
     fire("REPLICATE_ITEM_LIST_UPDATE")
@@ -1863,7 +1929,8 @@ do
     fire("COMMODITY_SEARCH_RESULTS_UPDATED", 5)
     advance(1)
     local attempt = settings.lastScanAttempt
-    assert(attempt.status == "complete" and attempt.started == stamp and attempt.visited == 251)
+    assert(attempt.status == "complete" and attempt.started == stamp and attempt.visited == 1001)
+    assert(attempt.performance.batches == 2 and attempt.performance.reads == 1001)
     assert(replicateCalls == calls + 1 and not button.shown and GameTooltip.pending)
     assert(recent and recent.price == 303 and price(3, names[3]) == recent and price(5, names[5]).price == 305)
     assert(price(2, "Sword of the Bear").price == 123 and price(1, "Ore").updated == stamp)
