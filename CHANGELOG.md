@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Bags and bank
+
+- Changed how the unified backpack handles hidden bags during bank opening to address a blocked action when Blizzard unlocks the first free bank slot.
+
 ### Auction Helper
 
 - Full scans can read up to 1,000 new listings per batch when time allows. LitePlus keeps reading new listings while it retries items whose names arrived late.

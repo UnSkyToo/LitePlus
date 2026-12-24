@@ -201,6 +201,10 @@ The backpack replay runs Forever's container events, frame generation and asynch
 
 The bank replay runs Forever's bank opening function, page generation, event handlers, item and socket buttons, sort and purchase controls against simulated containers. It checks Blizzard's first free slot, the next visit in the unified window, independent movement, both backpack modes, purchased empty sockets, same-size bag swaps, shared search, transfers, locks, splitting and folded drops. The optional comparison checks every visible slot against Baganator's single-view character bank grouping.
 
+The replay keeps the tab count at zero for two visits. Blizzard must reach the free tab request with its bag cache and pending item load intact. The hidden load is cancelled on the next frame. Merchant refreshes still cancel immediately. After opening bags with B or Shift-B and clicking **X**, the first Escape must reach the game menu when no other window is open.
+
+In Forever, enable both unified windows on a character with no bank tab, reload and visit a banker. Check for a free first tab without an `ADDON_ACTION_FORBIDDEN` for `PurchaseBankTab()`. Close and reopen the bank to verify the unified layout. An already unlocked character only exercises subsequent visits.
+
 With a 208-slot unified bank, opening and changing bags must generate no native page. Bag updates, searches and locks must skip all hidden native slots. Changing the setting during a visit leaves the current window active. The next visit must use the selected window when parenting is allowed. Other checks cover combat, restricted anchors, panel dismissal, cooldown and quest markers, and restoring Blizzard's search field to its original parent.
 
 On 1.60.1 the replay restores three native pages with 88 slots on the first page. On 1.60.2 it runs Blizzard's grid data and button mixins with a simulated native page limited to the built-in container. Check native paging in game, including switching the unified bank off and back on. The separate inventory replay verifies that a purchased empty socket and a bag still loading remain distinguishable with and without the 1.60.1 bank query.

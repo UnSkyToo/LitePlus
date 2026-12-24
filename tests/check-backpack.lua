@@ -77,7 +77,8 @@ function ContainerFrame_GetExtendedPriceString() return false end
 function BankUtil_IsAccountBankDepositRefundable() return false end
 local function hidden() return false end
 MerchantFrame = { IsShown = hidden }
-BankFrame = { shown = false, IsShown = function(self) return self.shown end, GetActiveBankType = function() return 0 end }
+BankFrame = { shown = false, IsShown = function(self) return self.shown end, IsVisible = hidden,
+    GetActiveBankType = function() return 0 end }
 MailFrame = { IsShown = hidden }
 TradeFrame = { IsShown = hidden }
 C_Cursor = { GetCursorItem = function() return nil end }
@@ -244,6 +245,7 @@ end
 BaseContainerFrameMixin, ContainerFrameMixin = {}, {}
 loadRange("function BaseContainerFrameMixin:UpdateSearchResults()", "function ContainerFrame_OnEvent")
 loadRange("function ContainerFrameMixin:CancelRefresh()", "function ContainerFrameMixin:UpdateItems()")
+assert(loadstring(readSource("Blizzard_ObjectAPI/Mainline/ContinuableContainer.lua")))()
 loadRange("function ContainerFrameMixin:UpdateCooldowns()", "function ContainerFrameMixin:UpdateItemContextMatching()")
 loadRange("function ContainerFrameMixin:UpdateItems()", "function ContainerFrameMixin:UpdateIfShown()")
 loadRange("function ContainerFrameItemButton_OnClick(self, button)", "function ContainerFrameItemButton_CalculateItemTooltipAnchors")
@@ -499,8 +501,13 @@ for i = 0, NUM_CONTAINER_FRAMES do
 end
 ContainerFrameSettingsManager = {
     IsUsingCombinedBags = function(_, id) return combined and (id == nil or id >= 0 and id <= 4) end,
-    MarkBagsShownDirty = noop,
 }
+function ContainerFrameUtil_EnumerateContainerFrames()
+    local list = combined and {ContainerFrameCombinedBags} or {}
+    for i = 1, NUM_CONTAINER_FRAMES do list[#list+1] = _G["ContainerFrame" .. i] end
+    return ipairs(list)
+end
+loadRange("function ContainerFrameSettingsManager:GetBagsShown()", "function ContainerFrameSettingsManager:SetFilterFlag(")
 Enum.GameRule = { BagsUIDisabled = 1 }
 C_GameRules = { IsGameRuleActive = function(rule)
     assert(rule == Enum.GameRule.BagsUIDisabled)
@@ -1859,6 +1866,7 @@ local function checkBank()
         bank.itemButtonBagPool = pool(bank,"BankItemButtonBagTemplate")
     end
     local free,paid,closed,purchased,partial,canUse = 0,0,0,0,false,true
+    local openingBag
     local offer, deferClose
     local maxTabs=9
     function MoneyFrame_SetType(frame,kind)
@@ -1890,7 +1898,12 @@ local function checkBank()
         end,
         PurchaseBankTab = function(kind)
             assert(kind==Enum.BankType.Character)
-            if purchased==0 then free=free+1;return end
+            if purchased==0 then
+                assert(bank:IsVisible() and not LitePlusBank and not window:IsShown())
+                assert(ContainerFrameSettingsManager.bagsShown, "a bag hook dirtied the native cache before the free tab")
+                assert(openingBag.refresh, "a bag hook cancelled a refresh inside the native bank OnShow")
+                free=free+1;return
+            end
             assert(hardware,"paid bank slots require user confirmation")
             paid = paid+1
         end,
@@ -1973,14 +1986,55 @@ local function checkBank()
     local setting = settings.LitePlus_UnifiedBank
     ns.Bank.Initialize(db)
     assert(setting.get() and db.bank.enabled == true, "missing bank preference defaults to enabled")
-    ns.Backpack.SetEnabled(true);tick()
-    visit()
-    assert(free==1 and paid==0 and window:IsShown() and not LitePlusBank, "first free tab stays with Blizzard")
+    do
+        -- The real lookup initializes Blizzard's shared list on first use.
+        local lookup = ContainerFrameUtil_GetShownFrameForID
+        ContainerFrameUtil_GetShownFrameForID = function() error("backpack setup initialized the native bag lookup") end
+        ns.Backpack.SetEnabled(true);tick()
+        ContainerFrameUtil_GetShownFrameForID = lookup
+
+        -- GenerateFrame starts an item load and rebuilds the list of shown bags
+        -- before OpenAllBags returns to the native bank's free slot request.
+        local generate = ContainerFrame_GenerateFrame
+        ContainerFrame_GenerateFrame = function(frame, size, bag)
+            ContainerFrameSettingsManager:MarkBagsShownDirty()
+            generate(frame, size, bag)
+            if bag == 0 then
+                openingBag = frame
+                function frame:EnumerateValidItems() return ipairs({potion}) end
+                frame:AddItemsForRefresh()
+                frame.EnumerateValidItems = nil
+            end
+            ContainerFrameSettingsManager:GetBagsShown()
+        end
+        for attempt=1,2 do
+            combined = attempt == 2
+            visit()
+            assert(free==attempt and paid==0 and window:IsShown() and not LitePlusBank)
+            assert(not openingBag.refresh, "the hidden bag load should be cancelled after the free tab request")
+            fire("ITEM_DATA_LOAD_RESULT", data[0][1].itemID, true)
+            if attempt==1 then
+                leave()
+                assert(not window:IsShown() and not IsAnyBagOpen())
+                assert(not ContainerFrameSettingsManager.bagsShown, "closing hidden bags must invalidate the native list")
+            end
+        end
+        ContainerFrame_GenerateFrame = generate
+    end
+    print("PASS: repeated free tab requests leave the native bag list and pending load intact during bank OnShow")
     purchased,sizes[6] = 1,48
     if paginated then fire("PLAYERBANKSLOTS_CHANGED",1) end
     fire("BANK_TABS_CHANGED",0);tick()
     assertNative(48,1)
     leave()
+    for _, mode in ipairs({false, true}) do
+        combined = mode
+        ToggleBackpack();visit();assert(window:IsShown())
+        leave();assert(window:IsShown(), "a manual open in the same frame must survive a bank visit")
+        window:Hide();tick()
+        visit();ToggleBackpack();leave()
+        assert(not window:IsShown() and not IsAnyBagOpen(), "a manual close must survive bank dismissal")
+    end
     local getItem, initialReads = C_Container.GetContainerItemInfo, 0
     C_Container.GetContainerItemInfo = function(bag,slot)
         if bag==6 then initialReads=initialReads+1 end
@@ -2602,7 +2656,7 @@ local function checkBank()
     leave()
     assert(not StackSplitFrame.owner)
     assert(window:IsVisible(),"bank close must keep a manually opened backpack")
-    assert(free==1 and paid==1)
+    assert(free==2 and paid==1)
     local numCreated=created
     visit()
     assert(view:IsVisible() and view.buttons[11][16]==ore and created==numCreated)
@@ -2658,8 +2712,8 @@ local function checkBagUpdates()
         sourceRange("function ContainerFrame_OnEvent", "function ContainerFrame_AddButtons_BagFilters")))()
     loadRange("function ContainerFrame_OnLoad", "function ContainerFrame_UpdatePortraitPosition")
     loadRange("function ContainerFrameMixin:UpdateIfShown()", "function ContainerFrameMixin:UpdateCooldowns()")
+    loadRange("function ContainerFrame_UpdateAll()", "function ContainerFrame_UpdateLocked(")
     loadRange("function ContainerFrame_GenerateFrame(", "local function GetInitialContainerFrameOffsetX")
-    assert(loadstring(readSource("Blizzard_ObjectAPI/Mainline/ContinuableContainer.lua")))()
     ContainerFrameCombinedBagsMixin={}
     loadRange("function ContainerFrameCombinedBagsMixin:OnLoad()", "function ContainerFrameCombinedBagsMixin:OnShow()")
     CreateFramePool, ContainerFrame_UpdatePortraitPosition = noop,noop
@@ -2741,10 +2795,42 @@ local function checkBagUpdates()
     setupFrame(ContainerFrameCombinedBags)
     local function reset() nativeItems,questReads,itemReads=0,0,0 end
 
+    -- With no other panels up, a hidden bag must not consume the next Escape.
+    local menuShown
+    local env = setmetatable({
+        GetUIPanel=noop, HideUIPanel=noop, UpdateUIPanelPositions=noop,
+        securecallfunction=function(fn, ...) return fn(...) end,
+        GameMenuFrame_Show=function() menuShown=true end,
+    }, {__index=_G})
+    function env.securecall(name, ...) return env[name](...) end
+    setfenv(assert(loadstring(readSource("Blizzard_GameMenuEsc/Blizzard_GameMenuEsc.lua"))),env)()
+    local manager = readSource("Blizzard_UIParentPanelManager/Shared/UIParentPanelManager.lua")
+    local dismiss = sourceRange("function CloseSpecialWindows()", "function UpdateUIPanelPositions(currentFrame)", manager)
+    setfenv(assert(loadstring(dismiss)),env)()
+    local merchant = CreateFrame("Frame", "BankRegressionMerchant")
     for _,mode in ipairs({false,true}) do
         combined=mode
         local main=combined and ContainerFrameCombinedBags or ContainerFrame1
         ns.Backpack.SetEnabled(true);tick()
+        for _,open in ipairs({ToggleBackpack, ToggleAllBags}) do
+            open();tick();assert(window:IsVisible())
+            input(window.CloseButton,"OnClick","LeftButton");tick()
+            menuShown=false
+            env.ToggleGameMenu();tick()
+            assert(menuShown, "after closing with X the first Escape should reach the menu")
+        end
+
+        -- A merchant forces an update on close if it didn't open the bags.
+        -- Hidden loads must still cancel immediately outside the bank.
+        ToggleBackpack();tick()
+        OpenAllBags(merchant,true);tick()
+        uncached[250]=true
+        CloseAllBags(merchant,true)
+        assert(window:IsShown() and not main.refresh and not hasItemWait(250))
+        reset();finishItemLoad(250);tick()
+        assert(nativeItems==0 and itemReads==0,"an early item callback redrew hidden bags after merchant close")
+        window:Hide();tick()
+
         reset();OpenAllBags();tick()
         -- GenerateFrame renders once synchronously even below a hidden parent.
         assert(nativeItems==26 and itemReads==54 and main:IsShown() and not main:IsVisible())
@@ -2927,6 +3013,7 @@ local function checkBagUpdates()
     assert(ContainerFrame2:GetParent()==hiddenParent and ContainerFrame2:IsEventRegistered("QUEST_ACCEPTED"))
     ns.Backpack.SetEnabled(false);tick()
     assert(not ContainerFrame1:IsEventRegistered("QUEST_ACCEPTED"))
+    print("PASS: first Escape reaches the menu after X, and merchant dismissal cancels hidden loads immediately")
     print("PASS: native combined and individual bag refresh counts, partial batches, shared loads, quest events and combat restoration")
     print("PASS: cached and asynchronous backpack slots stay hidden until readable, retry individually and stop on close")
     print("PASS: paused quest events survive restricted handoff and resume on the next permitted native refresh")

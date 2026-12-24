@@ -269,6 +269,8 @@ local function closeNativeBags()
     forwarding = true
     CloseAllBags()
     forwarding = false
+    -- Hidden bags miss OnHide. Blizzard already rebuilds this list on open.
+    ContainerFrameSettingsManager:MarkBagsShownDirty()
 end
 
 local function updateBagHighlights()
@@ -355,16 +357,30 @@ local function createWindow()
     end)
 end
 
+-- BankFrame opens bags before it requests the free first tab. Let its OnShow
+-- finish before cancelling a hidden bag's load, and never cancel a newer one.
+local bankLoads = {}
+local function cancelBankLoads()
+    for frame, load in pairs(bankLoads) do
+        bankLoads[frame] = nil
+        local current, parent = frame.refresh, frame:GetParent()
+        if canaccessallvalues(current, parent) and current == load and parent == hiddenParent then
+            frame:CancelRefresh()
+        end
+    end
+end
+
 local function queueNativeAction(action)
     if not active or forwarding then return end
-    ContainerFrameSettingsManager:MarkBagsShownDirty()
-    pendingAction = action
+    pendingAction = action or pendingAction
     -- Open/close/toggle entry points call one another; the outermost action wins.
     routing:SetScript("OnUpdate", function(self)
         self:SetScript("OnUpdate", nil)
         local action = pendingAction
         pendingAction = nil
         if not active then return end
+        if next(bankLoads) then cancelBankLoads() end
+        if not action then return end
         if action == "close" or (action == "toggle" and window:IsShown()) then
             if window:IsShown() then window:Hide() else closeNativeBags() end
         elseif ContainerFrame_AllowedToOpenBags() then
@@ -389,7 +405,13 @@ local function onNativeRefresh(frame)
     end
     -- Opening a hidden container can start an asynchronous render. Its next
     -- Hide won't run OnHide because its parent is already invisible.
-    if frame:GetParent() == hiddenParent then
+    local load, parent = frame.refresh, frame:GetParent()
+    if not canaccessallvalues(load, parent) or not load or parent ~= hiddenParent then return end
+    local nativeBank = BankFrame and BankFrame:IsVisible()
+    if issecretvalue(nativeBank) or nativeBank then
+        bankLoads[frame] = load
+        queueNativeAction()
+    else
         frame:CancelRefresh()
     end
 end
@@ -452,12 +474,15 @@ applyState = function()
     events:UnregisterAllEvents()
     if options.enabled and not active then
         createWindow()
-        local wasOpen = IsAnyBagOpen()
+        -- IsAnyBagOpen can initialize the shared container list later read by BankFrame.
+        local wasOpen = false
         -- Keep native shown flags and NPC ownership while replacing only their visibility.
         if not hiddenParent then hiddenParent = CreateFrame("Frame"); hiddenParent:Hide() end
         for i = 0, NUM_CONTAINER_FRAMES do
             local frame = nativeFrame(i)
             if frame then
+                local shown = frame:IsShown()
+                if not issecretvalue(shown) and shown then wasOpen = true end
                 local saved = nativeParents[frame] or { paused = {} }
                 saved.parent = frame:GetParent()
                 nativeParents[frame] = saved
@@ -474,6 +499,7 @@ applyState = function()
         pendingAction = nil
         window:Hide()
         closeNativeBags()
+        cancelBankLoads()
         for frame, saved in pairs(nativeParents) do
             resumeNativeEvents(frame, saved)
             if frame:GetParent() == hiddenParent then frame:SetParent(saved.parent) end
