@@ -2,8 +2,10 @@ local _, ns = ...
 local scanner = { stallTimeout = 60 }
 ns.AuctionScanner = scanner
 
-local BATCH_MS, MAX_ROUNDS, NEW_PER_ROUND = 4, 250, 4
+local BATCH_MS, MAX_ROUNDS, NEW_PER_ROUND = 6, 250, 4
+local SAMPLE_EVERY = 97 -- Avoid aligning with the four new rows and one retry per round.
 local NAME_GRACE, LOAD_INTERVAL = 2, 0.4
+local IDS_PER_SECOND, MAX_EXTRA_GRACE = 64, 2
 local itemEvents = CreateFrame("Frame")
 local scan
 
@@ -20,10 +22,12 @@ local function finish(failure)
     state.pendingCount = state.cursor - state.done - state.skipped
     local stats = state.performance
     if stats then
-        stats.reads = state.cursor + stats.retryReads + stats.finalReads
         stats.scanMs = (GetTimePreciseSec() - state.readStarted) * 1000
+        stats.listingCalls = stats.reads - stats.reusedListings
+        stats.sampleLuaMs = math.max(0, stats.sampleQuoteMs - stats.sampleApiMs)
     end
     scan = nil
+    itemEvents:SetScript("OnUpdate", nil)
     itemEvents:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     if state.timer then state.timer:Cancel() end
     if state.timeout then state.timeout:Cancel() end
@@ -52,6 +56,7 @@ local function waitForName(state, id, index)
         if issecretvalue(exists) or not exists then return end
         group = {}
         state.byItem[id] = group
+        state.waitingIDs = state.waitingIDs + 1
     end
     -- Index the row before requesting data: a load result can be synchronous.
     group[#group + 1] = index
@@ -73,8 +78,9 @@ local function waitForName(state, id, index)
         local now = GetTime()
         for itemID, requestedAt in pairs(state.requested) do
             if now - requestedAt >= LOAD_INTERVAL then
-                local cached = state.byItem[itemID] and C_Item.IsItemDataCachedByID(itemID)
-                if not state.byItem[itemID] or (not issecretvalue(cached) and cached == true) then
+                local waiting = state.byItem[itemID] or (state.probes and state.probes[itemID])
+                local cached = waiting and C_Item.IsItemDataCachedByID(itemID)
+                if not waiting or (not issecretvalue(cached) and cached == true) then
                     state.requested[itemID] = nil
                 else
                     state.requested[itemID] = now
@@ -86,12 +92,25 @@ local function waitForName(state, id, index)
     end)
 end
 
-local function readRow(state, index, final)
-    local problem, id = state.readQuote(state.prices, index)
-    if not problem then state.done = state.done + 1; return end
+local function readRow(state, index, final, retry, probe)
+    local stats = state.performance
+    local sample = stats.reads % SAMPLE_EVERY == 0 and stats
+    stats.reads = stats.reads + 1
+    local started = sample and GetTimePreciseSec()
+    local problem, id, cached = state.readQuote(state, index, sample, retry)
+    if sample then
+        stats.sampleReads = stats.sampleReads + 1
+        stats.sampleQuoteMs = stats.sampleQuoteMs + (GetTimePreciseSec() - started) * 1000
+    end
+    if not problem then
+        state.done = state.done + 1
+        if probe then stats.graceResolved = stats.graceResolved + 1
+        elseif stats.extraGraceMs > 0 then stats.lateResolved = stats.lateResolved + 1 end
+        return
+    end
     state.problem, state.problemID, state.problemIndex = problem, id, index
     if not final then
-        state.pending[index] = true
+        state.pending[index] = cached or true
         if problem == "item_name" then waitForName(state, id, index) end
         return
     end
@@ -99,6 +118,21 @@ local function readRow(state, index, final)
     if not id or id == 0 then state.unidentified = true
     elseif problem == "quote_fields" then state.invalidPrices[id] = true
     else state.excluded[id] = true end
+end
+
+-- Count distinct items still waiting for a name, not invalid prices or the
+-- thousands of listings that can belong to a single ID. Extend only once.
+local function checkNameGrace(state, now)
+    local stats = state.performance
+    stats.pendingAtGrace = state.cursor - state.done
+    stats.nameIDsAtGrace = state.waitingIDs
+    local extra = math.min(MAX_EXTRA_GRACE, math.floor(state.waitingIDs / IDS_PER_SECOND))
+    if extra == 0 or now >= state.finalAt + extra then return end
+    state.finalAt = state.finalAt + extra
+    stats.extraGraceMs = extra * 1000
+    -- Some links appear without another load event. Keep the original
+    -- two-second check, draining its groups within the normal frame budget.
+    state.probes, state.byItem, state.waitingIDs = state.byItem, {}, 0
 end
 
 -- A single item load can release thousands of listings. Give each round
@@ -122,15 +156,28 @@ local function readBatch(state, final, deadline)
             end
             readRow(state, index, final)
         end
+        if not final and state.probes and #ready == 0 then
+            local id, group = next(state.probes, state.probeID)
+            if group then
+                state.probeID = id
+                state.probes[id] = nil
+                group.probe = true
+                ready[1] = group
+            else
+                state.probes = nil
+            end
+        end
         if not final and #ready > 0 then
             local group = ready[#ready]
             local index = table.remove(group)
             if #group == 0 then table.remove(ready) end
+            local retry = state.pending[index]
             state.pending[index] = nil
             stats.retryReads = stats.retryReads + 1
+            if group.probe then stats.graceReads = stats.graceReads + 1 end
             -- A load event can precede the link. Rejoin the same pending
             -- set on failure without extending the grace period.
-            readRow(state, index, false)
+            readRow(state, index, false, not group.probe and retry, group.probe)
         elseif not final and state.cursor == state.total then
             return
         end
@@ -138,11 +185,21 @@ local function readBatch(state, final, deadline)
     end
 end
 
-local function processScan(state)
-    if scan ~= state then return end
-    state.timer = nil
-    local final = state.finalAt and GetTime() >= state.finalAt
+local function processScan()
+    local state = scan
+    if not state or not state.total then return end
+    -- The reply and OnUpdate can run in the same frame. Spend at most one
+    -- batch budget in that frame, even when an item event wakes the scan.
+    local now = GetTime()
+    if state.batchEnd and state.lastProgress == now then return end
+    -- Rearm only after a successful batch. A read error must not skip a row
+    -- and keep running every frame instead of reaching the stall timeout.
+    itemEvents:SetScript("OnUpdate", nil)
     local stats, started = state.performance, GetTimePreciseSec()
+    if state.finalAt and now >= state.finalAt and not stats.pendingAtGrace then
+        checkNameGrace(state, now)
+    end
+    local final = state.finalAt and now >= state.finalAt
     if state.batchEnd and state.cursor < state.total then
         stats.maxGapMs = math.max(stats.maxGapMs, (started - state.batchEnd) * 1000)
     end
@@ -158,33 +215,48 @@ local function processScan(state)
         stats.firstPassMs = (state.batchEnd - state.readStarted) * 1000
         stats.firstPassBatches = stats.batches
     end
-    state.lastProgress = GetTime()
+    state.lastProgress = now
     if state.done + state.skipped == state.total then
         finish()
-    else
-        local delay = 0.01
-        if state.cursor == state.total then
-            state.finalAt = state.finalAt or state.lastProgress + NAME_GRACE
-            if #state.ready == 0 then delay = math.max(delay, state.finalAt - state.lastProgress) end
-        end
-        state.timer = C_Timer.NewTimer(delay, function() processScan(state) end)
-        state.onProgress()
+        return
     end
+    if state.cursor == state.total and not final then
+        state.finalAt = state.finalAt or now + NAME_GRACE
+        if #state.ready == 0 and not state.probes then
+            -- No runnable work. Sleep until a load event or the original deadline.
+            state.timer = C_Timer.NewTimer(state.finalAt - now, function()
+                if scan ~= state then return end
+                state.timer = nil
+                processScan()
+            end)
+        end
+    end
+    if not state.timer then itemEvents:SetScript("OnUpdate", processScan) end
+    state.onProgress()
 end
 
 itemEvents:SetScript("OnEvent", function(_, _, id, success)
     local state = scan
     if not state or issecretvalue(id) or type(id) ~= "number" or issecretvalue(success) or success ~= true then return end
     local group = state.byItem[id]
-    if not group then return end
-    state.byItem[id] = nil
+    if group then
+        state.byItem[id] = nil
+        state.waitingIDs = state.waitingIDs - 1
+    elseif state.probes and state.probes[id] then
+        -- A real completion takes priority over the scheduled two-second check.
+        group = state.probes[id]
+        state.probes[id] = nil
+    else
+        return
+    end
     local ready = state.ready
     ready[#ready + 1] = group
     -- Wake the grace-period timer once for a burst of completions. Do not
     -- reset the deadline or process thousands of listings inside the event.
-    if #ready == 1 and state.timer and state.finalAt and GetTime() < state.finalAt then
+    if state.timer and GetTime() < state.finalAt then
         state.timer:Cancel()
-        state.timer = C_Timer.NewTimer(0.01, function() processScan(state) end)
+        state.timer = nil
+        itemEvents:SetScript("OnUpdate", processScan)
     end
 end)
 
@@ -193,7 +265,7 @@ function scanner.Start(state, responseTimeout, readQuote, onProgress, onFinish)
     state.readQuote, state.onProgress, state.onFinish = readQuote, onProgress, onFinish
     state.cursor, state.done, state.lastProgress = 0, 0, GetTime()
     state.prices, state.pending, state.requested = {}, {}, {}
-    state.byItem, state.ready = {}, {}
+    state.byItem, state.ready, state.waitingIDs = {}, {}, 0
     state.skipped, state.excluded, state.invalidPrices = 0, {}, {}
     scan = state
     if responseTimeout then
@@ -208,8 +280,11 @@ function scanner.Receive(total)
     if scan.timeout then scan.timeout:Cancel() end
     scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
     scan.readStarted = GetTimePreciseSec()
-    scan.performance = { batches = 0, retryReads = 0, finalReads = 0,
+    scan.performance = { budgetMs = BATCH_MS, batches = 0, reads = 0, retryReads = 0, finalReads = 0,
+        extraGraceMs = 0, graceReads = 0, graceResolved = 0, lateResolved = 0,
+        reuseAttempts = 0, reusedListings = 0, baseKeysBuilt = 0,
+        sampleEvery = SAMPLE_EVERY, sampleReads = 0, sampleQuoteMs = 0, sampleApiMs = 0,
         workMs = 0, maxBatchMs = 0, budgetBatches = 0, maxGapMs = 0 }
     checkScanTimeout(scan)
-    processScan(scan)
+    processScan()
 end

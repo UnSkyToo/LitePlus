@@ -188,24 +188,9 @@ function module.GetScanStatus()
     return remaining, incomplete and attempt.status, ready
 end
 
-local function readScanQuote(prices, index)
-    local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, owner, fullName, _, id, ready =
-        C_AuctionHouse.GetReplicateItemInfo(index)
-    if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
-        return "quote_fields", number(id) and id or nil
-    end
-    if quantity == 0 or buyout == 0 then return end
-    -- Numeric listing fields are usable before names or other item data load.
-    -- Always keep the base item quote; names are only needed to refine gear.
-    local price = buyout / quantity
-    local key, kind, name, link = store.AddScanPrice(prices, id, price, index, listing, ready)
-    if not key then return "item_name", id end
-    if kind == false and not (shoppingListings and shoppingListings[id]) then return end
-    -- Keep a separate, session-only list. A listing name may be enough for
-    -- pricing even when its link would score the wrong random attributes.
-    if not playerAliases or ownListing(owner, fullName) then return end
-    -- Only add quantities once the row is resolved. Name retries may have
-    -- already contributed to the minimum above.
+-- Quantities and offers are staged only once, after the variant is confirmed.
+local function addOffer(id, quantity, price, key, kind, name, link, sample)
+    local started = sample and GetTimePreciseSec()
     if shoppingListings and shoppingListings[id] then
         marketData.Add(shoppingListings[id], price, quantity)
     end
@@ -218,6 +203,45 @@ local function readScanQuote(prices, index)
         end
         if price == offer.price and link then offer.link = link end
     end
+    if sample then store.RecordScanCall(sample, "sampleOffer", started, true) end
+end
+
+local function readScanQuote(scan, index, sample, retry)
+    local checkedLink
+    if retry and type(retry) == "table" then
+        scan.performance.reuseAttempts = scan.performance.reuseAttempts + 1
+        local key
+        key, checkedLink = store.RetryScanPrice(scan, index, retry, sample)
+        if key then
+            scan.performance.reusedListings = scan.performance.reusedListings + 1
+            if playerAliases and not retry.own then
+                addOffer(retry.id, 1, retry.price, key, "gear", retry.name, checkedLink, sample)
+            end
+            return
+        end
+    end
+    local started = sample and GetTimePreciseSec()
+    local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, owner, fullName, _, id, ready =
+        C_AuctionHouse.GetReplicateItemInfo(index)
+    if sample then store.RecordScanCall(sample, "sampleListing", started) end
+    if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
+        return "quote_fields", number(id) and id or nil
+    end
+    if quantity == 0 or buyout == 0 then return end
+    local price = buyout / quantity
+    local key, kind, name, link = store.AddScanPrice(scan, id, price, index, listing, ready, sample, checkedLink)
+    if not key then
+        -- An incomplete row can still have a full localized variant name.
+        -- Never cache a guess about a seller that may finish loading later.
+        if name and quantity == 1 and (not playerAliases or text(fullName)) then
+            return "item_name", id, { id = id, name = name, price = price,
+                own = playerAliases and ownListing(owner, fullName) }
+        end
+        return "item_name", id
+    end
+    if kind == false and not (shoppingListings and shoppingListings[id]) then return end
+    if not playerAliases or ownListing(owner, fullName) then return end
+    addOffer(id, quantity, price, key, kind, name, link, sample)
 end
 
 local function saveScan(state)
@@ -303,6 +327,7 @@ local function beginScan(request, responseTimeout)
     refresh.Cancel()
     pendingReply = nil
     local state = request or { market = marketKey, serial = untrackedSerial }
+    state.baseKeys = {}
     untrackedSerial = store.NextSerial()
     -- Only an observed request establishes a cooldown, never its reply time.
     if state.stamp then

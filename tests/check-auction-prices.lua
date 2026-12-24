@@ -97,8 +97,17 @@ GameTooltip = {
 }
 ItemRefTooltip = { IsForbidden = function() return false end, IsShown = function() return false end }
 ns.ItemTips = { RefreshPrices = function() end, GetShownItemID = function() end }
-loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner", "AuctionMarket", "AuctionRefresh",
-    "AuctionQuotes", "AuctionSearch", "AuctionPrices", "CraftingCosts")
+loadAddon(ns, "Core", "Locales", "VendorRejections", "AuctionScanner")
+-- Run the scanner's unparented frame independently of the visible auction tab.
+local driver, frameTime = mock.frames[#mock.frames], 1 / 60
+driver:Show()
+function driver:SetScript(event, fn)
+    mock.methods.SetScript(self, event, fn)
+    if event ~= "OnUpdate" then return end
+    if self.ticker then self.ticker:Cancel(); self.ticker = nil end
+    if fn then self.ticker = C_Timer.NewTicker(frameTime, function() fn(self, frameTime) end) end
+end
+loadAddon(ns, "AuctionMarket", "AuctionRefresh", "AuctionQuotes", "AuctionSearch", "AuctionPrices", "CraftingCosts")
 -- Start with a selected helper tab; exercise the full tab lifecycle below.
 loadAddon(ns, "AuctionHelper")
 ns.AuctionHelper.IsShown = function() return AuctionHouseFrame:IsShown() end
@@ -220,18 +229,132 @@ advance(1)
 assert(price(1, "Ore").price == 80, "cold item data is retried")
 
 replicate = {}
+frameTime = 1 / 144
 for i = 1, 1001 do replicate[i] = auction(1, "Ore", 1, 90) end
-start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+start()
+assert(not driver.scripts.OnUpdate, "waiting for the server does not need frame updates")
+fire("REPLICATE_ITEM_LIST_UPDATE")
 assert(ns.AuctionScanner.GetProgress() == 1000, "fast reads still have a fixed upper bound")
+driver.scripts.OnUpdate(driver, frameTime)
+assert(ns.AuctionScanner.GetProgress() == 1000, "reply and update in one frame share a single budget")
 assert(price(1, "Ore").price == 80, "first batch does not publish partial snapshot")
-advance(1)
-assert(price(1, "Ore").price == 90, "multi-batch complete snapshot is published")
+advance(frameTime)
+assert(price(1, "Ore").price == 90, "the next frame can publish before the old 10 ms delay")
+assert(not driver.scripts.OnUpdate, "finish detaches the frame driver")
 do
     local stats = saved.auctionPrices.lastScanAttempt.performance
     assert(stats.batches == 2 and stats.reads == 1001 and stats.firstPassBatches == 2 and stats.budgetBatches == 0)
-    assert(math.abs(stats.firstPassMs - 10) < 0.01 and math.abs(stats.maxGapMs - 10) < 0.01)
+    assert(math.abs(stats.firstPassMs - frameTime * 1000) < 0.01 and math.abs(stats.maxGapMs - frameTime * 1000) < 0.01)
+    assert(stats.budgetMs == 6 and stats.sampleEvery == 97 and stats.sampleReads == 11 and stats.sampleListingCalls == 11)
+    assert(stats.baseKeysBuilt == 1 and stats.listingCalls == 1001)
+    assert(not stats.sampleLinkCalls and not stats.sampleTypeCalls, "cached materials skip link and type lookups")
     assert(stats.saveMs == 0 and stats.publishMs == 0 and stats.workMs == 0, "timer waits are not active work")
     for _, value in pairs(stats) do assert(type(value) == "number", "only aggregate numbers belong in saved statistics") end
+end
+frameTime = 1 / 60
+
+-- Charge distinct costs to the real read path. Rows 1 and 98 sample gear,
+-- row 2 is unsampled gear and row 195 is a sampled bid-only listing.
+do
+    local precise, micros, calls = GetTimePreciseSec, 0, {}
+    local function measure(owner, method, cost)
+        local original = owner[method]
+        owner[method] = function(...)
+            micros = micros + cost
+            calls[method] = (calls[method] or 0) + 1
+            return original(...)
+        end
+        return function() owner[method] = original end
+    end
+    local armor = auction(7115, "Sample armor", 1, 450)
+    names[7115] = armor[1]
+    replicate = {}
+    for i = 1, 195 do replicate[i] = auction(1, "Ore", 1, 0) end
+    replicate[1], replicate[2], replicate[98] = armor, armor, armor
+    start()
+    function GetTimePreciseSec() return GetTime() + micros / 1000000 end
+    local restore = {
+        measure(C_AuctionHouse, "GetReplicateItemInfo", 1), measure(C_AuctionHouse, "GetReplicateItemLink", 2),
+        measure(C_Item, "GetItemInfoInstant", 3), measure(C_Item, "GetItemNameByID", 4),
+        measure(C_Item, "GetItemInfo", 5), measure(ns.AuctionQuotes, "AddScanPrice", 6),
+    }
+    fire("REPLICATE_ITEM_LIST_UPDATE")
+    for _, reset in ipairs(restore) do reset() end
+    GetTimePreciseSec = precise
+    local stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(calls.GetReplicateItemInfo == 195 and calls.GetReplicateItemLink == 3 and calls.GetItemInfoInstant == 4
+        and calls.GetItemNameByID == 6 and calls.GetItemInfo == 3 and calls.AddScanPrice == 3, "sampling never rereads data")
+    assert(stats.sampleReads == 3 and stats.sampleListingCalls == 3 and stats.sampleLinkCalls == 2
+        and stats.sampleTypeCalls == 1 and stats.sampleLinkIDCalls == 2 and stats.sampleNameCalls == 4
+        and stats.sampleInfoCalls == 2 and price(7115, armor[1]).price == 450)
+    local function near(ms, us) return math.abs(ms * 1000 - us) < 0.01 end
+    assert(near(stats.sampleListingMs, 3) and near(stats.sampleLinkMs, 4) and near(stats.sampleTypeMs, 3)
+        and near(stats.sampleLinkIDMs, 6) and near(stats.sampleNameMs, 16) and near(stats.sampleInfoMs, 10))
+    assert(near(stats.sampleApiMs, 42) and near(stats.sampleLuaMs, 12) and near(stats.sampleQuoteMs, 54))
+    assert(stats.sampleBaseCalls == 2 and stats.sampleVariantCalls == 2 and stats.sampleOfferCalls == 2)
+end
+
+-- Only a matching full name, link and known seller can avoid rereading a
+-- listing. A newly known seller or a different suffix needs fresh fields.
+do
+    local id, bear, owl = 7116, "Elmo of the Bear", "Elmo of the Owl"
+    local first, second = "item:7116:bear", "item:7116:owl"
+    names[id], names[first], names[second] = "Elmo", bear, owl
+    local function pending(price, seller)
+        local row = auction(id, bear, 1, price, false)
+        row[15], row.link = seller, ""
+        return row
+    end
+    local list, get, calls = ns.ShoppingList, C_AuctionHouse.GetReplicateItemInfo, 0
+    ns.ShoppingList = { GetTrackedItems = function() return { [id] = true } end }
+    C_AuctionHouse.GetReplicateItemInfo = function(index) calls = calls + 1; return get(index) end
+    replicate = { pending(50), pending(80, "Other-TestRealm"), pending(60, "Seller-TestRealm"),
+        pending(100, "Other-TestRealm") }
+    for i = 5, 97 do replicate[i] = auction(1, "Ore", 1, 90) end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    assert(select(3, ns.AuctionScanner.GetProgress()) == 4)
+    for i = 1, 4 do replicate[i].link, replicate[i][18] = first, true end
+    replicate[1][15] = "Seller-TestRealm"
+    replicate[2][1], replicate[2].link = owl, second
+    fire("ITEM_DATA_LOAD_RESULT", id, true); advance(0.1)
+    C_AuctionHouse.GetReplicateItemInfo = get
+    local stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(calls == 99 and stats.listingCalls == calls and stats.reuseAttempts == 3 and stats.reusedListings == 2
+        and stats.reads == 101 and stats.retryReads == 4)
+    assert(stats.sampleReads == 2 and stats.sampleListingCalls == 1 and stats.sampleVariantCalls == 1)
+    assert(price(id, bear).price == 50 and price(id, owl).price == 80)
+    assert(ns.AuctionMarket.Cost(id, 2) == 180 and not ns.AuctionMarket.Cost(id, 3))
+    local offers = {}
+    for _, entry in ipairs(ns.AuctionPrices.GetGearSnapshot().rows) do offers[entry.link] = entry.price end
+    assert(offers[first] == 100 and offers[second] == 80)
+    local wrong = pending(20, "Other-TestRealm")
+    replicate = { wrong, auction(id, bear, 1, 70) }
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    wrong.link, wrong[18] = "item:7117:bear", true
+    names[wrong.link] = bear
+    fire("ITEM_DATA_LOAD_RESULT", id, true); advance(2.1)
+    local failed = saved.auctionPrices.lastScanAttempt
+    assert(failed.status == "partial" and failed.performance.reusedListings == 0 and failed.performance.finalReads == 1)
+    assert(price(id, bear).price == 50 and not ns.AuctionMarket.Cost(id, 1)
+        and #ns.AuctionPrices.GetGearSnapshot().rows == 0, "a mismatched link cannot confirm this item's other offers")
+    ns.ShoppingList = list
+    ns.AuctionMarket.SyncTracked()
+end
+
+-- A fault in a later frame must surface once, without advancing past the
+-- failed listing or publishing the partial snapshot.
+do
+    local get, previous = C_AuctionHouse.GetReplicateItemInfo, price(1, "Ore")
+    replicate = {}
+    for i = 1, 1002 do replicate[i] = auction(1, "Ore", 1, 1) end
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    C_AuctionHouse.GetReplicateItemInfo = function() error("simulated listing fault") end
+    local ok, err = pcall(advance, 0.1)
+    C_AuctionHouse.GetReplicateItemInfo = get
+    assert(not ok and err:find("simulated listing fault", 1, true) and not driver.scripts.OnUpdate)
+    advance(61)
+    assert(not ns.AuctionScanner.IsActive() and saved.auctionPrices.lastScanAttempt.status == "timeout"
+        and price(1, "Ore") == previous)
 end
 
 -- A large valid response can arrive late and still be making steady progress
@@ -251,7 +374,7 @@ do
     ns.AuctionQuotes.Commit = function(...) extra = extra + 0.012; return commit(...) end
     ns.AuctionMarket.FinishScan = function(...) extra = extra + 0.003; return publish(...) end
     start(); advance(55); fire("REPLICATE_ITEM_LIST_UPDATE")
-    assert(reads == 252, "stop at the first group crossing the 4 ms budget")
+    assert(reads == 376, "stop at the first group crossing the 6 ms budget")
     advance(6)
     assert(ns.AuctionScanner.IsActive() and not price(7010, "Large scan ore"),
         "a large scan must continue beyond 60 seconds while batches are progressing")
@@ -259,9 +382,11 @@ do
     GetTimePreciseSec, C_AuctionHouse.GetReplicateItemInfo = precise, get
     ns.AuctionQuotes.Commit, ns.AuctionMarket.FinishScan = commit, publish
     local stats = saved.auctionPrices.lastScanAttempt.performance
-    assert(stats.reads == 200000 and stats.batches == math.ceil(200000 / 252) and stats.budgetBatches == stats.batches - 1)
-    assert(math.abs(stats.workMs - 3200) < 0.01 and math.abs(stats.maxBatchMs - 4.032) < 0.01)
-    assert(math.abs(stats.scanMs - stats.workMs - (stats.batches - 1) * 10) < 0.01)
+    assert(stats.reads == 200000 and stats.batches == math.ceil(200000 / 376) and stats.budgetBatches == stats.batches - 1)
+    assert(math.abs(stats.workMs - 3200) < 0.01 and math.abs(stats.maxBatchMs - 6.016) < 0.01)
+    assert(math.abs(stats.scanMs - stats.workMs - (stats.batches - 1) * frameTime * 1000) < 0.01)
+    assert(stats.sampleReads == math.ceil(reads / 97) and stats.sampleListingCalls == stats.sampleReads)
+    assert(math.abs(stats.sampleListingMs - stats.sampleReads * 0.016) < 0.001)
     assert(math.abs(stats.saveMs - 12) < 0.01 and math.abs(stats.publishMs - 3) < 0.01)
 end
 assert(price(7010, "Large scan ore") and price(7010, "Large scan ore").price == 100,
@@ -355,13 +480,14 @@ do
     burst[1] = "Burst armor"
     fire("ITEM_DATA_LOAD_RESULT", 7107, true)
     assert(reads[799] == 1 and requests[7107] == 1)
-    advance(0.015)
+    advance(0.02)
     local visited, _, waiting = ns.AuctionScanner.GetProgress()
     assert(visited == 2000 and waiting == 550 and not price(7107, burst[1]))
     advance(0.1)
     local mixed = saved.auctionPrices.lastScanAttempt.performance
     assert(mixed.firstPassBatches == 5 and mixed.batches == 5 and mixed.reads == 5800
         and mixed.retryReads == 800 and mixed.finalReads == 0 and price(7107, burst[1]).price == 600)
+    assert(mixed.sampleReads == math.ceil(5800 / 97), "retries participate in the same sampling sequence")
     for i = 0, 4999 do assert(reads[i] == (i < 800 and 2 or 1)) end
 
     -- A cancelled grace-period retry still respects the retry cap.
@@ -369,21 +495,23 @@ do
     local many = auction(7103, nil, 1, 600, false)
     for i = 1, 800 do replicate[i] = many end
     start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(0.1)
+    assert(not driver.scripts.OnUpdate, "waiting for names does not poll on each frame")
     many[1] = "Delayed armor"
     fire("ITEM_DATA_LOAD_RESULT", 7103, true)
     assert(select(3, ns.AuctionScanner.GetProgress()) == 800 and requests[7103] == 1)
-    advance(0.015)
+    advance(0.02)
     assert(select(3, ns.AuctionScanner.GetProgress()) == 550 and not price(7103, many[1]))
     close(); advance(3); fire("ITEM_DATA_LOAD_RESULT", 7103, true)
     assert(not listening() and not price(7103, many[1]) and saved.auctionPrices.lastScanAttempt.pending == 550,
         "closing while loaded groups are queued discards the scan and its callbacks")
     assert(saved.auctionPrices.lastScanAttempt.performance.retryReads == 250)
+    assert(not driver.scripts.OnUpdate, "a cancelled retry cannot keep the driver running")
 
     -- A large queue can straddle the grace deadline. Final reads only visit
     -- the remaining rows, even if they were already queued by a load event.
     reads = {}
     many[1] = nil
-    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1.985)
+    start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(1.975)
     many[1] = "Late burst armor"
     fire("ITEM_DATA_LOAD_RESULT", 7103, true)
     advance(0.1)
@@ -493,6 +621,67 @@ assert(saved.auctionPrices.lastScanAttempt.status == "partial"
     and saved.auctionPrices.lastScanAttempt.finished - saved.auctionPrices.lastScanAttempt.started <= 3,
     "a trickle of arriving names must not extend finalization indefinitely")
 
+do
+    local function missingNames(count)
+        replicate = {}
+        for i = 1, count do replicate[i] = auction(810000 + i, nil, 1, i + 100) end
+        start(); fire("REPLICATE_ITEM_LIST_UPDATE")
+    end
+    missingNames(63)
+    advance(2.1)
+    local stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(stats.nameIDsAtGrace == 63 and stats.extraGraceMs == 0 and stats.finalReads == 63)
+
+    missingNames(64)
+    replicate[1][1] = "Visible at two seconds"
+    advance(2.1)
+    assert(select(3, ns.AuctionScanner.GetProgress()) == 63 and not driver.scripts.OnUpdate)
+    replicate[1][1] = nil
+    for i = 2, 64 do
+        replicate[i][1] = "Late armor " .. i
+        fire("ITEM_DATA_LOAD_RESULT", 810000 + i, true)
+    end
+    advance(0.1)
+    stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(stats.extraGraceMs == 1000 and stats.graceReads == 64 and stats.graceResolved == 1)
+    assert(stats.lateResolved == 63 and stats.scanMs < 2300 and stats.finalReads == 0)
+    assert(price(810001, "Visible at two seconds").price == 101 and not ns.AuctionScanner.IsActive())
+
+    -- Links arriving silently during the extension are picked up once at
+    -- the hard deadline. An unresolved item keeps its previous exact quote.
+    missingNames(128)
+    advance(3.8)
+    assert(ns.AuctionScanner.IsActive() and not driver.scripts.OnUpdate)
+    for i = 2, 128 do replicate[i][1] = "Silent armor " .. i end
+    advance(0.3)
+    local attempt = saved.auctionPrices.lastScanAttempt
+    stats = attempt.performance
+    assert(attempt.status == "partial" and attempt.skipped == 1 and attempt.missingVariants == 1)
+    assert(stats.pendingAtGrace == 128 and stats.extraGraceMs == 2000 and math.abs(stats.scanMs - 4000) < 0.01)
+    assert(stats.finalReads == 128 and stats.lateResolved == 127 and stats.graceReads == 128)
+    assert(price(810002, "Silent armor 2").price == 102 and price(810001, "Visible at two seconds").price == 101)
+
+    -- The extra check is frame-bounded. Item events may preempt unvisited
+    -- groups, but no listing should be counted a second time.
+    missingNames(355)
+    advance(2.001)
+    assert(driver.scripts.OnUpdate and ns.AuctionScanner.IsActive())
+    for i = 1, 355 do
+        replicate[i][1] = "Loaded armor " .. i
+        fire("ITEM_DATA_LOAD_RESULT", 810000 + i, true)
+    end
+    advance(0.1)
+    stats = saved.auctionPrices.lastScanAttempt.performance
+    assert(stats.graceReads == 250 and stats.reads == 355 + 250 + 355 and stats.lateResolved == 355)
+    assert(saved.auctionPrices.lastScanAttempt.status == "complete" and not driver.scripts.OnUpdate)
+    missingNames(128)
+    advance(2.2); close(); advance(3)
+    assert(saved.auctionPrices.lastScanAttempt.status == "cancelled" and not driver.scripts.OnUpdate)
+    assert(price(810002, "Loaded armor 2").price == 102)
+    open()
+    realPrint("PASS: distinct item grace, early completion, bounded silent retries and cancellation")
+end
+
 -- Reproduce the live market's shape: about 270k listings with tens of thousands
 -- still missing names at the tail. The useful prices must not wait for minutes.
 names[7021], names[70210] = "Base armor", "Preserved variant"
@@ -511,6 +700,7 @@ start(); fire("REPLICATE_ITEM_LIST_UPDATE"); advance(30)
 local partial = saved.auctionPrices.lastScanAttempt
 assert(partial.status == "partial" and partial.visited == 269382 and partial.skipped == 49381,
     "large unresolved tails finish with an explicit partial result")
+assert(partial.performance.extraGraceMs == 0, "one repeated item cannot extend the deadline")
 assert(partial.saved == 2 and partial.baseItems == 2 and partial.excludedItems == 0 and partial.missingVariants == 1
     and price(7020, "Ready ore").price == 100, "both base minima survive missing suffix data")
 assert(price(7021, "Preserved variant").price == 25,

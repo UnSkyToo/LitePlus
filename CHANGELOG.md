@@ -8,7 +8,8 @@
 
 ### Auction Helper
 
-- Full scans can read up to 1,000 new listings per batch when time allows. LitePlus keeps reading new listings while it retries items whose names arrived late.
+- Full scans now process one batch per frame while listings are ready. Each batch has a 6 ms target and can read up to 1,000 new listings alongside retries for late item names.
+- When many equipment names are still loading after two seconds, full scans allow up to two extra seconds to confirm variant prices. Scans finish early when all listings are ready.
 
 ### Maps and leveling
 

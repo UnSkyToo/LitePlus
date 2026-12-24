@@ -25,20 +25,39 @@
 
 ### 全量扫描性能
 
-每批最多执行 250 轮，每轮最多读取 4 条新挂单、补读 1 条已收到加载通知的挂单。每轮结束检查 4 毫秒预算，因此一次较慢的 API 调用仍可能使本批超时。首轮遍历结束后，未解决的挂单沿用 2 秒宽限期。到期只遍历仍待处理的行，包括已排队但尚未补读的行。
+收到回包时立即读取第一批，随后通过 `OnUpdate` 逐帧推进，每帧最多一批。每批最多执行 250 轮，每轮最多读取 4 条新挂单、补读 1 条挂单。每轮结束检查 6 毫秒预算，因此较慢的一轮可能使本批略超预算。
+
+首轮遍历结束后先等 2 秒。到时仍在等名称的不同物品 ID 每满 64 个，额外给 1 秒，最多加 2 秒，只计算一次。大量同 ID 挂单只算一个，单纯缺少价格字段不计入。延长时仍在第 2 秒开始分帧复查，防止漏掉没有加载通知的名称。资料到齐立即结束，没有可读行时停止逐帧回调。最后只复查仍待处理的行，包含尚未处理的加载通知。最长 4 秒的等待不包含最终分批读取耗时。
+
+只有单件装备已给出可用名称、价格和必要的卖家信息，但缺少链接时，才暂存候选。收到加载通知后，链接必须指向相同物品 ID，且独立确认与挂单一致、不同于基础名的完整名称，才能省去一次 `GetReplicateItemInfo`。条件不符时重新读取挂单。第 2 秒的主动复查和最终补读都读取完整挂单。候选仅在当前扫描期间使用，不写入存档。
 
 `LitePlusDB.auctionPrices.lastScanAttempt` 只保留最近一次尝试。收到有效的挂单总数后，扫描结束或取消时会写入 `performance`，不保存逐行或逐批明细。外层 `received - started` 是等待服务器的秒数，只观察到回包时没有 `started`。下表的耗时单位均为毫秒。
 
 | 字段 | 含义 |
 | --- | --- |
-| `reads`、`retryReads`、`finalReads` | 读取挂单总次数、加载通知后的补读次数、宽限期结束后的最终读取次数。总次数等于外层 `visited` 加后两项，和最终未解决的 `skipped` 含义不同。 |
+| `reads`、`retryReads`、`finalReads` | 处理行总次数、加载事件及延长期主动复查次数、最终读取次数。总次数等于外层 `visited` 加后两项，和最终未解决的 `skipped` 含义不同。 |
+| `pendingAtGrace`、`nameIDsAtGrace`、`extraGraceMs` | 第 2 秒待处理行数、仍在等待名称的不同物品 ID 数、获准延长的毫秒数。提前结束时前两项可缺省。 |
+| `graceReads`、`graceResolved`、`lateResolved` | 延长时第 2 秒主动复查的行数及其中读成功的行数，另有延长后通过加载通知或最终补读读成功的行数。`graceReads` 已计入 `retryReads`。成功行数不等于新增变体报价数。 |
+| `listingCalls`、`reuseAttempts`、`reusedListings` | 完整挂单查询次数、尝试复用次数和成功复用次数。完整查询次数等于 `reads - reusedListings`。 |
+| `baseKeysBuilt` | 本次扫描首次把物品 ID 转成基础价格键的次数。同一 ID 的不同挂单和补读共用该键。 |
 | `firstPassBatches`、`firstPassMs` | 从收到数据到首轮遍历结束的批次和耗时，包括穿插的补读与批间等待。提前中断时可能没有这两项。 |
 | `batches`、`scanMs` | 到读取停止为止的总批次与耗时，包含首轮。两段耗时之差是首轮结束后等待和补读的时间。 |
-| `workMs`、`maxBatchMs`、`budgetBatches` | 所有读取批次的执行时间之和、最慢一批的耗时、达到时间预算的批次数。`workMs` 已计入 `scanMs`。 |
+| `workMs`、`maxBatchMs`、`budgetMs`、`budgetBatches` | 所有读取批次的执行时间之和、最慢一批的耗时、单批预算、达到预算的批次数。`workMs` 已计入 `scanMs`。 |
 | `maxGapMs` | 首轮中相邻两批之间最长的等待，不含末尾的名称宽限期。 |
 | `saveMs`、`publishMs` | 筛选并提交报价的耗时，随后生成购物价档和装备快照、同步刷新界面的耗时。另行调度的装备评分不计入。取消时没有这两项。 |
 
 比较两次扫描时，先核对 `visited`、`skipped` 和 `saved`，再看首轮每秒读取条数、补读次数和批间等待。回包后的总耗时约为 `scanMs + saveMs + publishMs`。
+
+从第一次读取开始，每 `sampleEvery` 次读取抽取一次，当前间隔为 97，包含首读和各类补读。`sampleReads` 记录样本数。下列字段前缀各有 `Calls` 和 `Ms` 两项，表示样本内的实际调用次数和累计耗时。样本中没有执行的操作省略相应字段。
+
+| 字段前缀 | 调用 |
+| --- | --- |
+| `sampleListing`、`sampleLink` | `GetReplicateItemInfo`、`GetReplicateItemLink` |
+| `sampleType`、`sampleLinkID` | 分别用物品 ID 查询未缓存的类型、用链接核对 ID 时调用的 `GetItemInfoInstant` |
+| `sampleName`、`sampleInfo` | 读取基础名和链接名的 `GetItemNameByID`、补全名称的 `GetItemInfo` |
+| `sampleBase`、`sampleVariant`、`sampleOffer` | Lua 侧的基础价格键与最低价、变体键与最低价、购物价档与装备候选更新 |
+
+`sampleQuoteMs` 是样本在单行报价函数内的累计耗时，其中 `sampleApiMs` 为上述 API 用时之和，`sampleLuaMs` 为差值，包含表中最后三项、其他校验和计时开销。排队等待物品加载和最终批量写入另计。样本耗时已包含在 `workMs` 中，不能再相加。
 
 ## 背包、银行与物品提示
 
