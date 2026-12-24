@@ -3,7 +3,6 @@ local scanner = { stallTimeout = 60 }
 ns.AuctionScanner = scanner
 
 local BATCH_MS, MAX_ROUNDS, NEW_PER_ROUND = 6, 250, 4
-local SAMPLE_EVERY = 97 -- Avoid aligning with the four new rows and one retry per round.
 local NAME_GRACE, LOAD_INTERVAL = 2, 0.4
 local IDS_PER_SECOND, MAX_EXTRA_GRACE = 64, 2
 local itemEvents = CreateFrame("Frame")
@@ -23,8 +22,8 @@ local function finish(failure)
     local stats = state.performance
     if stats then
         stats.scanMs = (GetTimePreciseSec() - state.readStarted) * 1000
+        stats.reads = state.cursor + stats.retryReads + stats.finalReads
         stats.listingCalls = stats.reads - stats.reusedListings
-        stats.sampleLuaMs = math.max(0, stats.sampleQuoteMs - stats.sampleApiMs)
     end
     scan = nil
     itemEvents:SetScript("OnUpdate", nil)
@@ -93,16 +92,9 @@ local function waitForName(state, id, index)
 end
 
 local function readRow(state, index, final, retry, probe)
-    local stats = state.performance
-    local sample = stats.reads % SAMPLE_EVERY == 0 and stats
-    stats.reads = stats.reads + 1
-    local started = sample and GetTimePreciseSec()
-    local problem, id, cached = state.readQuote(state, index, sample, retry)
-    if sample then
-        stats.sampleReads = stats.sampleReads + 1
-        stats.sampleQuoteMs = stats.sampleQuoteMs + (GetTimePreciseSec() - started) * 1000
-    end
+    local problem, id, cached = state.readQuote(state, index, retry)
     if not problem then
+        local stats = state.performance
         state.done = state.done + 1
         if probe then stats.graceResolved = stats.graceResolved + 1
         elseif stats.extraGraceMs > 0 then stats.lateResolved = stats.lateResolved + 1 end
@@ -280,10 +272,9 @@ function scanner.Receive(total)
     if scan.timeout then scan.timeout:Cancel() end
     scan.total, scan.received, scan.lastProgress = total, time(), GetTime()
     scan.readStarted = GetTimePreciseSec()
-    scan.performance = { budgetMs = BATCH_MS, batches = 0, reads = 0, retryReads = 0, finalReads = 0,
+    scan.performance = { budgetMs = BATCH_MS, batches = 0, retryReads = 0, finalReads = 0,
         extraGraceMs = 0, graceReads = 0, graceResolved = 0, lateResolved = 0,
         reuseAttempts = 0, reusedListings = 0, baseKeysBuilt = 0,
-        sampleEvery = SAMPLE_EVERY, sampleReads = 0, sampleQuoteMs = 0, sampleApiMs = 0,
         workMs = 0, maxBatchMs = 0, budgetBatches = 0, maxGapMs = 0 }
     checkScanTimeout(scan)
     processScan()

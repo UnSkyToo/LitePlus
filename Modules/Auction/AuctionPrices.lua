@@ -189,8 +189,7 @@ function module.GetScanStatus()
 end
 
 -- Quantities and offers are staged only once, after the variant is confirmed.
-local function addOffer(id, quantity, price, key, kind, name, link, sample)
-    local started = sample and GetTimePreciseSec()
+local function addOffer(id, quantity, price, key, kind, name, link)
     if shoppingListings and shoppingListings[id] then
         marketData.Add(shoppingListings[id], price, quantity)
     end
@@ -203,33 +202,30 @@ local function addOffer(id, quantity, price, key, kind, name, link, sample)
         end
         if price == offer.price and link then offer.link = link end
     end
-    if sample then store.RecordScanCall(sample, "sampleOffer", started, true) end
 end
 
-local function readScanQuote(scan, index, sample, retry)
+local function readScanQuote(scan, index, retry)
     local checkedLink
     if retry and type(retry) == "table" then
         scan.performance.reuseAttempts = scan.performance.reuseAttempts + 1
         local key
-        key, checkedLink = store.RetryScanPrice(scan, index, retry, sample)
+        key, checkedLink = store.RetryScanPrice(scan, index, retry)
         if key then
             scan.performance.reusedListings = scan.performance.reusedListings + 1
             if playerAliases and not retry.own then
-                addOffer(retry.id, 1, retry.price, key, "gear", retry.name, checkedLink, sample)
+                addOffer(retry.id, 1, retry.price, key, "gear", retry.name, checkedLink)
             end
             return
         end
     end
-    local started = sample and GetTimePreciseSec()
     local listing, _, quantity, _, _, _, _, _, _, buyout, _, _, _, owner, fullName, _, id, ready =
         C_AuctionHouse.GetReplicateItemInfo(index)
-    if sample then store.RecordScanCall(sample, "sampleListing", started) end
     if not number(quantity) or not number(buyout) or not number(id) or id == 0 then
         return "quote_fields", number(id) and id or nil
     end
     if quantity == 0 or buyout == 0 then return end
     local price = buyout / quantity
-    local key, kind, name, link = store.AddScanPrice(scan, id, price, index, listing, ready, sample, checkedLink)
+    local key, kind, name, link = store.AddScanPrice(scan, id, price, index, listing, ready, checkedLink)
     if not key then
         -- An incomplete row can still have a full localized variant name.
         -- Never cache a guess about a seller that may finish loading later.
@@ -241,7 +237,7 @@ local function readScanQuote(scan, index, sample, retry)
     end
     if kind == false and not (shoppingListings and shoppingListings[id]) then return end
     if not playerAliases or ownListing(owner, fullName) then return end
-    addOffer(id, quantity, price, key, kind, name, link, sample)
+    addOffer(id, quantity, price, key, kind, name, link)
 end
 
 local function saveScan(state)

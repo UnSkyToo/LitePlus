@@ -160,6 +160,7 @@ assert(baseSword.price == 500 and anySuffix and not price(9, "Empty"), "gear bas
 assert(LitePlusAuctionScanButton.text:match("15:00") and not LitePlusAuctionScanButton.enabled, "button cooldown")
 advance(61)
 assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown ticks while open")
+saved.auctionPrices.lastScanAttempt.performance.sampleReads = 1 -- Older diagnostic builds stored extra fields.
 ns.AuctionPrices.Initialize(saved)
 assert(LitePlusAuctionScanButton.text:match("13:59"), "cooldown survives initialization with saved data")
 assert(saved.auctionPrices.lastScanAttempt.performance.reads == #replicate, "scan timings survive reinitialization")
@@ -245,53 +246,31 @@ do
     local stats = saved.auctionPrices.lastScanAttempt.performance
     assert(stats.batches == 2 and stats.reads == 1001 and stats.firstPassBatches == 2 and stats.budgetBatches == 0)
     assert(math.abs(stats.firstPassMs - frameTime * 1000) < 0.01 and math.abs(stats.maxGapMs - frameTime * 1000) < 0.01)
-    assert(stats.budgetMs == 6 and stats.sampleEvery == 97 and stats.sampleReads == 11 and stats.sampleListingCalls == 11)
-    assert(stats.baseKeysBuilt == 1 and stats.listingCalls == 1001)
-    assert(not stats.sampleLinkCalls and not stats.sampleTypeCalls, "cached materials skip link and type lookups")
+    assert(stats.budgetMs == 6 and stats.baseKeysBuilt == 1 and stats.listingCalls == 1001)
     assert(stats.saveMs == 0 and stats.publishMs == 0 and stats.workMs == 0, "timer waits are not active work")
-    for _, value in pairs(stats) do assert(type(value) == "number", "only aggregate numbers belong in saved statistics") end
+    for field, value in pairs(stats) do
+        assert(type(value) == "number" and not field:match("^sample"), "save only the latest scan summary")
+    end
 end
 frameTime = 1 / 60
 
--- Charge distinct costs to the real read path. Rows 1 and 98 sample gear,
--- row 2 is unsampled gear and row 195 is a sampled bid-only listing.
+-- Repeated gear listings share the item type. Materials and bid-only rows
+-- must not request links, and each priced gear row needs only one.
 do
-    local precise, micros, calls = GetTimePreciseSec, 0, {}
-    local function measure(owner, method, cost)
-        local original = owner[method]
-        owner[method] = function(...)
-            micros = micros + cost
-            calls[method] = (calls[method] or 0) + 1
-            return original(...)
-        end
-        return function() owner[method] = original end
-    end
-    local armor = auction(7115, "Sample armor", 1, 450)
+    local getLink, instant = C_AuctionHouse.GetReplicateItemLink, C_Item.GetItemInfoInstant
+    local links, types = 0, 0
+    local armor = auction(7115, "Test armor", 1, 450)
     names[7115] = armor[1]
-    replicate = {}
-    for i = 1, 195 do replicate[i] = auction(1, "Ore", 1, 0) end
-    replicate[1], replicate[2], replicate[98] = armor, armor, armor
+    replicate = { armor, armor, auction(1, "Ore", 1, 90), auction(7115, armor[1], 1, 0) }
     start()
-    function GetTimePreciseSec() return GetTime() + micros / 1000000 end
-    local restore = {
-        measure(C_AuctionHouse, "GetReplicateItemInfo", 1), measure(C_AuctionHouse, "GetReplicateItemLink", 2),
-        measure(C_Item, "GetItemInfoInstant", 3), measure(C_Item, "GetItemNameByID", 4),
-        measure(C_Item, "GetItemInfo", 5), measure(ns.AuctionQuotes, "AddScanPrice", 6),
-    }
+    C_AuctionHouse.GetReplicateItemLink = function(index) links = links + 1; return getLink(index) end
+    C_Item.GetItemInfoInstant = function(item)
+        if type(item) == "number" then types = types + 1 end
+        return instant(item)
+    end
     fire("REPLICATE_ITEM_LIST_UPDATE")
-    for _, reset in ipairs(restore) do reset() end
-    GetTimePreciseSec = precise
-    local stats = saved.auctionPrices.lastScanAttempt.performance
-    assert(calls.GetReplicateItemInfo == 195 and calls.GetReplicateItemLink == 3 and calls.GetItemInfoInstant == 4
-        and calls.GetItemNameByID == 6 and calls.GetItemInfo == 3 and calls.AddScanPrice == 3, "sampling never rereads data")
-    assert(stats.sampleReads == 3 and stats.sampleListingCalls == 3 and stats.sampleLinkCalls == 2
-        and stats.sampleTypeCalls == 1 and stats.sampleLinkIDCalls == 2 and stats.sampleNameCalls == 4
-        and stats.sampleInfoCalls == 2 and price(7115, armor[1]).price == 450)
-    local function near(ms, us) return math.abs(ms * 1000 - us) < 0.01 end
-    assert(near(stats.sampleListingMs, 3) and near(stats.sampleLinkMs, 4) and near(stats.sampleTypeMs, 3)
-        and near(stats.sampleLinkIDMs, 6) and near(stats.sampleNameMs, 16) and near(stats.sampleInfoMs, 10))
-    assert(near(stats.sampleApiMs, 42) and near(stats.sampleLuaMs, 12) and near(stats.sampleQuoteMs, 54))
-    assert(stats.sampleBaseCalls == 2 and stats.sampleVariantCalls == 2 and stats.sampleOfferCalls == 2)
+    C_AuctionHouse.GetReplicateItemLink, C_Item.GetItemInfoInstant = getLink, instant
+    assert(links == 2 and types == 1 and price(7115, armor[1]).price == 450)
 end
 
 -- Only a matching full name, link and known seller can avoid rereading a
@@ -310,7 +289,6 @@ do
     C_AuctionHouse.GetReplicateItemInfo = function(index) calls = calls + 1; return get(index) end
     replicate = { pending(50), pending(80, "Other-TestRealm"), pending(60, "Seller-TestRealm"),
         pending(100, "Other-TestRealm") }
-    for i = 5, 97 do replicate[i] = auction(1, "Ore", 1, 90) end
     start(); fire("REPLICATE_ITEM_LIST_UPDATE")
     assert(select(3, ns.AuctionScanner.GetProgress()) == 4)
     for i = 1, 4 do replicate[i].link, replicate[i][18] = first, true end
@@ -319,9 +297,8 @@ do
     fire("ITEM_DATA_LOAD_RESULT", id, true); advance(0.1)
     C_AuctionHouse.GetReplicateItemInfo = get
     local stats = saved.auctionPrices.lastScanAttempt.performance
-    assert(calls == 99 and stats.listingCalls == calls and stats.reuseAttempts == 3 and stats.reusedListings == 2
-        and stats.reads == 101 and stats.retryReads == 4)
-    assert(stats.sampleReads == 2 and stats.sampleListingCalls == 1 and stats.sampleVariantCalls == 1)
+    assert(calls == 6 and stats.listingCalls == calls and stats.reuseAttempts == 3 and stats.reusedListings == 2
+        and stats.reads == 8 and stats.retryReads == 4)
     assert(price(id, bear).price == 50 and price(id, owl).price == 80)
     assert(ns.AuctionMarket.Cost(id, 2) == 180 and not ns.AuctionMarket.Cost(id, 3))
     local offers = {}
@@ -385,8 +362,7 @@ do
     assert(stats.reads == 200000 and stats.batches == math.ceil(200000 / 376) and stats.budgetBatches == stats.batches - 1)
     assert(math.abs(stats.workMs - 3200) < 0.01 and math.abs(stats.maxBatchMs - 6.016) < 0.01)
     assert(math.abs(stats.scanMs - stats.workMs - (stats.batches - 1) * frameTime * 1000) < 0.01)
-    assert(stats.sampleReads == math.ceil(reads / 97) and stats.sampleListingCalls == stats.sampleReads)
-    assert(math.abs(stats.sampleListingMs - stats.sampleReads * 0.016) < 0.001)
+    assert(stats.listingCalls == reads)
     assert(math.abs(stats.saveMs - 12) < 0.01 and math.abs(stats.publishMs - 3) < 0.01)
 end
 assert(price(7010, "Large scan ore") and price(7010, "Large scan ore").price == 100,
@@ -487,7 +463,6 @@ do
     local mixed = saved.auctionPrices.lastScanAttempt.performance
     assert(mixed.firstPassBatches == 5 and mixed.batches == 5 and mixed.reads == 5800
         and mixed.retryReads == 800 and mixed.finalReads == 0 and price(7107, burst[1]).price == 600)
-    assert(mixed.sampleReads == math.ceil(5800 / 97), "retries participate in the same sampling sequence")
     for i = 0, 4999 do assert(reads[i] == (i < 800 and 2 or 1)) end
 
     -- A cancelled grace-period retry still respects the retry cap.
@@ -504,7 +479,8 @@ do
     close(); advance(3); fire("ITEM_DATA_LOAD_RESULT", 7103, true)
     assert(not listening() and not price(7103, many[1]) and saved.auctionPrices.lastScanAttempt.pending == 550,
         "closing while loaded groups are queued discards the scan and its callbacks")
-    assert(saved.auctionPrices.lastScanAttempt.performance.retryReads == 250)
+    local cancelled = saved.auctionPrices.lastScanAttempt.performance
+    assert(cancelled.retryReads == 250 and cancelled.reads == 1050 and cancelled.listingCalls == 1050)
     assert(not driver.scripts.OnUpdate, "a cancelled retry cannot keep the driver running")
 
     -- A large queue can straddle the grace deadline. Final reads only visit

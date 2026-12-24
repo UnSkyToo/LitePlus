@@ -49,41 +49,18 @@ function store.GearLinkName(base, link, infoName)
     return gearName(itemName(base), itemName(C_Item.GetItemNameByID(link)), itemName(infoName))
 end
 
--- Only sampled replicate rows pass a counter table. Measure the existing
--- call once, before validating its result or accumulating timings.
-local function recordCall(sample, field, started, luaWork)
-    local ms = (GetTimePreciseSec() - started) * 1000
-    local calls, duration = field .. "Calls", field .. "Ms"
-    sample[calls] = (sample[calls] or 0) + 1
-    sample[duration] = (sample[duration] or 0) + ms
-    if not luaWork then sample.sampleApiMs = sample.sampleApiMs + ms end
-end
-store.RecordScanCall = recordCall
-
-local function listingItemName(item, sample)
-    local started = sample and GetTimePreciseSec()
-    local name = C_Item.GetItemNameByID(item)
-    if sample then recordCall(sample, "sampleName", started) end
-    return itemName(name)
-end
-
 -- Only replicate rows carry a completion flag. A search must wait for
 -- the link's own data. Return nil for pending names and false for conflicts.
-local function listingName(id, listing, link, scanReady, sample)
-    local base = listingItemName(id, sample)
+local function listingName(id, listing, link, scanReady)
+    local base = itemName(C_Item.GetItemNameByID(id))
     local linked
     if text(link) then
-        local started = sample and GetTimePreciseSec()
         local linkedID = C_Item.GetItemInfoInstant(link)
-        if sample then recordCall(sample, "sampleLinkID", started) end
         if not number(linkedID) or linkedID == 0 then return end
         if linkedID ~= id then return false end
-        linked = listingItemName(link, sample)
+        linked = itemName(C_Item.GetItemNameByID(link))
         if not linked or linked == base then
-            started = sample and GetTimePreciseSec()
-            local full = C_Item.GetItemInfo(link)
-            if sample then recordCall(sample, "sampleInfo", started) end
-            full = itemName(full)
+            local full = itemName(C_Item.GetItemInfo(link))
             if not full and scanReady == nil then return end
             linked = full or linked
         end
@@ -101,12 +78,10 @@ function store.VariantKey(id, name)
     if number(id) and id > 0 and itemName(name) then return id .. ":" .. name end
 end
 
-local function equipmentType(id, sample)
+local function equipmentType(id)
     local kind = equipmentTypes[id]
     if kind ~= nil then return kind end
-    local started = sample and GetTimePreciseSec()
     local class, subclass = select(6, C_Item.GetItemInfoInstant(id))
-    if sample then recordCall(sample, "sampleType", started) end
     if not number(class) then return end
     if class == Enum.ItemClass.Weapon or class == Enum.ItemClass.Armor then
         kind = "gear"
@@ -288,29 +263,25 @@ function store.Add(quotes, itemKey, price, link, searchKey)
     return true
 end
 
-local function scanLink(index, sample)
-    local started = sample and GetTimePreciseSec()
+local function scanLink(index)
     local link = C_AuctionHouse.GetReplicateItemLink(index)
-    if sample then recordCall(sample, "sampleLink", started) end
     return text(link) and link or false
 end
 
-local function addVariant(scan, id, name, price, sample)
-    local started = sample and GetTimePreciseSec()
+local function addVariant(scan, id, name, price)
     local key = scan.baseKeys[id] .. ":" .. name
     lowest(scan.prices, key, price)
-    if sample then recordCall(sample, "sampleVariant", started, true) end
     return key
 end
 
 -- Only a matching, non-base link can confirm an already named offer.
 -- Return the checked link on failure so a full reread need not fetch it again.
-function store.RetryScanPrice(scan, index, cached, sample)
-    local link = scanLink(index, sample)
+function store.RetryScanPrice(scan, index, cached)
+    local link = scanLink(index)
     if link then
-        local name, confirmed, base = listingName(cached.id, cached.name, link, false, sample)
+        local name, confirmed, base = listingName(cached.id, cached.name, link, false)
         if confirmed and base and name == cached.name and name ~= base then
-            return addVariant(scan, cached.id, name, cached.price, sample), confirmed
+            return addVariant(scan, cached.id, name, cached.price), confirmed
         end
     end
     return nil, link
@@ -318,8 +289,7 @@ end
 
 -- An unresolved variant still contributes to the base price. Returning no
 -- key asks the scanner to revisit the row before counting its quantity.
-function store.AddScanPrice(scan, id, price, index, listing, ready, sample, listingLink)
-    local started = sample and GetTimePreciseSec()
+function store.AddScanPrice(scan, id, price, index, listing, ready, listingLink)
     local key = scan.baseKeys[id]
     if not key then
         key = tostring(id)
@@ -327,18 +297,17 @@ function store.AddScanPrice(scan, id, price, index, listing, ready, sample, list
         scan.performance.baseKeysBuilt = scan.performance.baseKeysBuilt + 1
     end
     lowest(scan.prices, key, price)
-    if sample then recordCall(sample, "sampleBase", started, true) end
-    local kind = equipmentType(id, sample)
+    local kind = equipmentType(id)
     local name, link, base
     if kind == nil or kind == "gear" then
-        if listingLink == nil then listingLink = scanLink(index, sample) end
-        name, link, base = listingName(id, listing, listingLink, not issecretvalue(ready) and ready == true, sample)
+        if listingLink == nil then listingLink = scanLink(index) end
+        name, link, base = listingName(id, listing, listingLink, not issecretvalue(ready) and ready == true)
         if not name then
             local pending = kind == "gear" and not listingLink and itemName(listing)
             if pending and pending ~= base then return nil, kind, pending end
             return
         end
-        key = addVariant(scan, id, name, price, sample)
+        key = addVariant(scan, id, name, price)
     end
     return key, kind, name, link
 end

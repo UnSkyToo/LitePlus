@@ -48,17 +48,6 @@
 
 比较两次扫描时，先核对 `visited`、`skipped` 和 `saved`，再看首轮每秒读取条数、补读次数和批间等待。回包后的总耗时约为 `scanMs + saveMs + publishMs`。
 
-从第一次读取开始，每 `sampleEvery` 次读取抽取一次，当前间隔为 97，包含首读和各类补读。`sampleReads` 记录样本数。下列字段前缀各有 `Calls` 和 `Ms` 两项，表示样本内的实际调用次数和累计耗时。样本中没有执行的操作省略相应字段。
-
-| 字段前缀 | 调用 |
-| --- | --- |
-| `sampleListing`、`sampleLink` | `GetReplicateItemInfo`、`GetReplicateItemLink` |
-| `sampleType`、`sampleLinkID` | 分别用物品 ID 查询未缓存的类型、用链接核对 ID 时调用的 `GetItemInfoInstant` |
-| `sampleName`、`sampleInfo` | 读取基础名和链接名的 `GetItemNameByID`、补全名称的 `GetItemInfo` |
-| `sampleBase`、`sampleVariant`、`sampleOffer` | Lua 侧的基础价格键与最低价、变体键与最低价、购物价档与装备候选更新 |
-
-`sampleQuoteMs` 是样本在单行报价函数内的累计耗时，其中 `sampleApiMs` 为上述 API 用时之和，`sampleLuaMs` 为差值，包含表中最后三项、其他校验和计时开销。排队等待物品加载和最终批量写入另计。样本耗时已包含在 `workMs` 中，不能再相加。
-
 ## 背包、银行与物品提示
 
 - [Bags/](../Modules/Bags/) 中的 `BackpackLayout` 负责分类和排列，`BagGrid` 复用窗口拖动、控件与格子更新逻辑。`Backpack` 和 `Bank` 各自保存统一窗口的位置，管理与原生界面的交接。
