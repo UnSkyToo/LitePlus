@@ -1,21 +1,21 @@
 # LitePlus Changelog
 
-## Unreleased
-
-### Bags and bank
-
-- Changed how the unified backpack handles hidden bags during bank opening to address a blocked action when Blizzard unlocks the first free bank slot.
+## 0.7.2
 
 ### Auction Helper
 
-- Full scans now process one batch per frame while listings are ready. Each batch has a 6 ms target and can read up to 1,000 new listings alongside retries for late item names.
-- When many equipment names are still loading after two seconds, full scans allow up to two extra seconds to confirm variant prices. Scans finish early when all listings are ready.
+- Full scans now process up to 1,000 new listings per frame while retrying items that are still loading. LitePlus targets 6 ms of work per frame and reuses confirmed listing data to reduce repeated lookups.
+- When many gear names are still loading after the initial two-second wait, LitePlus allows up to two extra seconds to confirm prices for specific variants. The scan finishes as soon as all listings are resolved.
+
+### Bags and bank
+
+- Fixed an issue where the unified backpack could block Blizzard from unlocking your first free bank slot. Reopen the bank after the initial unlock to use the unified window.
 
 ### Maps and leveling
 
 - Seven repeatable Mount Hyjal quests no longer appear as one-time map pickups or count toward leveling recommendations.
-- Removed 24 hidden quests from the original Tier 0.5 sets and four unavailable Silithyst quests in Silithus.
-- Corrected faction restrictions for **Armaments of War**. Having **Chief Engineer Scooty** in your log no longer hides **Rig Wars**.
+- Removed 24 hidden Tier 0.5 armor set quests and four unavailable Silithyst quests from the leveling database.
+- Corrected faction requirements for **Armaments of War**. Having **Chief Engineer Scooty** in your quest log no longer hides **Rig Wars**.
 
 ## 0.7.1
 
